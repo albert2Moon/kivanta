@@ -3179,3 +3179,238 @@ async fn payments_against_mtn_sandbox(pool: PgPool) {
     }
     panic!("no final status from the sandbox");
 }
+
+#[sqlx::test(migrator = "kivanta_database::MIGRATOR")]
+async fn business_payments_links_and_qr(pool: PgPool) {
+    let fake = std::sync::Arc::new(FakeProvider::default());
+    let providers = fake_providers(&fake);
+    let app = app_with(pool.clone(), fake_providers(&fake));
+    let (owner, org) = business(&app, "shop@example.com", "Shop").await;
+    let (other, other_org) = business(&app, "other@example.com", "Other").await;
+    let (dev, dev_org, _) = developer(&app, "dev@example.com", "Acme").await;
+    let (_, body) = call(
+        &app,
+        Method::POST,
+        &format!("/v1/organizations/{org}/branches"),
+        Some(&owner),
+        Some(json!({ "name": "Kikuubo", "location": "Kampala" })),
+    )
+    .await;
+    let branch = body["data"]["id"].as_str().expect("branch").to_owned();
+
+    // Request a payment from the dashboard.
+    let uri = format!("/v1/organizations/{org}/payments");
+    let request = |token: String, uri: String, idem: &'static str, body: Value| {
+        let app = app.clone();
+        async move {
+            let req = Request::builder()
+                .method(Method::POST)
+                .uri(uri)
+                .header("authorization", format!("Bearer {token}"))
+                .header("idempotency-key", idem)
+                .header("content-type", "application/json")
+                .body(Body::from(body.to_string()))
+                .expect("request");
+            let res = app.oneshot(req).await.expect("response");
+            let status = res.status();
+            let bytes = res.into_body().collect().await.expect("body").to_bytes();
+            (
+                status,
+                serde_json::from_slice::<Value>(&bytes).unwrap_or(Value::Null),
+            )
+        }
+    };
+    let order = json!({ "amount_minor": 5000, "phone": "0772123456", "description": "Sugar 2kg", "branch_id": branch });
+    let (status, body) = request(owner.clone(), uri.clone(), "r-1", order.clone()).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    assert_eq!(body["data"]["status"], "pending");
+    assert_eq!(
+        body["data"]["environment"], "sandbox",
+        "test mode until verified"
+    );
+    assert_eq!(body["data"]["source"], "dashboard");
+    let payment = body["data"]["id"].as_str().expect("id").to_owned();
+    let (status, _) = request(owner.clone(), uri.clone(), "r-1", order.clone()).await;
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "same submission is not charged twice"
+    );
+    let (status, _) = request(owner.clone(), uri.clone(), "r-2", json!({ "amount_minor": 5000, "phone": "0772123456", "description": "x", "branch_id": uuid::Uuid::nil() })).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "unknown branch");
+    let (status, _) = request(
+        dev.clone(),
+        format!("/v1/organizations/{dev_org}/payments"),
+        "r-3",
+        order.clone(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "developers use the API");
+    let (status, _) = call(
+        &app,
+        Method::GET,
+        &format!("{uri}/{payment}"),
+        Some(&other),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    fake.outcomes.lock().expect("lock").insert(
+        payment.clone(),
+        kivanta_providers::ProviderOutcome::Successful {
+            provider_reference: "FT-9".into(),
+        },
+    );
+    sqlx::query("UPDATE payments SET next_check_at = now()")
+        .execute(&pool)
+        .await
+        .expect("due");
+    kivanta_payments::engine::reconcile_due(&pool, &providers, 10)
+        .await
+        .expect("reconcile");
+    let (_, body) = call(
+        &app,
+        Method::GET,
+        &format!("/v1/organizations/{org}/payment-summary"),
+        Some(&owner),
+        None,
+    )
+    .await;
+    assert_eq!(body["data"]["collected_today_minor"], 5000, "{body}");
+    assert_eq!(body["data"]["succeeded_today"], 1);
+    let (_, body) = call(
+        &app,
+        Method::GET,
+        &format!("{uri}?status=succeeded&branch_id={branch}"),
+        Some(&owner),
+        None,
+    )
+    .await;
+    assert_eq!(body["data"].as_array().expect("list").len(), 1);
+    let (_, body) = call(
+        &app,
+        Method::GET,
+        &format!("/v1/organizations/{other_org}/payments"),
+        Some(&other),
+        None,
+    )
+    .await;
+    assert_eq!(
+        body["data"].as_array().expect("list").len(),
+        0,
+        "tenants are isolated"
+    );
+
+    // Payment link with a fixed amount, paid through the public checkout.
+    let links = format!("/v1/organizations/{org}/payment-links");
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        &links,
+        Some(&owner),
+        Some(json!({ "title": "School fees term 1", "amount_minor": 150000 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let link_id = body["data"]["id"].as_str().expect("id").to_owned();
+    let slug = body["data"]["slug"].as_str().expect("slug").to_owned();
+    let (status, body) = call(
+        &app,
+        Method::GET,
+        &format!("/v1/public/payment-links/{slug}"),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["data"]["business_name"], "Shop");
+    assert_eq!(body["data"]["test_mode"], true);
+    let pay_uri = format!("/v1/public/payment-links/{slug}/payments");
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        &pay_uri,
+        None,
+        Some(json!({ "phone": "0772123458", "amount_minor": 1, "idempotency_key": "k1" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        body["data"]["amount"]["amount_minor"], 150000,
+        "fixed amount wins"
+    );
+    let link_payment = body["data"]["id"].as_str().expect("id").to_owned();
+    let (status, body) = call(
+        &app,
+        Method::GET,
+        &format!("{pay_uri}/{link_payment}"),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["data"]["status"], "pending");
+    let (status, _) = call(
+        &app,
+        Method::GET,
+        &format!("{pay_uri}/{payment}"),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::NOT_FOUND,
+        "a link only shows its own payments"
+    );
+    call(
+        &app,
+        Method::POST,
+        &format!("{links}/{link_id}/status"),
+        Some(&owner),
+        Some(json!({ "status": "disabled" })),
+    )
+    .await;
+    let (status, _) = call(
+        &app,
+        Method::GET,
+        &format!("/v1/public/payment-links/{slug}"),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "disabled links stop working");
+
+    // One QR code per branch, open amount.
+    let qr = format!("/v1/organizations/{org}/branches/{branch}/qr-link");
+    let (status, first) = call(&app, Method::POST, &qr, Some(&owner), None).await;
+    assert_eq!(status, StatusCode::OK, "{first}");
+    let (_, second) = call(&app, Method::POST, &qr, Some(&owner), None).await;
+    assert_eq!(first["data"]["id"], second["data"]["id"]);
+    let qr_slug = first["data"]["slug"].as_str().expect("slug");
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &format!("/v1/public/payment-links/{qr_slug}/payments"),
+        None,
+        Some(json!({ "phone": "0772123459", "idempotency_key": "k2" })),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "open amount needs an amount"
+    );
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        &format!("/v1/public/payment-links/{qr_slug}/payments"),
+        None,
+        Some(json!({ "phone": "0772123459", "amount_minor": 3000, "idempotency_key": "k2" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (status, _) = call(&app, Method::POST, &qr, Some(&other), None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}

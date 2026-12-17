@@ -1,11 +1,12 @@
 import { unwrap } from "@kivanta/api-client";
 import { ShieldCheck } from "lucide-react";
+import Link from "next/link";
 import { redirect } from "next/navigation";
 
-import { KpiPending } from "@/components/kivanta/kpi-row";
 import { PageHeader } from "@/components/kivanta/page-header";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { PaymentKpis } from "@/features/business-payments/transactions-view";
 import { GettingStarted } from "@/features/organizations/getting-started";
 import { VerificationBadge } from "@/features/organizations/status";
 import { getActiveMembership, getSession, serverApi } from "@/lib/api/server";
@@ -36,6 +37,11 @@ export default async function BusinessOverview() {
       .then(unwrap)
       .catch(() => null),
   ]);
+  const links = await api
+    .GET("/v1/organizations/{organization_id}/payment-links", orgPath)
+    .then(unwrap)
+    .catch(() => null);
+  const hasLink = Boolean(links?.some((l) => l.purpose === "link"));
   const teamChecked =
     (members?.length ?? 0) > 1 || Boolean(invitations?.some((i) => i.state === "pending"));
 
@@ -47,7 +53,7 @@ export default async function BusinessOverview() {
         actions={
           <>
             <VerificationBadge status={org.verification_status} />
-            <Button disabled title="Payment links are not available yet">
+            <Button render={<Link href="/dashboard/business/payment-links" />} nativeButton={false}>
               Create payment link
             </Button>
           </>
@@ -56,11 +62,13 @@ export default async function BusinessOverview() {
       {org.verification_status !== "verified" ? (
         <Alert>
           <ShieldCheck />
-          <AlertTitle>Your business needs to be verified before it can receive payments</AlertTitle>
+          <AlertTitle>
+            Your business needs to be verified before it can receive real payments
+          </AlertTitle>
           <AlertDescription>
             {org.verification_status === "pending"
-              ? "We're reviewing your details."
-              : "Document submission opens before payments launch."}{" "}
+              ? "We're reviewing your details. Until then, payments run in test mode."
+              : "Until then, payments run in test mode and no real money moves."}{" "}
             Every business is checked by the Kivanta team; nothing is approved automatically.
           </AlertDescription>
         </Alert>
@@ -94,12 +102,13 @@ export default async function BusinessOverview() {
           },
           {
             title: "Create your first payment link",
-            description: "Available when payments launch.",
-            done: false,
+            description: "Share it, or print a QR code for each branch.",
+            done: hasLink,
+            action: { label: "Create link", href: "/dashboard/business/payment-links" },
           },
         ]}
       />
-      <KpiPending>Payment figures appear once you can receive payments.</KpiPending>
+      <PaymentKpis organizationId={org.id} />
     </div>
   );
 }

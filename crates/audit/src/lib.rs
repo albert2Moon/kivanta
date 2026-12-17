@@ -65,6 +65,10 @@ pub mod actions {
     pub const PROJECT_UPDATED: &str = "project.updated";
     pub const PROJECT_ARCHIVED: &str = "project.archived";
     pub const PROJECT_RESTORED: &str = "project.restored";
+    pub const PAYMENT_REQUESTED: &str = "payment.requested";
+    pub const PAYMENT_LINK_CREATED: &str = "payment_link.created";
+    pub const PAYMENT_LINK_ENABLED: &str = "payment_link.enabled";
+    pub const PAYMENT_LINK_DISABLED: &str = "payment_link.disabled";
     pub const WEBHOOK_ENDPOINT_CREATED: &str = "webhook_endpoint.created";
     pub const WEBHOOK_ENDPOINT_ENABLED: &str = "webhook_endpoint.enabled";
     pub const WEBHOOK_ENDPOINT_DISABLED: &str = "webhook_endpoint.disabled";

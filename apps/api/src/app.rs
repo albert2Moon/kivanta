@@ -24,8 +24,8 @@ use crate::{
     error::ApiError,
     openapi,
     routes::{
-        admin, auth, credentials, health, invitations, me, onboarding, organizations, payments,
-        projects, verification,
+        admin, auth, business_payments, credentials, health, invitations, me, onboarding,
+        organizations, payments, projects, verification,
     },
     state::AppState,
 };
@@ -147,6 +147,42 @@ pub fn build_router(state: AppState) -> Router {
         )
         .route("/credentials/introspect", get(credentials::introspect))
         .route("/payments", get(payments::list).post(payments::create))
+        .route(
+            "/organizations/{organization_id}/payments",
+            get(business_payments::list_payments).post(business_payments::request_payment),
+        )
+        .route(
+            "/organizations/{organization_id}/payments/{payment_id}",
+            get(business_payments::get_payment),
+        )
+        .route(
+            "/organizations/{organization_id}/payment-summary",
+            get(business_payments::summary),
+        )
+        .route(
+            "/organizations/{organization_id}/payment-links",
+            get(business_payments::list_links).post(business_payments::create_link),
+        )
+        .route(
+            "/organizations/{organization_id}/payment-links/{link_id}/status",
+            post(business_payments::set_link_status),
+        )
+        .route(
+            "/organizations/{organization_id}/branches/{branch_id}/qr-link",
+            post(business_payments::branch_qr),
+        )
+        .route(
+            "/public/payment-links/{slug}",
+            get(business_payments::public_link),
+        )
+        .route(
+            "/public/payment-links/{slug}/payments",
+            post(business_payments::public_pay),
+        )
+        .route(
+            "/public/payment-links/{slug}/payments/{payment_id}",
+            get(business_payments::public_status),
+        )
         .route("/payments/{payment_id}", get(payments::get))
         .route(
             "/provider-callbacks/{provider}",

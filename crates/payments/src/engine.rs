@@ -17,7 +17,7 @@ use std::{sync::Arc, time::Duration};
 
 use chrono::{DateTime, Utc};
 use kivanta_access::{MembershipAccess, Permission};
-use kivanta_core::{Error, Result, validation::Validator};
+use kivanta_core::{Error, Result, text_enum, validation::Validator};
 use kivanta_projects::{Environment, api_keys::ApiKeyPrincipal};
 use kivanta_providers::{
     CollectionRequest, MobileMoneyProvider, Msisdn, ProviderError, ProviderId, ProviderOutcome,
@@ -41,6 +41,46 @@ const LATE_CONFIRMATION_WINDOW_HOURS: i64 = 24;
 /// Re-sends allowed when the provider has no record of a payment (idempotent).
 const MAX_DISPATCH_ATTEMPTS: i32 = 5;
 pub const MAX_AMOUNT_MINOR: i64 = 10_000_000;
+
+text_enum! {
+    /// Where a payment was requested.
+    pub enum PaymentSource {
+        /// A developer's server, with an API key.
+        Api => "api",
+        /// A business user, from the dashboard.
+        Dashboard => "dashboard",
+        /// A customer, through a payment link or a branch QR code.
+        PaymentLink => "payment_link",
+    }
+}
+
+/// Who a new payment belongs to and how it was requested.
+#[derive(Debug, Clone)]
+pub struct Origin {
+    pub organization_id: Uuid,
+    pub environment: Environment,
+    pub source: PaymentSource,
+    pub project_id: Option<Uuid>,
+    pub credential_id: Option<Uuid>,
+    pub branch_id: Option<Uuid>,
+    pub payment_link_id: Option<Uuid>,
+    pub created_by: Option<Uuid>,
+}
+
+impl Origin {
+    pub fn api(principal: &ApiKeyPrincipal) -> Self {
+        Self {
+            organization_id: principal.organization_id,
+            environment: principal.environment,
+            source: PaymentSource::Api,
+            project_id: Some(principal.project_id),
+            credential_id: Some(principal.credential_id),
+            branch_id: None,
+            payment_link_id: None,
+            created_by: None,
+        }
+    }
+}
 
 /// Provider adapters per environment. Test keys only ever reach sandbox adapters.
 #[derive(Default)]
@@ -83,8 +123,12 @@ impl Providers {
 #[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
 pub struct Payment {
     pub id: Uuid,
-    pub project_id: Uuid,
+    /// Set for payments made with an API key.
+    pub project_id: Option<Uuid>,
     pub environment: Environment,
+    pub source: PaymentSource,
+    pub branch_id: Option<Uuid>,
+    pub payment_link_id: Option<Uuid>,
     pub amount: Money,
     /// Masked payer number, e.g. `256*******456`.
     pub payer: String,
@@ -104,8 +148,11 @@ pub struct Payment {
 pub(crate) struct PaymentRow {
     pub id: Uuid,
     pub organization_id: Uuid,
-    pub project_id: Uuid,
+    pub project_id: Option<Uuid>,
     pub environment: Environment,
+    source: PaymentSource,
+    branch_id: Option<Uuid>,
+    payment_link_id: Option<Uuid>,
     request_hash: Vec<u8>,
     amount_minor: i64,
     payer_msisdn: String,
@@ -121,7 +168,7 @@ pub(crate) struct PaymentRow {
     updated_at: DateTime<Utc>,
 }
 
-const COLUMNS: &str = "id, organization_id, project_id, environment, request_hash, amount_minor, \
+pub(crate) const COLUMNS: &str = "id, organization_id, project_id, environment, source, branch_id, payment_link_id, request_hash, amount_minor, \
     payer_msisdn, description, provider, status, provider_reference, failure_reason, \
     dispatch_attempts, expires_at, completed_at, created_at, updated_at";
 
@@ -136,6 +183,9 @@ impl PaymentRow {
             id: self.id,
             project_id: self.project_id,
             environment: self.environment,
+            source: self.source,
+            branch_id: self.branch_id,
+            payment_link_id: self.payment_link_id,
             amount: Money::new(self.amount_minor, Currency::Ugx),
             payer: mask(&self.payer_msisdn),
             description: self.description.clone(),
@@ -183,6 +233,24 @@ pub async fn create(
     idempotency_key: Option<&str>,
     input: CreatePaymentInput,
 ) -> Result<(Payment, bool)> {
+    create_from(
+        pool,
+        providers,
+        &Origin::api(principal),
+        idempotency_key,
+        input,
+    )
+    .await
+}
+
+/// Creates a payment for any [`Origin`]. The caller has authorised the origin.
+pub async fn create_from(
+    pool: &PgPool,
+    providers: &Providers,
+    origin: &Origin,
+    idempotency_key: Option<&str>,
+    input: CreatePaymentInput,
+) -> Result<(Payment, bool)> {
     let key = idempotency_key
         .and_then(IdempotencyKey::parse)
         .ok_or_else(|| {
@@ -205,7 +273,7 @@ pub async fn create(
     v.finish()?;
     let payer = payer.map_err(Error::internal)?;
 
-    let router = providers.router(principal.environment);
+    let router = providers.router(origin.environment);
     let provider = match router.route(&payer, input.provider) {
         Ok(p) => p.id(),
         Err(RoutingError::NoRoute) => {
@@ -217,7 +285,7 @@ pub async fn create(
         Err(RoutingError::ProviderUnavailable(id)) => {
             return Err(Error::PreconditionFailed(format!(
                 "{id} is not available for {} payments yet",
-                principal.environment
+                origin.environment
             )));
         }
     };
@@ -239,16 +307,17 @@ pub async fn create(
     let inserted = sqlx::query_as::<_, PaymentRow>(&format!(
         "INSERT INTO payments (id, organization_id, project_id, environment, credential_id,
             idempotency_key, request_hash, amount_minor, currency, payer_msisdn, description,
-            provider, expires_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'UGX', $9, $10, $11, now() + make_interval(secs => $12))
-         ON CONFLICT (project_id, environment, idempotency_key) DO NOTHING
+            provider, expires_at, source, branch_id, payment_link_id, created_by)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'UGX', $9, $10, $11,
+                 now() + make_interval(secs => $12), $13, $14, $15, $16)
+         ON CONFLICT DO NOTHING
          RETURNING {COLUMNS}"
     ))
     .bind(Uuid::new_v4())
-    .bind(principal.organization_id)
-    .bind(principal.project_id)
-    .bind(principal.environment)
-    .bind(principal.credential_id)
+    .bind(origin.organization_id)
+    .bind(origin.project_id)
+    .bind(origin.environment)
+    .bind(origin.credential_id)
     .bind(key.as_str())
     .bind(&request_hash)
     .bind(input.amount_minor)
@@ -256,6 +325,10 @@ pub async fn create(
     .bind(&description)
     .bind(provider)
     .bind(PAYMENT_TTL.as_secs_f64())
+    .bind(origin.source)
+    .bind(origin.branch_id)
+    .bind(origin.payment_link_id)
+    .bind(origin.created_by)
     .fetch_optional(&mut *tx)
     .await?;
 
@@ -263,11 +336,13 @@ pub async fn create(
         tx.rollback().await?;
         let existing = sqlx::query_as::<_, PaymentRow>(&format!(
             "SELECT {COLUMNS} FROM payments
-              WHERE project_id = $1 AND environment = $2 AND idempotency_key = $3"
+              WHERE organization_id = $1 AND environment = $2 AND idempotency_key = $3
+                AND project_id IS NOT DISTINCT FROM $4"
         ))
-        .bind(principal.project_id)
-        .bind(principal.environment)
+        .bind(origin.organization_id)
+        .bind(origin.environment)
         .bind(key.as_str())
+        .bind(origin.project_id)
         .fetch_one(pool)
         .await?;
         if existing.request_hash != request_hash {
@@ -703,11 +778,15 @@ pub async fn detail_for_project(
     .fetch_optional(pool)
     .await?
     .ok_or(Error::NotFound("payment"))?;
+    detail_of(pool, &row).await
+}
+
+pub(crate) async fn detail_of(pool: &PgPool, row: &PaymentRow) -> Result<PaymentDetail> {
     let events = sqlx::query_as::<_, PaymentEvent>(
         "SELECT from_status, to_status, evidence, detail, created_at
            FROM payment_events WHERE payment_id = $1 ORDER BY created_at, id",
     )
-    .bind(payment_id)
+    .bind(row.id)
     .fetch_all(pool)
     .await?;
     Ok(PaymentDetail {

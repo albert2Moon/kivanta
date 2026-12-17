@@ -1,0 +1,261 @@
+//! Business payments (session) and the public payment-link checkout (no auth).
+
+use axum::{
+    extract::State,
+    http::{HeaderMap, StatusCode},
+};
+use kivanta_access::{MembershipAccess, Permission};
+use kivanta_core::Error;
+use kivanta_payments::{
+    business::{self, PaymentFilter, PaymentSummary, RequestPaymentInput},
+    engine::{Payment, PaymentDetail},
+    links::{
+        self, CreateLinkInput, LinkStatusInput, PaymentLink, PublicLink, PublicPayInput,
+        PublicPayment,
+    },
+};
+use uuid::Uuid;
+
+use crate::{
+    error::{ApiResult, ErrorBody},
+    extract::{ClientContext, CurrentUser, Json, Path, Query},
+    routes::Data,
+    state::AppState,
+};
+
+async fn access(
+    state: &AppState,
+    current: &CurrentUser,
+    organization_id: Uuid,
+    permission: Permission,
+) -> Result<MembershipAccess, Error> {
+    kivanta_access::require_org_permission(&state.db, current.user.id, organization_id, permission)
+        .await
+}
+
+/// Ask a customer to pay: a prompt is sent to their phone. Requires an
+/// `Idempotency-Key` header (the dashboard sends one per form submission).
+#[utoipa::path(post, operation_id = "business_request_payment", path = "/v1/organizations/{organization_id}/payments", tag = "business-payments",
+    security(("session" = [])), params(("organization_id" = Uuid, Path)), request_body = RequestPaymentInput,
+    responses((status = 201, body = Data<Payment>), (status = 200, body = Data<Payment>), (status = 409, body = ErrorBody), (status = 422, body = ErrorBody)))]
+pub async fn request_payment(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path(organization_id): Path<Uuid>,
+    headers: HeaderMap,
+    Json(input): Json<RequestPaymentInput>,
+) -> ApiResult<(StatusCode, Json<Data<Payment>>)> {
+    let access = access(
+        &state,
+        &current,
+        organization_id,
+        Permission::PaymentsCreate,
+    )
+    .await?;
+    let key = headers.get("idempotency-key").and_then(|v| v.to_str().ok());
+    let (payment, created) = business::request(
+        &state.db,
+        &state.providers,
+        &access,
+        key,
+        input,
+        &current.ctx,
+    )
+    .await?;
+    let status = if created {
+        StatusCode::CREATED
+    } else {
+        StatusCode::OK
+    };
+    Ok((status, Data::new(payment)))
+}
+
+#[utoipa::path(get, operation_id = "business_list_payments", path = "/v1/organizations/{organization_id}/payments", tag = "business-payments",
+    security(("session" = [])), params(("organization_id" = Uuid, Path), PaymentFilter),
+    responses((status = 200, body = Data<Vec<Payment>>), (status = 404, body = ErrorBody)))]
+pub async fn list_payments(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path(organization_id): Path<Uuid>,
+    Query(filter): Query<PaymentFilter>,
+) -> ApiResult<Json<Data<Vec<Payment>>>> {
+    let access = access(
+        &state,
+        &current,
+        organization_id,
+        Permission::TransactionsRead,
+    )
+    .await?;
+    Ok(Data::new(
+        business::list(&state.db, &access, &filter).await?,
+    ))
+}
+
+#[utoipa::path(get, operation_id = "business_get_payment", path = "/v1/organizations/{organization_id}/payments/{payment_id}", tag = "business-payments",
+    security(("session" = [])), params(("organization_id" = Uuid, Path), ("payment_id" = Uuid, Path)),
+    responses((status = 200, body = Data<PaymentDetail>), (status = 404, body = ErrorBody)))]
+pub async fn get_payment(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path((organization_id, payment_id)): Path<(Uuid, Uuid)>,
+) -> ApiResult<Json<Data<PaymentDetail>>> {
+    let access = access(
+        &state,
+        &current,
+        organization_id,
+        Permission::TransactionsRead,
+    )
+    .await?;
+    Ok(Data::new(
+        business::detail(&state.db, &access, payment_id).await?,
+    ))
+}
+
+#[utoipa::path(get, operation_id = "business_payment_summary", path = "/v1/organizations/{organization_id}/payment-summary", tag = "business-payments",
+    security(("session" = [])), params(("organization_id" = Uuid, Path)),
+    responses((status = 200, body = Data<PaymentSummary>), (status = 404, body = ErrorBody)))]
+pub async fn summary(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path(organization_id): Path<Uuid>,
+) -> ApiResult<Json<Data<PaymentSummary>>> {
+    let access = access(
+        &state,
+        &current,
+        organization_id,
+        Permission::TransactionsRead,
+    )
+    .await?;
+    Ok(Data::new(business::summary(&state.db, &access).await?))
+}
+
+#[utoipa::path(get, operation_id = "business_list_payment_links", path = "/v1/organizations/{organization_id}/payment-links", tag = "business-payments",
+    security(("session" = [])), params(("organization_id" = Uuid, Path)),
+    responses((status = 200, body = Data<Vec<PaymentLink>>), (status = 404, body = ErrorBody)))]
+pub async fn list_links(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path(organization_id): Path<Uuid>,
+) -> ApiResult<Json<Data<Vec<PaymentLink>>>> {
+    let access = access(
+        &state,
+        &current,
+        organization_id,
+        Permission::TransactionsRead,
+    )
+    .await?;
+    Ok(Data::new(links::list(&state.db, &access).await?))
+}
+
+#[utoipa::path(post, operation_id = "business_create_payment_link", path = "/v1/organizations/{organization_id}/payment-links", tag = "business-payments",
+    security(("session" = [])), params(("organization_id" = Uuid, Path)), request_body = CreateLinkInput,
+    responses((status = 201, body = Data<PaymentLink>), (status = 409, body = ErrorBody), (status = 422, body = ErrorBody)))]
+pub async fn create_link(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path(organization_id): Path<Uuid>,
+    Json(input): Json<CreateLinkInput>,
+) -> ApiResult<(StatusCode, Json<Data<PaymentLink>>)> {
+    let access = access(
+        &state,
+        &current,
+        organization_id,
+        Permission::PaymentsCreate,
+    )
+    .await?;
+    Ok((
+        StatusCode::CREATED,
+        Data::new(links::create(&state.db, &access, input, &current.ctx).await?),
+    ))
+}
+
+/// Disable or re-enable a link. Disabled links stop accepting payments.
+#[utoipa::path(post, operation_id = "business_set_payment_link_status", path = "/v1/organizations/{organization_id}/payment-links/{link_id}/status", tag = "business-payments",
+    security(("session" = [])), params(("organization_id" = Uuid, Path), ("link_id" = Uuid, Path)), request_body = LinkStatusInput,
+    responses((status = 200, body = Data<PaymentLink>), (status = 404, body = ErrorBody)))]
+pub async fn set_link_status(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path((organization_id, link_id)): Path<(Uuid, Uuid)>,
+    Json(input): Json<LinkStatusInput>,
+) -> ApiResult<Json<Data<PaymentLink>>> {
+    let access = access(
+        &state,
+        &current,
+        organization_id,
+        Permission::PaymentsCreate,
+    )
+    .await?;
+    Ok(Data::new(
+        links::set_status(&state.db, &access, link_id, input, &current.ctx).await?,
+    ))
+}
+
+/// The branch's QR code payment link, created on first request.
+#[utoipa::path(post, operation_id = "business_branch_qr", path = "/v1/organizations/{organization_id}/branches/{branch_id}/qr-link", tag = "business-payments",
+    security(("session" = [])), params(("organization_id" = Uuid, Path), ("branch_id" = Uuid, Path)),
+    responses((status = 200, body = Data<PaymentLink>), (status = 422, body = ErrorBody)))]
+pub async fn branch_qr(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path((organization_id, branch_id)): Path<(Uuid, Uuid)>,
+) -> ApiResult<Json<Data<PaymentLink>>> {
+    let access = access(
+        &state,
+        &current,
+        organization_id,
+        Permission::PaymentsCreate,
+    )
+    .await?;
+    Ok(Data::new(
+        links::branch_qr(&state.db, &access, branch_id, &current.ctx).await?,
+    ))
+}
+
+fn limit(state: &AppState, ctx: &kivanta_core::RequestContext, what: &str) -> Result<(), Error> {
+    let key = format!(
+        "{what}:ip:{}",
+        ctx.ip_address.as_deref().unwrap_or("unknown")
+    );
+    state
+        .auth_limiter
+        .check(&key)
+        .map_err(|retry_after_secs| Error::RateLimited { retry_after_secs })
+}
+
+#[utoipa::path(get, operation_id = "public_get_payment_link", path = "/v1/public/payment-links/{slug}", tag = "public",
+    params(("slug" = String, Path)), responses((status = 200, body = Data<PublicLink>), (status = 404, body = ErrorBody)))]
+pub async fn public_link(
+    State(state): State<AppState>,
+    Path(slug): Path<String>,
+) -> ApiResult<Json<Data<PublicLink>>> {
+    Ok(Data::new(links::public_get(&state.db, &slug).await?))
+}
+
+/// Pay through a link: sends an approval prompt to the payer's phone.
+#[utoipa::path(post, operation_id = "public_pay_payment_link", path = "/v1/public/payment-links/{slug}/payments", tag = "public",
+    params(("slug" = String, Path)), request_body = PublicPayInput,
+    responses((status = 200, body = Data<PublicPayment>), (status = 404, body = ErrorBody), (status = 422, body = ErrorBody), (status = 429, body = ErrorBody)))]
+pub async fn public_pay(
+    State(state): State<AppState>,
+    ClientContext(ctx): ClientContext,
+    Path(slug): Path<String>,
+    Json(input): Json<PublicPayInput>,
+) -> ApiResult<Json<Data<PublicPayment>>> {
+    limit(&state, &ctx, "checkout")?;
+    Ok(Data::new(
+        links::public_pay(&state.db, &state.providers, &slug, input).await?,
+    ))
+}
+
+#[utoipa::path(get, operation_id = "public_payment_status", path = "/v1/public/payment-links/{slug}/payments/{payment_id}", tag = "public",
+    params(("slug" = String, Path), ("payment_id" = Uuid, Path)),
+    responses((status = 200, body = Data<PublicPayment>), (status = 404, body = ErrorBody)))]
+pub async fn public_status(
+    State(state): State<AppState>,
+    Path((slug, payment_id)): Path<(String, Uuid)>,
+) -> ApiResult<Json<Data<PublicPayment>>> {
+    Ok(Data::new(
+        links::public_status(&state.db, &slug, payment_id).await?,
+    ))
+}

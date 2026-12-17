@@ -1,5 +1,9 @@
-import { PlannedFeature } from "@/components/layout/planned-feature";
+import type { Metadata } from "next";
+
+import { RequestPaymentView } from "@/features/business-payments/request-payment";
+
+export const metadata: Metadata = { title: "Request a payment" };
 
 export default function Page() {
-  return <PlannedFeature href="/dashboard/business/payments" />;
+  return <RequestPaymentView />;
 }

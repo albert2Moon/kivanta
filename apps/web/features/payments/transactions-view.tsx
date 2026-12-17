@@ -1,6 +1,6 @@
 "use client";
 
-import type { Payment } from "@kivanta/api-client";
+import type { Payment, PaymentDetail } from "@kivanta/api-client";
 import type { ColumnDef } from "@tanstack/react-table";
 import { Receipt } from "lucide-react";
 import { useMemo, useState } from "react";
@@ -185,7 +185,20 @@ function PaymentSheet({
   onClose: () => void;
 }) {
   const detail = usePaymentDetail(projectId, paymentId);
-  const payment = detail.data?.payment;
+  return <PaymentDetailSheet paymentId={paymentId} detail={detail.data} onClose={onClose} />;
+}
+
+/** A payment's figures and status history, in a side sheet. */
+export function PaymentDetailSheet({
+  paymentId,
+  detail,
+  onClose,
+}: {
+  paymentId: string | null;
+  detail: PaymentDetail | undefined;
+  onClose: () => void;
+}) {
+  const payment = detail?.payment;
   return (
     <Sheet open={paymentId !== null} onOpenChange={(o) => !o && onClose()}>
       <SheetContent className="overflow-y-auto">
@@ -228,7 +241,7 @@ function PaymentSheet({
             <section className="grid gap-2">
               <h3 className="text-heading">History</h3>
               <ol className="grid gap-3 border-l border-border pl-4">
-                {detail.data?.events.map((e, i) => (
+                {detail?.events.map((e, i) => (
                   <li key={i} className="grid gap-0.5">
                     <TransactionStatusBadge status={badgeStatus(e.to_status)} />
                     <span className="text-caption text-muted-foreground">

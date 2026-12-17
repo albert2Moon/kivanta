@@ -86,6 +86,14 @@
 | DELETE | `/v1/projects/{id}/api-keys/{key_id}` | session + permission |
 | POST | `/v1/payments` | API key; `Idempotency-Key` header required (replay returns 200, a different body 409) |
 | GET | `/v1/payments`, `/v1/payments/{id}` | API key (same project and environment only) |
+| GET, POST | `/v1/organizations/{id}/payments` | session + `transactions.read` / `payments.create` (business only; `Idempotency-Key` required) |
+| GET | `/v1/organizations/{id}/payments/{payment_id}`, `/v1/organizations/{id}/payment-summary` | session + `transactions.read` |
+| GET, POST | `/v1/organizations/{id}/payment-links` | session + `transactions.read` / `payments.create` |
+| POST | `/v1/organizations/{id}/payment-links/{link_id}/status` | session + `payments.create` |
+| POST | `/v1/organizations/{id}/branches/{branch_id}/qr-link` | session + `payments.create` (one per branch, created on first use) |
+| GET | `/v1/public/payment-links/{slug}` | none (active links of active businesses only) |
+| POST | `/v1/public/payment-links/{slug}/payments` | none; rate-limited per IP; `idempotency_key` in the body |
+| GET | `/v1/public/payment-links/{slug}/payments/{payment_id}` | none; only payments made through that link |
 | POST | `/v1/provider-callbacks/{provider}` | none; never trusted, only triggers a status query; always 200 |
 | GET | `/v1/projects/{id}/payments`, `/v1/projects/{id}/payments/{payment_id}` | session + `transactions.read` |
 | GET, POST | `/v1/projects/{id}/webhook-endpoints` | session + `webhooks.read` / `webhooks.manage` (https only; secret shown once) |

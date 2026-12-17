@@ -678,6 +678,23 @@ export interface paths {
         patch: operations["organizations_update_branch"];
         trace?: never;
     };
+    "/v1/organizations/{organization_id}/branches/{branch_id}/qr-link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** The branch's QR code payment link, created on first request. */
+        post: operations["business_branch_qr"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/organizations/{organization_id}/branches/{branch_id}/status": {
         parameters: {
             query?: never;
@@ -778,6 +795,91 @@ export interface paths {
         head?: never;
         /** Change a member's role. The owner's role and your own can't be changed. */
         patch: operations["organizations_change_member_role"];
+        trace?: never;
+    };
+    "/v1/organizations/{organization_id}/payment-links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["business_list_payment_links"];
+        put?: never;
+        post: operations["business_create_payment_link"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/organizations/{organization_id}/payment-links/{link_id}/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Disable or re-enable a link. Disabled links stop accepting payments. */
+        post: operations["business_set_payment_link_status"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/organizations/{organization_id}/payment-summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["business_payment_summary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/organizations/{organization_id}/payments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["business_list_payments"];
+        put?: never;
+        /**
+         * Ask a customer to pay: a prompt is sent to their phone. Requires an
+         *     `Idempotency-Key` header (the dashboard sends one per form submission).
+         */
+        post: operations["business_request_payment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/organizations/{organization_id}/payments/{payment_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["business_get_payment"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/v1/organizations/{organization_id}/verification": {
@@ -1074,6 +1176,55 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/public/payment-links/{slug}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["public_get_payment_link"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/public/payment-links/{slug}/payments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Pay through a link: sends an approval prompt to the payer's phone. */
+        post: operations["public_pay_payment_link"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/public/payment-links/{slug}/payments/{payment_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["public_payment_status"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1215,6 +1366,17 @@ export interface components {
         CreateInvitationInput: {
             email: string;
             role: components["schemas"]["AssignableRole"];
+        };
+        CreateLinkInput: {
+            /**
+             * Format: int64
+             * @description Fixed amount in UGX; omit to let the payer enter it.
+             */
+            amount_minor?: number | null;
+            /** Format: uuid */
+            branch_id?: string | null;
+            description?: string | null;
+            title: string;
         };
         CreatePaymentInput: {
             /**
@@ -1498,6 +1660,8 @@ export interface components {
             /** @description A payment as shown to API clients and the dashboard. The payer's number is masked. */
             data: {
                 amount: components["schemas"]["Money"];
+                /** Format: uuid */
+                branch_id?: string | null;
                 /** Format: date-time */
                 completed_at?: string | null;
                 /** Format: date-time */
@@ -1512,10 +1676,16 @@ export interface components {
                 /** @description Masked payer number, e.g. `256*******456`. */
                 payer: string;
                 /** Format: uuid */
-                project_id: string;
+                payment_link_id?: string | null;
+                /**
+                 * Format: uuid
+                 * @description Set for payments made with an API key.
+                 */
+                project_id?: string | null;
                 provider: components["schemas"]["ProviderId"];
                 /** @description The provider's transaction id, once the provider has confirmed the payment. */
                 provider_reference?: string | null;
+                source: components["schemas"]["PaymentSource"];
                 status: components["schemas"]["PaymentStatus"];
                 /** Format: date-time */
                 updated_at: string;
@@ -1526,6 +1696,48 @@ export interface components {
             data: {
                 events: components["schemas"]["PaymentEvent"][];
                 payment: components["schemas"]["Payment"];
+            };
+        };
+        /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
+        Data_PaymentLink: {
+            data: {
+                /**
+                 * Format: int64
+                 * @description `null` means the payer enters the amount.
+                 */
+                amount_minor?: number | null;
+                /** Format: uuid */
+                branch_id?: string | null;
+                /** Format: date-time */
+                created_at: string;
+                currency: string;
+                description?: string | null;
+                /** Format: uuid */
+                id: string;
+                purpose: components["schemas"]["LinkPurpose"];
+                slug: string;
+                status: components["schemas"]["LinkStatus"];
+                title: string;
+            };
+        };
+        /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
+        Data_PaymentSummary: {
+            /** @description Figures for the business Home and Transactions pages. "Today" is Kampala time. */
+            data: {
+                /** Format: int64 */
+                awaiting_approval: number;
+                /** Format: int64 */
+                collected_today_minor: number;
+                environment?: null | components["schemas"]["Environment"];
+                /** Format: int64 */
+                finished_7d: number;
+                /**
+                 * Format: int64
+                 * @description Succeeded and finished payments over the last 7 days; the rate is succeeded / finished.
+                 */
+                succeeded_7d: number;
+                /** Format: int64 */
+                succeeded_today: number;
             };
         };
         /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
@@ -1569,6 +1781,32 @@ export interface components {
                 sandbox_keys: number;
                 slug: string;
                 status: components["schemas"]["ProjectStatus"];
+            };
+        };
+        /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
+        Data_PublicLink: {
+            /** @description What the checkout page shows. Nothing about other payments or the business's account. */
+            data: {
+                /** Format: int64 */
+                amount_minor?: number | null;
+                branch_name?: string | null;
+                business_name: string;
+                currency: string;
+                description?: string | null;
+                /** @description True until the business is verified: payments go to the provider's sandbox. */
+                test_mode: boolean;
+                title: string;
+            };
+        };
+        /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
+        Data_PublicPayment: {
+            /** @description The status a payer sees on the checkout page. */
+            data: {
+                amount: components["schemas"]["Money"];
+                failure_reason?: string | null;
+                /** Format: uuid */
+                id: string;
+                status: components["schemas"]["PaymentStatus"];
             };
         };
         /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
@@ -1762,6 +2000,8 @@ export interface components {
         Data_Vec_Payment: {
             data: {
                 amount: components["schemas"]["Money"];
+                /** Format: uuid */
+                branch_id?: string | null;
                 /** Format: date-time */
                 completed_at?: string | null;
                 /** Format: date-time */
@@ -1776,13 +2016,41 @@ export interface components {
                 /** @description Masked payer number, e.g. `256*******456`. */
                 payer: string;
                 /** Format: uuid */
-                project_id: string;
+                payment_link_id?: string | null;
+                /**
+                 * Format: uuid
+                 * @description Set for payments made with an API key.
+                 */
+                project_id?: string | null;
                 provider: components["schemas"]["ProviderId"];
                 /** @description The provider's transaction id, once the provider has confirmed the payment. */
                 provider_reference?: string | null;
+                source: components["schemas"]["PaymentSource"];
                 status: components["schemas"]["PaymentStatus"];
                 /** Format: date-time */
                 updated_at: string;
+            }[];
+        };
+        /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
+        Data_Vec_PaymentLink: {
+            data: {
+                /**
+                 * Format: int64
+                 * @description `null` means the payer enters the amount.
+                 */
+                amount_minor?: number | null;
+                /** Format: uuid */
+                branch_id?: string | null;
+                /** Format: date-time */
+                created_at: string;
+                currency: string;
+                description?: string | null;
+                /** Format: uuid */
+                id: string;
+                purpose: components["schemas"]["LinkPurpose"];
+                slug: string;
+                status: components["schemas"]["LinkStatus"];
+                title: string;
             }[];
         };
         /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
@@ -2098,6 +2366,13 @@ export interface components {
         };
         /** @enum {string} */
         InvitationState: "pending" | "accepted" | "revoked" | "expired";
+        /** @enum {string} */
+        LinkPurpose: "link" | "branch_qr";
+        /** @enum {string} */
+        LinkStatus: "active" | "disabled";
+        LinkStatusInput: {
+            status: components["schemas"]["LinkStatus"];
+        };
         LiveAccessInput: {
             enabled: boolean;
         };
@@ -2228,6 +2503,8 @@ export interface components {
         /** @description A payment as shown to API clients and the dashboard. The payer's number is masked. */
         Payment: {
             amount: components["schemas"]["Money"];
+            /** Format: uuid */
+            branch_id?: string | null;
             /** Format: date-time */
             completed_at?: string | null;
             /** Format: date-time */
@@ -2242,10 +2519,16 @@ export interface components {
             /** @description Masked payer number, e.g. `256*******456`. */
             payer: string;
             /** Format: uuid */
-            project_id: string;
+            payment_link_id?: string | null;
+            /**
+             * Format: uuid
+             * @description Set for payments made with an API key.
+             */
+            project_id?: string | null;
             provider: components["schemas"]["ProviderId"];
             /** @description The provider's transaction id, once the provider has confirmed the payment. */
             provider_reference?: string | null;
+            source: components["schemas"]["PaymentSource"];
             status: components["schemas"]["PaymentStatus"];
             /** Format: date-time */
             updated_at: string;
@@ -2263,8 +2546,46 @@ export interface components {
             from_status?: null | components["schemas"]["PaymentStatus"];
             to_status: components["schemas"]["PaymentStatus"];
         };
+        PaymentLink: {
+            /**
+             * Format: int64
+             * @description `null` means the payer enters the amount.
+             */
+            amount_minor?: number | null;
+            /** Format: uuid */
+            branch_id?: string | null;
+            /** Format: date-time */
+            created_at: string;
+            currency: string;
+            description?: string | null;
+            /** Format: uuid */
+            id: string;
+            purpose: components["schemas"]["LinkPurpose"];
+            slug: string;
+            status: components["schemas"]["LinkStatus"];
+            title: string;
+        };
+        /** @enum {string} */
+        PaymentSource: "api" | "dashboard" | "payment_link";
         /** @enum {string} */
         PaymentStatus: "created" | "pending" | "succeeded" | "failed" | "cancelled" | "expired";
+        /** @description Figures for the business Home and Transactions pages. "Today" is Kampala time. */
+        PaymentSummary: {
+            /** Format: int64 */
+            awaiting_approval: number;
+            /** Format: int64 */
+            collected_today_minor: number;
+            environment?: null | components["schemas"]["Environment"];
+            /** Format: int64 */
+            finished_7d: number;
+            /**
+             * Format: int64
+             * @description Succeeded and finished payments over the last 7 days; the rate is succeeded / finished.
+             */
+            succeeded_7d: number;
+            /** Format: int64 */
+            succeeded_today: number;
+        };
         /** @description Platform roles and permissions held by a user (empty for ordinary users). */
         PlatformAccess: {
             permissions: string[];
@@ -2314,6 +2635,36 @@ export interface components {
         };
         /** @enum {string} */
         ProviderId: "mtn_momo_ug" | "airtel_money_ug";
+        /** @description What the checkout page shows. Nothing about other payments or the business's account. */
+        PublicLink: {
+            /** Format: int64 */
+            amount_minor?: number | null;
+            branch_name?: string | null;
+            business_name: string;
+            currency: string;
+            description?: string | null;
+            /** @description True until the business is verified: payments go to the provider's sandbox. */
+            test_mode: boolean;
+            title: string;
+        };
+        PublicPayInput: {
+            /**
+             * Format: int64
+             * @description Required when the link has no fixed amount; ignored otherwise.
+             */
+            amount_minor?: number | null;
+            /** @description Generated by the checkout page, so a double click doesn't charge twice. */
+            idempotency_key: string;
+            phone: string;
+        };
+        /** @description The status a payer sees on the checkout page. */
+        PublicPayment: {
+            amount: components["schemas"]["Money"];
+            failure_reason?: string | null;
+            /** Format: uuid */
+            id: string;
+            status: components["schemas"]["PaymentStatus"];
+        };
         ReadinessChecks: {
             database: string;
             migrations: string;
@@ -2327,6 +2678,17 @@ export interface components {
             full_name: string;
             /** Format: password */
             password: string;
+        };
+        RequestPaymentInput: {
+            /**
+             * Format: int64
+             * @description UGX, whole shillings.
+             */
+            amount_minor: number;
+            /** Format: uuid */
+            branch_id?: string | null;
+            description: string;
+            phone: string;
         };
         /** @enum {string} */
         ReviewStatus: "not_started" | "submitted" | "in_review" | "approved" | "rejected" | "expired";
@@ -4061,6 +4423,36 @@ export interface operations {
             };
         };
     };
+    business_branch_qr: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organization_id: string;
+                branch_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_PaymentLink"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     organizations_set_branch_status: {
         parameters: {
             query?: never;
@@ -4400,6 +4792,254 @@ export interface operations {
                 };
             };
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    business_list_payment_links: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organization_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_Vec_PaymentLink"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    business_create_payment_link: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organization_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateLinkInput"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_PaymentLink"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    business_set_payment_link_status: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organization_id: string;
+                link_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LinkStatusInput"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_PaymentLink"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    business_payment_summary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organization_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_PaymentSummary"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    business_list_payments: {
+        parameters: {
+            query?: {
+                branch_id?: string | null;
+                status?: null | components["schemas"]["PaymentStatus"];
+                /** @description 1–100, default 50. */
+                limit?: number | null;
+                /** @description Only payments created before this time (paging). */
+                before?: string | null;
+            };
+            header?: never;
+            path: {
+                organization_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_Vec_Payment"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    business_request_payment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organization_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RequestPaymentInput"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_Payment"];
+                };
+            };
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_Payment"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    business_get_payment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organization_id: string;
+                payment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_PaymentDetail"];
+                };
+            };
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -5219,6 +5859,114 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    public_get_payment_link: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_PublicLink"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    public_pay_payment_link: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PublicPayInput"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_PublicPayment"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    public_payment_status: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+                payment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_PublicPayment"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
             };
         };
     };

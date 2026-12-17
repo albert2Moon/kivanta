@@ -1,5 +1,9 @@
-import { PlannedFeature } from "@/components/layout/planned-feature";
+import type { Metadata } from "next";
+
+import { QrCodesView } from "@/features/business-payments/qr-codes-view";
+
+export const metadata: Metadata = { title: "QR codes" };
 
 export default function Page() {
-  return <PlannedFeature href="/dashboard/business/qr-codes" />;
+  return <QrCodesView />;
 }

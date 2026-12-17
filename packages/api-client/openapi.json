@@ -2342,6 +2342,62 @@
         ]
       }
     },
+    "/v1/organizations/{organization_id}/branches/{branch_id}/qr-link": {
+      "post": {
+        "tags": [
+          "business-payments"
+        ],
+        "summary": "The branch's QR code payment link, created on first request.",
+        "operationId": "business_branch_qr",
+        "parameters": [
+          {
+            "name": "organization_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "branch_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_PaymentLink"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/v1/organizations/{organization_id}/branches/{branch_id}/status": {
       "post": {
         "tags": [
@@ -2879,6 +2935,457 @@
             }
           },
           "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/v1/organizations/{organization_id}/payment-links": {
+      "get": {
+        "tags": [
+          "business-payments"
+        ],
+        "operationId": "business_list_payment_links",
+        "parameters": [
+          {
+            "name": "organization_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_Vec_PaymentLink"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "business-payments"
+        ],
+        "operationId": "business_create_payment_link",
+        "parameters": [
+          {
+            "name": "organization_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateLinkInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_PaymentLink"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/v1/organizations/{organization_id}/payment-links/{link_id}/status": {
+      "post": {
+        "tags": [
+          "business-payments"
+        ],
+        "summary": "Disable or re-enable a link. Disabled links stop accepting payments.",
+        "operationId": "business_set_payment_link_status",
+        "parameters": [
+          {
+            "name": "organization_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "link_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LinkStatusInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_PaymentLink"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/v1/organizations/{organization_id}/payment-summary": {
+      "get": {
+        "tags": [
+          "business-payments"
+        ],
+        "operationId": "business_payment_summary",
+        "parameters": [
+          {
+            "name": "organization_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_PaymentSummary"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/v1/organizations/{organization_id}/payments": {
+      "get": {
+        "tags": [
+          "business-payments"
+        ],
+        "operationId": "business_list_payments",
+        "parameters": [
+          {
+            "name": "organization_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "branch_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "$ref": "#/components/schemas/PaymentStatus"
+                }
+              ]
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1–100, default 50.",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "description": "Only payments created before this time (paging).",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "date-time"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_Vec_Payment"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "business-payments"
+        ],
+        "summary": "Ask a customer to pay: a prompt is sent to their phone. Requires an\n`Idempotency-Key` header (the dashboard sends one per form submission).",
+        "operationId": "business_request_payment",
+        "parameters": [
+          {
+            "name": "organization_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RequestPaymentInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_Payment"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_Payment"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/v1/organizations/{organization_id}/payments/{payment_id}": {
+      "get": {
+        "tags": [
+          "business-payments"
+        ],
+        "operationId": "business_get_payment",
+        "parameters": [
+          {
+            "name": "organization_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "payment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_PaymentDetail"
+                }
+              }
+            }
+          },
+          "404": {
             "description": "",
             "content": {
               "application/json": {
@@ -4235,6 +4742,166 @@
           }
         }
       }
+    },
+    "/v1/public/payment-links/{slug}": {
+      "get": {
+        "tags": [
+          "public"
+        ],
+        "operationId": "public_get_payment_link",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_PublicLink"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/public/payment-links/{slug}/payments": {
+      "post": {
+        "tags": [
+          "public"
+        ],
+        "summary": "Pay through a link: sends an approval prompt to the payer's phone.",
+        "operationId": "public_pay_payment_link",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublicPayInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_PublicPayment"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/public/payment-links/{slug}/payments/{payment_id}": {
+      "get": {
+        "tags": [
+          "public"
+        ],
+        "operationId": "public_payment_status",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "payment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_PublicPayment"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -4709,6 +5376,38 @@
           },
           "role": {
             "$ref": "#/components/schemas/AssignableRole"
+          }
+        }
+      },
+      "CreateLinkInput": {
+        "type": "object",
+        "required": [
+          "title"
+        ],
+        "properties": {
+          "amount_minor": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Fixed amount in UGX; omit to let the payer enter it."
+          },
+          "branch_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title": {
+            "type": "string"
           }
         }
       },
@@ -5604,8 +6303,8 @@
             "description": "A payment as shown to API clients and the dashboard. The payer's number is masked.",
             "required": [
               "id",
-              "project_id",
               "environment",
+              "source",
               "amount",
               "payer",
               "description",
@@ -5618,6 +6317,13 @@
             "properties": {
               "amount": {
                 "$ref": "#/components/schemas/Money"
+              },
+              "branch_id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid"
               },
               "completed_at": {
                 "type": [
@@ -5654,9 +6360,20 @@
                 "type": "string",
                 "description": "Masked payer number, e.g. `256*******456`."
               },
-              "project_id": {
-                "type": "string",
+              "payment_link_id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
                 "format": "uuid"
+              },
+              "project_id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid",
+                "description": "Set for payments made with an API key."
               },
               "provider": {
                 "$ref": "#/components/schemas/ProviderId"
@@ -5667,6 +6384,9 @@
                   "null"
                 ],
                 "description": "The provider's transaction id, once the provider has confirmed the payment."
+              },
+              "source": {
+                "$ref": "#/components/schemas/PaymentSource"
               },
               "status": {
                 "$ref": "#/components/schemas/PaymentStatus"
@@ -5701,6 +6421,127 @@
               },
               "payment": {
                 "$ref": "#/components/schemas/Payment"
+              }
+            }
+          }
+        }
+      },
+      "Data_PaymentLink": {
+        "type": "object",
+        "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "id",
+              "slug",
+              "purpose",
+              "title",
+              "currency",
+              "status",
+              "created_at"
+            ],
+            "properties": {
+              "amount_minor": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64",
+                "description": "`null` means the payer enters the amount."
+              },
+              "branch_id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid"
+              },
+              "created_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "currency": {
+                "type": "string"
+              },
+              "description": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "purpose": {
+                "$ref": "#/components/schemas/LinkPurpose"
+              },
+              "slug": {
+                "type": "string"
+              },
+              "status": {
+                "$ref": "#/components/schemas/LinkStatus"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      },
+      "Data_PaymentSummary": {
+        "type": "object",
+        "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "description": "Figures for the business Home and Transactions pages. \"Today\" is Kampala time.",
+            "required": [
+              "collected_today_minor",
+              "succeeded_today",
+              "awaiting_approval",
+              "succeeded_7d",
+              "finished_7d"
+            ],
+            "properties": {
+              "awaiting_approval": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "collected_today_minor": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "environment": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/Environment",
+                    "description": "The environment the figures are for: test until the business is verified."
+                  }
+                ]
+              },
+              "finished_7d": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "succeeded_7d": {
+                "type": "integer",
+                "format": "int64",
+                "description": "Succeeded and finished payments over the last 7 days; the rate is succeeded / finished."
+              },
+              "succeeded_today": {
+                "type": "integer",
+                "format": "int64"
               }
             }
           }
@@ -5827,6 +6668,95 @@
               },
               "status": {
                 "$ref": "#/components/schemas/ProjectStatus"
+              }
+            }
+          }
+        }
+      },
+      "Data_PublicLink": {
+        "type": "object",
+        "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "description": "What the checkout page shows. Nothing about other payments or the business's account.",
+            "required": [
+              "title",
+              "currency",
+              "business_name",
+              "test_mode"
+            ],
+            "properties": {
+              "amount_minor": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64"
+              },
+              "branch_name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "business_name": {
+                "type": "string"
+              },
+              "currency": {
+                "type": "string"
+              },
+              "description": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "test_mode": {
+                "type": "boolean",
+                "description": "True until the business is verified: payments go to the provider's sandbox."
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      },
+      "Data_PublicPayment": {
+        "type": "object",
+        "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "description": "The status a payer sees on the checkout page.",
+            "required": [
+              "id",
+              "status",
+              "amount"
+            ],
+            "properties": {
+              "amount": {
+                "$ref": "#/components/schemas/Money"
+              },
+              "failure_reason": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "status": {
+                "$ref": "#/components/schemas/PaymentStatus"
               }
             }
           }
@@ -6484,8 +7414,8 @@
               "description": "A payment as shown to API clients and the dashboard. The payer's number is masked.",
               "required": [
                 "id",
-                "project_id",
                 "environment",
+                "source",
                 "amount",
                 "payer",
                 "description",
@@ -6498,6 +7428,13 @@
               "properties": {
                 "amount": {
                   "$ref": "#/components/schemas/Money"
+                },
+                "branch_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid"
                 },
                 "completed_at": {
                   "type": [
@@ -6534,9 +7471,20 @@
                   "type": "string",
                   "description": "Masked payer number, e.g. `256*******456`."
                 },
-                "project_id": {
-                  "type": "string",
+                "payment_link_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
                   "format": "uuid"
+                },
+                "project_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid",
+                  "description": "Set for payments made with an API key."
                 },
                 "provider": {
                   "$ref": "#/components/schemas/ProviderId"
@@ -6548,12 +7496,85 @@
                   ],
                   "description": "The provider's transaction id, once the provider has confirmed the payment."
                 },
+                "source": {
+                  "$ref": "#/components/schemas/PaymentSource"
+                },
                 "status": {
                   "$ref": "#/components/schemas/PaymentStatus"
                 },
                 "updated_at": {
                   "type": "string",
                   "format": "date-time"
+                }
+              }
+            }
+          }
+        }
+      },
+      "Data_Vec_PaymentLink": {
+        "type": "object",
+        "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "slug",
+                "purpose",
+                "title",
+                "currency",
+                "status",
+                "created_at"
+              ],
+              "properties": {
+                "amount_minor": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "int64",
+                  "description": "`null` means the payer enters the amount."
+                },
+                "branch_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid"
+                },
+                "created_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "currency": {
+                  "type": "string"
+                },
+                "description": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "purpose": {
+                  "$ref": "#/components/schemas/LinkPurpose"
+                },
+                "slug": {
+                  "type": "string"
+                },
+                "status": {
+                  "$ref": "#/components/schemas/LinkStatus"
+                },
+                "title": {
+                  "type": "string"
                 }
               }
             }
@@ -7609,6 +8630,31 @@
           "expired"
         ]
       },
+      "LinkPurpose": {
+        "type": "string",
+        "enum": [
+          "link",
+          "branch_qr"
+        ]
+      },
+      "LinkStatus": {
+        "type": "string",
+        "enum": [
+          "active",
+          "disabled"
+        ]
+      },
+      "LinkStatusInput": {
+        "type": "object",
+        "required": [
+          "status"
+        ],
+        "properties": {
+          "status": {
+            "$ref": "#/components/schemas/LinkStatus"
+          }
+        }
+      },
       "LiveAccessInput": {
         "type": "object",
         "required": [
@@ -8047,8 +9093,8 @@
         "description": "A payment as shown to API clients and the dashboard. The payer's number is masked.",
         "required": [
           "id",
-          "project_id",
           "environment",
+          "source",
           "amount",
           "payer",
           "description",
@@ -8061,6 +9107,13 @@
         "properties": {
           "amount": {
             "$ref": "#/components/schemas/Money"
+          },
+          "branch_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
           },
           "completed_at": {
             "type": [
@@ -8097,9 +9150,20 @@
             "type": "string",
             "description": "Masked payer number, e.g. `256*******456`."
           },
-          "project_id": {
-            "type": "string",
+          "payment_link_id": {
+            "type": [
+              "string",
+              "null"
+            ],
             "format": "uuid"
+          },
+          "project_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Set for payments made with an API key."
           },
           "provider": {
             "$ref": "#/components/schemas/ProviderId"
@@ -8110,6 +9174,9 @@
               "null"
             ],
             "description": "The provider's transaction id, once the provider has confirmed the payment."
+          },
+          "source": {
+            "$ref": "#/components/schemas/PaymentSource"
           },
           "status": {
             "$ref": "#/components/schemas/PaymentStatus"
@@ -8175,6 +9242,72 @@
           }
         }
       },
+      "PaymentLink": {
+        "type": "object",
+        "required": [
+          "id",
+          "slug",
+          "purpose",
+          "title",
+          "currency",
+          "status",
+          "created_at"
+        ],
+        "properties": {
+          "amount_minor": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "`null` means the payer enters the amount."
+          },
+          "branch_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "purpose": {
+            "$ref": "#/components/schemas/LinkPurpose"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/LinkStatus"
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
+      "PaymentSource": {
+        "type": "string",
+        "enum": [
+          "api",
+          "dashboard",
+          "payment_link"
+        ]
+      },
       "PaymentStatus": {
         "type": "string",
         "enum": [
@@ -8185,6 +9318,51 @@
           "cancelled",
           "expired"
         ]
+      },
+      "PaymentSummary": {
+        "type": "object",
+        "description": "Figures for the business Home and Transactions pages. \"Today\" is Kampala time.",
+        "required": [
+          "collected_today_minor",
+          "succeeded_today",
+          "awaiting_approval",
+          "succeeded_7d",
+          "finished_7d"
+        ],
+        "properties": {
+          "awaiting_approval": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "collected_today_minor": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "environment": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/Environment",
+                "description": "The environment the figures are for: test until the business is verified."
+              }
+            ]
+          },
+          "finished_7d": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "succeeded_7d": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Succeeded and finished payments over the last 7 days; the rate is succeeded / finished."
+          },
+          "succeeded_today": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
       },
       "PlatformAccess": {
         "type": "object",
@@ -8343,6 +9521,101 @@
           "airtel_money_ug"
         ]
       },
+      "PublicLink": {
+        "type": "object",
+        "description": "What the checkout page shows. Nothing about other payments or the business's account.",
+        "required": [
+          "title",
+          "currency",
+          "business_name",
+          "test_mode"
+        ],
+        "properties": {
+          "amount_minor": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "branch_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "business_name": {
+            "type": "string"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "test_mode": {
+            "type": "boolean",
+            "description": "True until the business is verified: payments go to the provider's sandbox."
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
+      "PublicPayInput": {
+        "type": "object",
+        "required": [
+          "phone",
+          "idempotency_key"
+        ],
+        "properties": {
+          "amount_minor": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Required when the link has no fixed amount; ignored otherwise."
+          },
+          "idempotency_key": {
+            "type": "string",
+            "description": "Generated by the checkout page, so a double click doesn't charge twice."
+          },
+          "phone": {
+            "type": "string"
+          }
+        }
+      },
+      "PublicPayment": {
+        "type": "object",
+        "description": "The status a payer sees on the checkout page.",
+        "required": [
+          "id",
+          "status",
+          "amount"
+        ],
+        "properties": {
+          "amount": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "failure_reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "$ref": "#/components/schemas/PaymentStatus"
+          }
+        }
+      },
       "ReadinessChecks": {
         "type": "object",
         "required": [
@@ -8391,6 +9664,34 @@
             "type": "string",
             "format": "password",
             "minLength": 12
+          }
+        }
+      },
+      "RequestPaymentInput": {
+        "type": "object",
+        "required": [
+          "amount_minor",
+          "phone",
+          "description"
+        ],
+        "properties": {
+          "amount_minor": {
+            "type": "integer",
+            "format": "int64",
+            "description": "UGX, whole shillings."
+          },
+          "branch_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "description": {
+            "type": "string"
+          },
+          "phone": {
+            "type": "string"
           }
         }
       },
@@ -9049,6 +10350,14 @@
     {
       "name": "webhooks",
       "description": "Signed payment event notifications"
+    },
+    {
+      "name": "business-payments",
+      "description": "Payments, links and QR codes for businesses"
+    },
+    {
+      "name": "public",
+      "description": "Public checkout for payment links (no authentication)"
     },
     {
       "name": "verification",

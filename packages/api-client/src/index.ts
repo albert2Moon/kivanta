@@ -72,3 +72,7 @@ export type PaymentDetail = Schemas["PaymentDetail"];
 export type WebhookEndpoint = Schemas["WebhookEndpoint"];
 export type CreatedEndpoint = Schemas["CreatedEndpoint"];
 export type WebhookDelivery = Schemas["Delivery"];
+export type PaymentLink = Schemas["PaymentLink"];
+export type PaymentSummary = Schemas["PaymentSummary"];
+export type PublicLink = Schemas["PublicLink"];
+export type PublicPayment = Schemas["PublicPayment"];
