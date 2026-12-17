@@ -65,3 +65,22 @@ export function formatDateTimeEat(iso: string | null | undefined): string {
   if (!iso) return "—";
   return `${kampalaDateTime.format(new Date(iso))} EAT`;
 }
+
+const targetLabels: Record<string, string> = {
+  api_credential: "API key",
+  branch: "Branch",
+  invitation: "Invitation",
+  onboarding_record: "Onboarding",
+  organization: "Organisation",
+  outbox_event: "Background job",
+  project: "Project",
+  session: "Session",
+  user: "User",
+  verification: "Verification",
+  verification_document: "Verification document",
+};
+
+/** Human label for an audit log target type, in the UI's British spelling. */
+export function targetLabel(targetType: string): string {
+  return targetLabels[targetType] ?? roleLabel(targetType);
+}

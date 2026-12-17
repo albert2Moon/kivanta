@@ -75,10 +75,15 @@ Scope confirmed with the owner on 2026-12-18.
 
 ## Next: Stage 4, small gaps and production readiness
 
-- Business Home: the "Check your team" step never shows as done; decide the rule (for example, a second member exists).
-- Audit log targets read "Organization"; the UI elsewhere says "Organisation".
-- API keys page: keys of an archived project still read "Active"; show that they are paused.
-- `scripts/check.sh` prints "All checks passed." even when a web step fails (`set -e` does not stop inside an `&&` chain).
+Small gaps, done 2026-12-18:
+
+- Business Home: the team step is now "Invite your team", done once a second member exists or an invitation is pending.
+- Audit log targets use readable names in British spelling ("Organisation", "API key"); remaining "organization" copy in onboarding, navigation and marketing pages fixed.
+- API keys page: keys of an archived project read "Paused".
+- `scripts/check.sh` runs one command per line, so any failing step stops it.
+
+Still to do, **needs decisions from the owner**:
+
 - Production: hosting, a real email provider, secrets management, backups and monitoring.
 
 ## Stage 5: payments (blocked)

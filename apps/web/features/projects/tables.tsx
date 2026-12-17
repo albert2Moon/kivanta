@@ -96,7 +96,7 @@ export function ProjectsTable({
   );
 }
 
-type KeyRow = ApiKey & { project: { id: string; name: string } };
+type KeyRow = ApiKey & { project: { id: string; name: string; status: string } };
 
 const allKeyColumns: ColumnDef<KeyRow, unknown>[] = [
   {
@@ -138,9 +138,15 @@ const allKeyColumns: ColumnDef<KeyRow, unknown>[] = [
   },
   {
     id: "status",
-    accessorFn: (k) => (k.revoked_at ? "revoked" : "active"),
+    // Keys of an archived project don't authenticate until it is restored.
+    accessorFn: (k) =>
+      k.revoked_at ? "revoked" : k.project.status === "archived" ? "paused" : "active",
     header: "Status",
-    cell: ({ getValue }) => <StateLabel state={getValue() as string} />,
+    cell: ({ getValue }) => (
+      <span title={getValue() === "paused" ? "The project is archived" : undefined}>
+        <StateLabel state={getValue() as string} />
+      </span>
+    ),
   },
 ];
 

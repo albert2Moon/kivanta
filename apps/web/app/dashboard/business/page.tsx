@@ -24,6 +24,20 @@ export default async function BusinessOverview() {
     .then(unwrap)
     .catch(() => null);
   const hasBranch = Boolean(branches?.some((b) => b.status === "active"));
+  // Team step: done once someone else has joined or has a pending invitation.
+  const orgPath = { params: { path: { organization_id: org.id } } };
+  const [members, invitations] = await Promise.all([
+    api
+      .GET("/v1/organizations/{organization_id}/members", orgPath)
+      .then(unwrap)
+      .catch(() => null),
+    api
+      .GET("/v1/organizations/{organization_id}/invitations", orgPath)
+      .then(unwrap)
+      .catch(() => null),
+  ]);
+  const teamChecked =
+    (members?.length ?? 0) > 1 || Boolean(invitations?.some((i) => i.state === "pending"));
 
   return (
     <div className="grid gap-6">
@@ -67,10 +81,10 @@ export default async function BusinessOverview() {
             action: { label: "Add branch", href: "/dashboard/business/branches" },
           },
           {
-            title: "Check your team",
-            description: "See who has access to this business.",
-            done: false,
-            action: { label: "View team", href: "/dashboard/business/team" },
+            title: "Invite your team",
+            description: "Invite the people who help run this business.",
+            done: teamChecked,
+            action: { label: "Invite people", href: "/dashboard/business/team" },
           },
           {
             title: "Verify your business",

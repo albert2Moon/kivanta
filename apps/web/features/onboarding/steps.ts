@@ -67,7 +67,7 @@ const reviewStep: StepDef = {
   label: "Review",
   href: "/onboarding/complete",
   title: "Review and finish",
-  description: "Check your details. Your organization is created when you finish.",
+  description: "Check your details. Your organisation is created when you finish.",
   fields: [],
 };
 
@@ -109,14 +109,14 @@ export const steps: Record<AccountType, StepDef[]> = {
     },
     {
       key: "organization",
-      label: "Organization",
+      label: "Organisation",
       href: "/onboarding/organization",
-      title: "Your organization",
-      description: "Projects, keys and team members belong to an organization.",
+      title: "Your organisation",
+      description: "Projects, keys and team members belong to an organisation.",
       fields: [
         {
           name: "organization_name",
-          label: "Organization or company name",
+          label: "Organisation or company name",
           type: "text",
           min: 2,
           max: 160,

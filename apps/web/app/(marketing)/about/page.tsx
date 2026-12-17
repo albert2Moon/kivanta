@@ -25,7 +25,7 @@ export default function AboutPage() {
             confirmation.
           </li>
           <li>We are infrastructure, not a custodian: Kivanta does not hold customer funds.</li>
-          <li>Every organization&apos;s data is isolated and every sensitive action is audited.</li>
+          <li>Every organisation&apos;s data is isolated and every sensitive action is audited.</li>
           <li>We publish what is live, and label what is planned.</li>
         </ul>
         <h2>Where we are</h2>

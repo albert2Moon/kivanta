@@ -49,7 +49,7 @@ export const navigation: Record<NavSection, NavItem[]> = {
       label: "Overview",
       icon: LayoutDashboard,
       status: "available",
-      summary: "Your organization at a glance.",
+      summary: "Your organisation at a glance.",
     },
     {
       href: "/dashboard/developer/quickstart",
@@ -128,7 +128,7 @@ export const navigation: Record<NavSection, NavItem[]> = {
       icon: Coins,
       status: "planned",
       permission: "credits.read",
-      summary: "Organization-owned email and SMS credits.",
+      summary: "Organisation-owned email and SMS credits.",
       planned: ["Separate email and SMS balances", "Allocation to projects", "Consumption history"],
     },
     {
@@ -171,7 +171,7 @@ export const navigation: Record<NavSection, NavItem[]> = {
       icon: Settings,
       status: "available",
       permission: "organization.read",
-      summary: "Organization profile, members and audit log.",
+      summary: "Organisation profile, members and audit log.",
     },
   ],
   business: [

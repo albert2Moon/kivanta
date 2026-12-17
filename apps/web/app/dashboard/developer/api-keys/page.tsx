@@ -28,7 +28,7 @@ export default async function ApiKeysPage() {
           }),
         ).map((k) => ({
           ...k,
-          project: { id: p.id, name: p.name },
+          project: { id: p.id, name: p.name, status: p.status },
         })),
       ),
     )

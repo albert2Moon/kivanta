@@ -13,7 +13,7 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@/components/ui/empty";
-import { formatDate, formatDateTime, roleLabel } from "@/lib/format";
+import { formatDate, formatDateTime, roleLabel, targetLabel } from "@/lib/format";
 
 const memberColumns: ColumnDef<Member, unknown>[] = [
   {
@@ -95,7 +95,7 @@ const auditColumns: ColumnDef<AuditLogEntry, unknown>[] = [
     header: "Target",
     cell: ({ row }) => (
       <span className="text-muted-foreground">
-        {row.original.target_type ? roleLabel(row.original.target_type) : "—"}
+        {row.original.target_type ? targetLabel(row.original.target_type) : "—"}
       </span>
     ),
   },

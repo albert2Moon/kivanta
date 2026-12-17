@@ -22,7 +22,7 @@ export default function Page() {
         </Alert>
         <h2>Topics this document will cover</h2>
         <ul>
-          <li>Eligibility, accounts and organization responsibilities.</li>
+          <li>Eligibility, accounts and organisation responsibilities.</li>
           <li>Acceptable use, prohibited businesses and verification requirements.</li>
           <li>Fees, credits and subscriptions.</li>
           <li>Liability, suspension and termination.</li>

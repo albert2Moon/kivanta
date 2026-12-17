@@ -50,7 +50,7 @@ export default function DocumentationPage() {
             Server-to-server: project secret keys (<code>kv_test_…</code>, <code>kv_live_…</code>)
             as a bearer token. Never embed them in browser or mobile apps.
           </li>
-          <li>Live keys are only issued to verified organizations.</li>
+          <li>Live keys are only issued to verified organisations.</li>
         </ul>
         <h2>Webhooks (planned)</h2>
         <p>
