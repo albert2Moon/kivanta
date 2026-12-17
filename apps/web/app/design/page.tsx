@@ -3,6 +3,12 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
 import { TimeSeriesChart } from "@/components/charts/time-series-chart";
+import {
+  CheckoutFailed,
+  CheckoutPay,
+  CheckoutSuccess,
+  CheckoutWaiting,
+} from "@/components/checkout/checkout";
 import { KpiPending, KpiRow } from "@/components/kivanta/kpi-row";
 import { StatusText } from "@/components/kivanta/status-text";
 import { TestBand, TestDataLabel } from "@/components/kivanta/test-mode";
@@ -93,6 +99,8 @@ const chartSpecimen = ["11 Dec", "12 Dec", "13 Dec", "14 Dec", "15 Dec", "16 Dec
     previous: [700000, 760000, 810000, 690000, 900000, 870000, 1010000][i]!,
   }),
 );
+
+const merchant = { name: "Mama Nalongo's Shop", location: "Kisenyi, Kampala", verified: true };
 
 function Specimen({ title, children }: { title: string; children: React.ReactNode }) {
   return (
@@ -287,6 +295,51 @@ export default function DesignPage() {
               </ItemActions>
             </Item>
           </ItemGroup>
+        </Specimen>
+
+        <Specimen title="Hosted checkout (420px column)">
+          <p className="text-ui text-muted-foreground">
+            Not live until collections exist. Logo tiles are slots for the licensed MTN and Airtel
+            logos.
+          </p>
+          <div className="flex gap-6 overflow-x-auto pb-2">
+            {[
+              <CheckoutPay
+                key="pay"
+                merchant={merchant}
+                amount={45000}
+                description="School shoes, size 34"
+                phone="772 418 093"
+                network="mtn"
+              />,
+              <CheckoutWaiting
+                key="wait"
+                merchant={merchant}
+                amount={45000}
+                phone="+256 772 418 093"
+                network="mtn"
+                expiresIn="2:41"
+              />,
+              <CheckoutSuccess
+                key="ok"
+                merchant={merchant}
+                amount={45000}
+                description="School shoes, size 34"
+                phone="+256 772 418 093"
+                network="mtn"
+                paidAt="17 Dec 2026, 13:21"
+                reference="KV-48213"
+              />,
+              <CheckoutFailed key="fail" merchant={merchant} amount={45000} network="mtn" />,
+            ].map((screen) => (
+              <div
+                key={screen.key}
+                className="h-[820px] w-[390px] shrink-0 overflow-hidden rounded-xl border border-border"
+              >
+                {screen}
+              </div>
+            ))}
+          </div>
         </Specimen>
 
         <Specimen title="Code">

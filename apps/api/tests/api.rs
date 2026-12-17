@@ -40,6 +40,8 @@ fn app(pool: PgPool) -> Router {
         trust_proxy_headers: false,
         auth_rate_limit_per_minute: 1000,
         run_migrations: false,
+        storage_dir: std::env::temp_dir()
+            .join(format!("kivanta-test-storage-{}", std::process::id())),
     };
     build_router(AppState::new(pool, config))
 }
@@ -1526,4 +1528,391 @@ async fn member_role_changes_and_removal(pool: PgPool) {
     )
     .await;
     assert_eq!(status, StatusCode::OK);
+}
+
+const PDF: &[u8] = b"%PDF-1.7\n1 0 obj << >> endobj\ntrailer << >>\n%%EOF\n";
+const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR";
+
+async fn upload_document(
+    app: &Router,
+    token: &str,
+    org: &str,
+    kind: &str,
+    file_name: &str,
+    bytes: &[u8],
+) -> (StatusCode, Value) {
+    let boundary = "kivanta-test-boundary";
+    let mut body = Vec::new();
+    body.extend_from_slice(
+        format!("--{boundary}\r\nContent-Disposition: form-data; name=\"kind\"\r\n\r\n{kind}\r\n")
+            .as_bytes(),
+    );
+    body.extend_from_slice(
+        format!("--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{file_name}\"\r\nContent-Type: application/octet-stream\r\n\r\n")
+            .as_bytes(),
+    );
+    body.extend_from_slice(bytes);
+    body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri(format!("/v1/organizations/{org}/verification/documents"))
+        .header("authorization", format!("Bearer {token}"))
+        .header(
+            "content-type",
+            format!("multipart/form-data; boundary={boundary}"),
+        )
+        .body(Body::from(body))
+        .expect("request");
+    let res = app.clone().oneshot(req).await.expect("response");
+    let status = res.status();
+    let bytes = res.into_body().collect().await.expect("body").to_bytes();
+    (
+        status,
+        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+    )
+}
+
+async fn business(app: &Router, email: &str, name: &str) -> (String, String) {
+    let token = register(app, email).await;
+    let data = json!({
+        "business_name": name, "registration_type": "limited_company", "category": "Retail",
+        "country_code": "UG", "business_email": email, "business_phone": "+256700000000",
+        "address": "Plot 1, Kampala Road", "representative_name": "Grace Nalongo"
+    });
+    call(
+        app,
+        Method::PUT,
+        "/v1/onboarding",
+        Some(&token),
+        Some(json!({ "account_type": "business", "current_step": "review", "data": data })),
+    )
+    .await;
+    let (status, body) = call(
+        app,
+        Method::POST,
+        "/v1/onboarding/complete",
+        Some(&token),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    (
+        token,
+        body["data"]["organization"]["id"]
+            .as_str()
+            .expect("org")
+            .to_owned(),
+    )
+}
+
+async fn staff(app: &Router, pool: &PgPool, email: &str, role: &str) -> String {
+    let token = register(app, email).await;
+    let id: uuid::Uuid = sqlx::query_scalar("SELECT id FROM users WHERE email = $1")
+        .bind(email)
+        .fetch_one(pool)
+        .await
+        .expect("user");
+    kivanta_access::grant_platform_role(pool, id, role, None)
+        .await
+        .expect("grant");
+    token
+}
+
+#[sqlx::test(migrator = "kivanta_database::MIGRATOR")]
+async fn verification_review_flow(pool: PgPool) {
+    let app = app(pool.clone());
+    let (owner, org) = business(&app, "shop@example.com", "Mama Nalongo Shop").await;
+    let reviewer = staff(&app, &pool, "reviewer@example.com", "platform_super_admin").await;
+    let support = staff(&app, &pool, "support@example.com", "platform_support").await;
+    let uri = format!("/v1/organizations/{org}/verification");
+
+    let (status, v) = call(&app, Method::GET, &uri, Some(&owner), None).await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    assert_eq!(v["data"]["status"], "not_started");
+    assert_eq!(v["data"]["requirements"].as_array().map(Vec::len), Some(4));
+    assert_eq!(v["data"]["can_submit"], false);
+
+    // Content is checked, not the file name.
+    let (status, _) = upload_document(
+        &app,
+        &owner,
+        &org,
+        "certificate_of_registration",
+        "cert.pdf",
+        b"<html>not a pdf</html>",
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let (status, _) = upload_document(&app, &owner, &org, "owner_id", "id.pdf", PDF).await;
+    assert_eq!(
+        status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "not a business document"
+    );
+    let (status, first) = upload_document(
+        &app,
+        &owner,
+        &org,
+        "certificate_of_registration",
+        "cert-old.pdf",
+        PDF,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{first}");
+    let (status, doc) = upload_document(
+        &app,
+        &owner,
+        &org,
+        "certificate_of_registration",
+        "cert.pdf",
+        PDF,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(doc["data"]["content_type"], "application/pdf");
+
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &format!("{uri}/submit"),
+        Some(&owner),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "required documents missing");
+    upload_document(&app, &owner, &org, "tin_certificate", "tin.png", PNG).await;
+    upload_document(&app, &owner, &org, "representative_id", "id.pdf", PDF).await;
+    let (_, v) = call(&app, Method::GET, &uri, Some(&owner), None).await;
+    assert_eq!(v["data"]["can_submit"], true);
+    let cert = v["data"]["requirements"]
+        .as_array()
+        .expect("reqs")
+        .iter()
+        .find(|r| r["kind"] == "certificate_of_registration")
+        .expect("cert")
+        .clone();
+    assert_eq!(
+        cert["document"]["file_name"], "cert.pdf",
+        "replacement is current"
+    );
+
+    let (status, v) = call(
+        &app,
+        Method::POST,
+        &format!("{uri}/submit"),
+        Some(&owner),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    assert_eq!(v["data"]["status"], "submitted");
+    let (_, me) = call(&app, Method::GET, "/v1/me", Some(&owner), None).await;
+    assert_eq!(
+        me["data"]["memberships"][0]["organization"]["verification_status"],
+        "pending"
+    );
+    let (status, _) =
+        upload_document(&app, &owner, &org, "proof_of_address", "bill.pdf", PDF).await;
+    assert_eq!(status, StatusCode::CONFLICT, "locked while under review");
+
+    // Reviewers.
+    let (status, _) = call(
+        &app,
+        Method::GET,
+        "/v1/admin/verifications",
+        Some(&owner),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "not staff");
+    let (status, queue) = call(
+        &app,
+        Method::GET,
+        "/v1/admin/verifications",
+        Some(&reviewer),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let id = queue["data"][0]["id"].as_str().expect("id").to_owned();
+    assert_eq!(queue["data"][0]["documents_uploaded"], 3);
+    assert_eq!(queue["data"][0]["documents_required"], 3);
+    let (_, detail) = call(
+        &app,
+        Method::GET,
+        &format!("/v1/admin/verifications/{id}"),
+        Some(&support),
+        None,
+    )
+    .await;
+    assert_eq!(detail["data"]["organization_name"], "Mama Nalongo Shop");
+    let doc_id = doc["data"]["id"].as_str().expect("doc");
+
+    let file_uri = format!("/v1/admin/verifications/{id}/documents/{doc_id}");
+    let (status, _) = call(&app, Method::GET, &file_uri, Some(&support), None).await;
+    assert_eq!(
+        status,
+        StatusCode::FORBIDDEN,
+        "support can't open documents"
+    );
+    let res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(&file_uri)
+                .header("authorization", format!("Bearer {reviewer}"))
+                .body(Body::empty())
+                .expect("req"),
+        )
+        .await
+        .expect("res");
+    assert_eq!(res.status(), StatusCode::OK);
+    assert_eq!(res.headers()["content-type"], "application/pdf");
+    assert_eq!(
+        res.into_body()
+            .collect()
+            .await
+            .expect("body")
+            .to_bytes()
+            .as_ref(),
+        PDF
+    );
+    let viewed: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM audit_logs WHERE action = 'verification.document_viewed'",
+    )
+    .fetch_one(&pool)
+    .await
+    .expect("count");
+    assert_eq!(viewed, 1, "document views are audited");
+
+    // Reject (reason required), resubmit, approve.
+    let decide = format!("/v1/admin/verifications/{id}/decision");
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &decide,
+        Some(&reviewer),
+        Some(json!({ "decision": "reject" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &decide,
+        Some(&support),
+        Some(json!({ "decision": "approve" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "support can't decide");
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &decide,
+        Some(&reviewer),
+        Some(json!({ "decision": "reject", "reason": "The TIN certificate has expired." })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, v) = call(&app, Method::GET, &uri, Some(&owner), None).await;
+    assert_eq!(v["data"]["status"], "rejected");
+    assert_eq!(
+        v["data"]["rejection_reason"],
+        "The TIN certificate has expired."
+    );
+    assert_eq!(v["data"]["editable"], true);
+    assert_eq!(
+        outbox_count(&pool, kivanta_outbox::topics::VERIFICATION_DECIDED).await,
+        1
+    );
+
+    upload_document(&app, &owner, &org, "tin_certificate", "tin-2026.pdf", PDF).await;
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &format!("{uri}/submit"),
+        Some(&owner),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &decide,
+        Some(&reviewer),
+        Some(json!({ "decision": "approve" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, me) = call(&app, Method::GET, "/v1/me", Some(&owner), None).await;
+    assert_eq!(
+        me["data"]["memberships"][0]["organization"]["verification_status"],
+        "verified"
+    );
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &decide,
+        Some(&reviewer),
+        Some(json!({ "decision": "approve" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "already decided");
+}
+
+#[sqlx::test(migrator = "kivanta_database::MIGRATOR")]
+async fn verification_is_tenant_scoped_and_conflict_free(pool: PgPool) {
+    let app = app(pool.clone());
+    let (owner, org) = business(&app, "shop@example.com", "Shop A").await;
+    let (other, _) = business(&app, "other@example.com", "Shop B").await;
+    let uri = format!("/v1/organizations/{org}/verification");
+    let (status, _) = call(&app, Method::GET, &uri, Some(&other), None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) = upload_document(&app, &other, &org, "tin_certificate", "x.pdf", PDF).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    for kind in [
+        "certificate_of_registration",
+        "tin_certificate",
+        "representative_id",
+    ] {
+        upload_document(&app, &owner, &org, kind, "doc.pdf", PDF).await;
+    }
+    call(
+        &app,
+        Method::POST,
+        &format!("{uri}/submit"),
+        Some(&owner),
+        None,
+    )
+    .await;
+
+    // A reviewer who belongs to the organisation can't decide on it.
+    let owner_id: uuid::Uuid =
+        sqlx::query_scalar("SELECT id FROM users WHERE email = 'shop@example.com'")
+            .fetch_one(&pool)
+            .await
+            .expect("user");
+    kivanta_access::grant_platform_role(&pool, owner_id, "platform_super_admin", None)
+        .await
+        .expect("grant");
+    let (_, queue) = call(
+        &app,
+        Method::GET,
+        "/v1/admin/verifications",
+        Some(&owner),
+        None,
+    )
+    .await;
+    let id = queue["data"][0]["id"].as_str().expect("id");
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &format!("/v1/admin/verifications/{id}/decision"),
+        Some(&owner),
+        Some(json!({ "decision": "approve" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
 }

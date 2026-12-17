@@ -14,7 +14,9 @@ PostgreSQL 15+ (developed on 17). All timestamps are `timestamptz` and sessions 
 | `20261217000006_audit_and_outbox.sql` | `audit_logs` (append-only), `outbox_events` |
 | `20261217000007_seed_roles_and_permissions.sql` | System permissions and roles |
 | `20261217000008_user_tokens.sql` | `user_tokens` (email confirmation and password reset) |
-| `20261217000009_organization_invitations.sql` | `organization_invitations` |
+| `20261217000009_organization_invitations.sql` | `verification_documents` | Document metadata and SHA-256 per verification; file in object storage under an app-generated key; replaced documents are superseded, never deleted; PDF/JPEG/PNG ≤ 10 MB |
+| `organization_invitations` |
+| `20261218000010_verification_documents.sql` | `verification_documents`; one verification record per organisation |
 
 ## Tables
 

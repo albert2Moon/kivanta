@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 
 import { DashboardShell } from "@/components/layout/dashboard-shell";
+import { publicEnv } from "@/lib/public-env";
 import { OrgProvider } from "@/features/organizations/org-context";
 import { type OrganizationKind, getActiveMembership, getSession } from "@/lib/api/server";
 
@@ -36,6 +37,16 @@ export async function OrgDashboardLayout({
         activeOrganizationId={membership.organization.id}
         // Live payments do not exist yet, so the developer workspace is always in test mode.
         environment={kind === "developer" ? "test" : undefined}
+        headerAside={
+          kind === "developer" ? (
+            <a
+              href={publicEnv.apiDocsUrl}
+              className="text-ui font-medium text-primary underline-offset-4 hover:underline"
+            >
+              API reference
+            </a>
+          ) : undefined
+        }
       >
         {children}
       </DashboardShell>

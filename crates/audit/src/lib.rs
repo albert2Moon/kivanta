@@ -41,6 +41,12 @@ pub mod actions {
     pub const MEMBER_JOINED: &str = "member.joined";
     pub const MEMBER_ROLE_CHANGED: &str = "member.role_changed";
     pub const MEMBER_REMOVED: &str = "member.removed";
+    pub const VERIFICATION_DOCUMENT_UPLOADED: &str = "verification.document_uploaded";
+    pub const VERIFICATION_DOCUMENT_REMOVED: &str = "verification.document_removed";
+    pub const VERIFICATION_DOCUMENT_VIEWED: &str = "verification.document_viewed";
+    pub const VERIFICATION_SUBMITTED: &str = "verification.submitted";
+    pub const VERIFICATION_APPROVED: &str = "verification.approved";
+    pub const VERIFICATION_REJECTED: &str = "verification.rejected";
 }
 
 #[derive(Debug, Clone)]

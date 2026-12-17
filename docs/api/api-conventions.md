@@ -56,6 +56,13 @@
 | PATCH, DELETE | `/v1/organizations/{id}/members/{user_id}` | session + `members.manage` |
 | POST | `/v1/invitations/preview` | none (token in body; rate limited) |
 | POST | `/v1/invitations/accept` | session (email must match the invitation) |
+| GET | `/v1/organizations/{id}/verification` | session + `organization.read` |
+| POST | `/v1/organizations/{id}/verification/documents` | session + `verification.submit` (multipart, ≤ 10 MB) |
+| DELETE | `/v1/organizations/{id}/verification/documents/{document_id}` | session + `verification.submit` |
+| POST | `/v1/organizations/{id}/verification/submit` | session + `verification.submit` |
+| GET | `/v1/admin/verifications`, `/v1/admin/verifications/{id}` | session + `platform.organizations.read` |
+| GET | `/v1/admin/verifications/{id}/documents/{document_id}` | session + `platform.verification.review` (audited) |
+| POST | `/v1/admin/verifications/{id}/decision` | session + `platform.verification.review` |
 | GET, POST | `/v1/projects` | session + permission |
 | GET | `/v1/projects/{id}` | session + permission |
 | GET, POST | `/v1/projects/{id}/api-keys` | session + permission |

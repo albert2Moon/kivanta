@@ -27,6 +27,8 @@ pub mod topics {
     pub const API_KEY_CREATED: &str = "projects.api_key.created";
     /// Send (or resend) an invitation email. Payload: `{ "invitation_id": … }`.
     pub const INVITATION_SEND_REQUESTED: &str = "organizations.invitation.send_requested";
+    /// A verification was approved or rejected. Payload: `{ "verification_id": … }`.
+    pub const VERIFICATION_DECIDED: &str = "organizations.verification.decided";
 }
 
 #[derive(Debug, Clone)]

@@ -91,6 +91,60 @@ pub fn invitation(to: &str, details: &InvitationDetails<'_>, link: &str) -> Emai
     }
 }
 
+pub struct VerificationOutcome<'a> {
+    pub organization: &'a str,
+    pub approved: bool,
+    pub reason: Option<&'a str>,
+}
+
+pub fn verification_decided(
+    to: &Recipient<'_>,
+    outcome: &VerificationOutcome<'_>,
+    link: &str,
+) -> EmailMessage {
+    let first = first_name(to.name);
+    let org = outcome.organization;
+    if outcome.approved {
+        return EmailMessage {
+            to: to.email.to_owned(),
+            subject: format!("{org} is verified on Kivanta"),
+            text_body: format!(
+                "Hi {first},\n\n{org} has been verified. You can now request live access.\n\n{link}\n"
+            ),
+            html_body: Some(layout(
+                &format!("Hi {},", escape(first)),
+                &format!(
+                    "<strong>{}</strong> has been verified. You can now request live access.",
+                    escape(org)
+                ),
+                "Open your dashboard",
+                link,
+                "Thank you for completing verification.",
+            )),
+        };
+    }
+    let reason = outcome.reason.unwrap_or("No reason was given.");
+    EmailMessage {
+        to: to.email.to_owned(),
+        subject: format!("We couldn't verify {org} yet"),
+        text_body: format!(
+            "Hi {first},\n\nWe couldn't verify {org} yet. Our reviewer said:\n\n{reason}\n\n\
+             Update your documents and submit again:\n\n{link}\n"
+        ),
+        html_body: Some(layout(
+            &format!("Hi {},", escape(first)),
+            &format!(
+                "We couldn't verify <strong>{}</strong> yet. Our reviewer said:</p><p style=\"margin:0 0 24px;padding:12px 16px;background:#F4F6F5;border-radius:6px;font-size:14px;line-height:20px\">{}",
+                escape(org),
+                escape(reason)
+            ),
+            "Update documents",
+            link,
+            "Reply to this email if anything is unclear.",
+        )),
+    }
+}
+
 fn first_name(full: &str) -> &str {
     full.split_whitespace().next().unwrap_or("there")
 }
@@ -167,6 +221,26 @@ mod tests {
                 .expect("html")
                 .contains("Mama &lt;Nalongo&gt;")
         );
+    }
+
+    #[test]
+    fn rejection_email_includes_escaped_reason() {
+        let outcome = VerificationOutcome {
+            organization: "Shop",
+            approved: false,
+            reason: Some("TIN <expired>"),
+        };
+        let msg = verification_decided(
+            &Recipient {
+                email: "a@example.com",
+                name: "Ann",
+            },
+            &outcome,
+            "https://x/v",
+        );
+        assert_eq!(msg.subject, "We couldn't verify Shop yet");
+        assert!(msg.text_body.contains("TIN <expired>"));
+        assert!(msg.html_body.expect("html").contains("TIN &lt;expired&gt;"));
     }
 
     #[test]

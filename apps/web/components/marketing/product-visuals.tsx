@@ -1,254 +1,177 @@
 /**
- * Product illustrations for the marketing site, built from real components so
- * they stay crisp and on-brand. Sample names, numbers and amounts are
- * illustrative. Network tiles show the network name on a neutral tile: official
- * MTN and Airtel logos may only be added with each brand's permission.
+ * Marketing illustrations built from the real checkout components, so they stay
+ * accurate and on-brand. Sample names, numbers and amounts are illustrative.
+ * Photography slots stay labelled placeholders until real photos are licensed.
  */
-import { Check, Copy, Link2, MessageSquare, Smartphone } from "lucide-react";
+import { CircleCheck, MessageSquare } from "lucide-react";
 
-import { Amount, TransactionStatusBadge } from "@/components/kivanta/transaction-status-badge";
+import {
+  CheckoutPay,
+  CheckoutSuccess,
+  CheckoutWaiting,
+  type CheckoutMerchant,
+} from "@/components/checkout/checkout";
 import { cn } from "@/lib/utils";
 
-export function NetworkTile({ name, selected }: { name: "MTN" | "Airtel"; selected?: boolean }) {
-  return (
-    <span
-      className={cn(
-        "inline-flex h-5 min-w-9 items-center justify-center rounded-sm border border-border bg-muted px-1 text-caption font-medium text-foreground",
-        selected && "border-foreground",
-      )}
-    >
-      {name}
-    </span>
-  );
-}
+export const sampleMerchant: CheckoutMerchant = {
+  name: "Mama Nalongo's Shop",
+  location: "Kisenyi, Kampala",
+  verified: true,
+};
+const samplePhone = "772 418 093";
 
-/** A simple phone frame. Kept to the design system's radius scale. */
+/** A phone showing a checkout screen, scaled from its real 420px layout. */
 export function PhoneFrame({
   children,
   className,
+  scale = 0.62,
 }: {
   children: React.ReactNode;
+  className?: string;
+  scale?: number;
+}) {
+  return (
+    <div
+      className={cn(
+        "w-fit rounded-2xl border border-border bg-graphite-900 p-2 shadow-lg",
+        className,
+      )}
+    >
+      <div
+        className="overflow-hidden rounded-xl bg-background"
+        style={{ width: 420 * scale, height: 820 * scale }}
+      >
+        <div
+          style={{ zoom: scale, width: 420, height: 820 }}
+          className="pointer-events-none select-none"
+          aria-hidden
+        >
+          {children}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export const PayScreen = () => (
+  <CheckoutPay
+    merchant={sampleMerchant}
+    amount={45000}
+    description="School shoes, size 34"
+    phone={samplePhone}
+    network="mtn"
+  />
+);
+export const WaitingScreen = () => (
+  <CheckoutWaiting
+    merchant={sampleMerchant}
+    amount={45000}
+    phone={`+256 ${samplePhone}`}
+    network="mtn"
+    expiresIn="2:41"
+  />
+);
+export const SuccessScreen = () => (
+  <CheckoutSuccess
+    merchant={sampleMerchant}
+    amount={45000}
+    description="School shoes, size 34"
+    phone={`+256 ${samplePhone}`}
+    network="mtn"
+    paidAt="17 Dec 2026, 13:21"
+    reference="KV-48213"
+  />
+);
+
+/** Image panel: the photo slot, with the product shown in it until photography exists. */
+export function ImagePanel({
+  children,
+  label,
+  className,
+}: {
+  children: React.ReactNode;
+  label: string;
   className?: string;
 }) {
   return (
     <div
-      className={cn("w-[280px] rounded-2xl border border-border bg-card p-2 shadow-lg", className)}
-    >
-      <div className="mx-auto mb-2 h-1.5 w-16 rounded-full bg-muted" aria-hidden />
-      <div className="overflow-hidden rounded-xl border border-border bg-background">
-        {children}
-      </div>
-    </div>
-  );
-}
-
-/** Hosted checkout as a customer sees it. */
-export function CheckoutScreen() {
-  return (
-    <div className="grid gap-4 p-4">
-      <div>
-        <p className="text-caption text-muted-foreground">Pay to</p>
-        <p className="text-ui font-medium">Mama Nalongo&apos;s Shop</p>
-      </div>
-      <Amount value={45000} size="display" />
-      <div className="grid gap-1.5">
-        <span className="text-caption text-muted-foreground">Your mobile money number</span>
-        <div className="flex h-9 items-center justify-between rounded-md border border-input bg-card px-3">
-          <span className="amount text-ui">+256 772 418 093</span>
-          <NetworkTile name="MTN" selected />
-        </div>
-      </div>
-      <div className="flex h-10 items-center justify-center rounded-md bg-primary text-ui font-medium text-primary-foreground">
-        Pay UGX 45,000
-      </div>
-      <p className="text-center text-caption text-muted-foreground">
-        You&apos;ll approve the payment on your phone.
-      </p>
-    </div>
-  );
-}
-
-/** The SMS a merchant receives when a payment arrives. */
-export function MerchantSmsCard({ className }: { className?: string }) {
-  return (
-    <div
+      role="img"
+      aria-label={label}
       className={cn(
-        "w-[260px] rounded-lg border border-border bg-popover p-3 shadow-md",
+        "relative flex items-center justify-center overflow-hidden rounded-2xl bg-muted",
         className,
       )}
     >
-      <div className="flex items-center gap-2 text-caption text-muted-foreground">
-        <MessageSquare className="size-3.5" aria-hidden /> SMS from Kivanta
-      </div>
-      <p className="mt-1.5 text-ui">
-        You received UGX 45,000 from 0772 418 093 for Mama Nalongo&apos;s Shop.
-      </p>
+      {children}
     </div>
   );
 }
 
 export function HeroVisual() {
   return (
-    <div
-      className="relative mx-auto w-fit pb-20 pl-6 sm:pl-10"
-      role="img"
-      aria-label="Illustration: a customer paying UGX 45,000 by MTN mobile money, and the SMS the shop receives"
+    <ImagePanel
+      label="Illustration: a customer paying UGX 45,000 by MTN mobile money, and the SMS the shop receives"
+      className="aspect-[4/5] w-full max-w-[460px] justify-self-center lg:justify-self-end"
     >
-      <PhoneFrame>
-        <CheckoutScreen />
+      <PhoneFrame scale={0.6}>
+        <PayScreen />
       </PhoneFrame>
-      <MerchantSmsCard className="absolute bottom-0 -left-2 sm:-left-8" />
-    </div>
-  );
-}
-
-/* --------------------------------------------------------------------------
- * Small fragments for "How it works" and feature cards
- * ------------------------------------------------------------------------ */
-
-function Fragment({ children, className }: { children: React.ReactNode; className?: string }) {
-  return (
-    <div aria-hidden className={cn("rounded-lg border border-border bg-background p-3", className)}>
-      {children}
-    </div>
-  );
-}
-
-export function PaymentLinkFragment() {
-  return (
-    <Fragment>
-      <p className="text-caption text-muted-foreground">Payment link</p>
-      <div className="mt-1 flex items-center justify-between gap-2">
-        <span className="flex min-w-0 items-center gap-1.5 text-ui">
-          <Link2 className="size-3.5 shrink-0 text-muted-foreground" />
-          <span className="truncate">pay.kivanta.example/nalongo</span>
-        </span>
-        <Copy className="size-3.5 shrink-0 text-muted-foreground" />
-      </div>
-      <div className="mt-2">
-        <Amount value={45000} />
-      </div>
-    </Fragment>
-  );
-}
-
-export function ApproveFragment() {
-  return (
-    <Fragment>
-      <div className="flex items-center gap-2 text-ui font-medium">
-        <Smartphone className="size-4 text-muted-foreground" /> Approve on your phone
-      </div>
-      <p className="mt-1 text-caption text-muted-foreground">
-        Enter your PIN to pay UGX 45,000 to Mama Nalongo&apos;s Shop.
-      </p>
-      <div className="mt-2 flex gap-1.5">
-        <NetworkTile name="MTN" selected />
-        <NetworkTile name="Airtel" />
-      </div>
-    </Fragment>
-  );
-}
-
-const payments = [
-  { who: "+256 772 418 093", amount: 45000, status: "successful" as const },
-  { who: "+256 701 220 415", amount: 12500, status: "pending" as const },
-  { who: "+256 782 330 118", amount: 250000, status: "successful" as const },
-];
-
-export function PaymentsListFragment({ rows = 2 }: { rows?: number }) {
-  return (
-    <Fragment className="grid gap-2">
-      {payments.slice(0, rows).map((p) => (
-        <div key={p.who} className="flex items-center justify-between gap-3">
-          <div className="grid">
-            <span className="amount text-ui">{p.who}</span>
-            <TransactionStatusBadge status={p.status} className="text-caption" />
-          </div>
-          <Amount value={p.amount} />
-        </div>
-      ))}
-    </Fragment>
-  );
-}
-
-export function QrFragment() {
-  // Decorative pattern only: not a scannable code.
-  const cells = ["1110111", "1010101", "1110111", "0001000", "1101011", "0110110", "1011101"];
-  return (
-    <Fragment className="flex items-center gap-4">
-      <div className="grid grid-cols-7 gap-0.5" aria-hidden>
-        {cells
-          .join("")
-          .split("")
-          .map((c, i) => (
-            <span
-              key={i}
-              className={cn("size-2.5 rounded-sm", c === "1" ? "bg-foreground" : "bg-muted")}
-            />
-          ))}
-      </div>
-      <div>
-        <p className="text-ui font-medium">Scan to pay</p>
-        <p className="text-caption text-muted-foreground">Counter 1, Kikuubo</p>
-      </div>
-    </Fragment>
-  );
-}
-
-export function InvoiceFragment() {
-  return (
-    <Fragment className="grid gap-1.5">
-      <div className="flex justify-between text-caption text-muted-foreground">
-        <span>Invoice INV-0042</span>
-        <span>Due 30 Jan</span>
-      </div>
-      <div className="flex justify-between text-ui">
-        <span>School fees, Term 1</span>
-        <Amount value={850000} />
-      </div>
-      <div className="mt-1 flex h-7 items-center justify-center rounded-md border border-border text-caption font-medium">
-        Pay with mobile money
-      </div>
-    </Fragment>
-  );
-}
-
-export function SmsFragment() {
-  return (
-    <Fragment>
-      <p className="text-caption text-muted-foreground">SMS to your customer</p>
-      <p className="mt-1 text-ui">
-        Thank you. Mama Nalongo&apos;s Shop received your payment of UGX 45,000.
-      </p>
-    </Fragment>
-  );
-}
-
-export function ReportFragment() {
-  const bars = [40, 65, 30, 80, 55, 90, 70];
-  return (
-    <Fragment>
-      <div className="flex items-baseline justify-between">
-        <span className="text-caption text-muted-foreground">This week</span>
-        <Amount value={1250000} compact />
-      </div>
-      <div className="mt-2 flex h-12 items-end gap-1">
-        {bars.map((h, i) => (
-          <span key={i} className="flex-1 rounded-sm bg-chart-1" style={{ height: `${h}%` }} />
-        ))}
-      </div>
-    </Fragment>
-  );
-}
-
-export function DoneFragment() {
-  return (
-    <Fragment className="flex items-center gap-2">
-      <Check className="size-4 text-success" />
-      <span className="text-ui">Payment received</span>
-      <span className="ml-auto">
-        <Amount value={45000} />
+      <span className="absolute top-5 right-5 inline-flex items-center gap-2 rounded-md border border-border bg-card px-3 py-1.5 text-caption shadow-md">
+        <span className="size-[7px] rounded-full bg-success" aria-hidden /> Payment confirmed
       </span>
-    </Fragment>
+      <div className="absolute right-5 bottom-5 w-56 rounded-lg border border-border bg-card p-3 shadow-md">
+        <div className="flex items-center justify-between text-caption text-muted-foreground">
+          <span className="inline-flex items-center gap-1.5">
+            <MessageSquare className="size-3.5" aria-hidden /> SMS to you, the seller
+          </span>
+          <span className="amount">13:21</span>
+        </div>
+        <p className="mt-1.5 text-ui">You received UGX 45,000 from 0772 418 093 (MTN).</p>
+      </div>
+    </ImagePanel>
+  );
+}
+
+/** Network logo slot; replace with the licensed logo. */
+export function LogoSlot({ label }: { label: string }) {
+  return (
+    <span
+      className="inline-flex h-9 items-center justify-center rounded-md bg-muted px-4 text-caption text-muted-foreground"
+      role="img"
+      aria-label={label}
+    >
+      {label}
+    </span>
+  );
+}
+
+export function SmsInboxScreen() {
+  const messages = [
+    "You received UGX 45,000 from 0772 418 093 for School shoes, size 34. Ref KV-48213.",
+    "You received UGX 210,000 from 0706 318 552 for Payment link: Sugar 50kg. Ref KV-48190.",
+    "Today so far: UGX 4,812,500 from 412 payments.",
+  ];
+  return (
+    <div className="flex h-full flex-col bg-background">
+      <div className="flex items-center gap-3 border-b border-border bg-card px-6 py-5">
+        <span className="flex size-10 items-center justify-center rounded-full bg-primary text-ui font-medium text-primary-foreground">
+          K
+        </span>
+        <div>
+          <p className="text-body font-medium">Kivanta</p>
+          <p className="text-caption text-muted-foreground">Payment alerts</p>
+        </div>
+      </div>
+      <div className="grid gap-4 px-6 py-6">
+        {messages.map((m) => (
+          <p key={m} className="rounded-lg border border-border bg-card p-4 text-body">
+            {m}
+          </p>
+        ))}
+        <p className="inline-flex items-center gap-2 text-ui text-muted-foreground">
+          <CircleCheck className="size-4 text-success" aria-hidden /> Also in your dashboard
+        </p>
+      </div>
+    </div>
   );
 }

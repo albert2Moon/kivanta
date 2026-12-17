@@ -221,6 +221,256 @@
         ]
       }
     },
+    "/v1/admin/verifications": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "admin_verification_queue",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "description": "`waiting` (default), `approved` or `rejected`.",
+            "required": false,
+            "schema": {
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "type": "string",
+                  "enum": [
+                    "waiting",
+                    "approved",
+                    "rejected"
+                  ]
+                }
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_Vec_VerificationQueueItem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/v1/admin/verifications/{verification_id}": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "admin_verification_detail",
+        "parameters": [
+          {
+            "name": "verification_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_VerificationReview"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/v1/admin/verifications/{verification_id}/decision": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Approve or reject. A rejection needs a reason, which the organisation sees.",
+        "operationId": "admin_verification_decide",
+        "parameters": [
+          {
+            "name": "verification_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecisionInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_VerificationQueueItem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Reviewers can't decide on their own organisation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/v1/admin/verifications/{verification_id}/documents/{document_id}": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Download a submitted document. Every view is recorded in the audit log.",
+        "operationId": "admin_verification_document",
+        "parameters": [
+          {
+            "name": "verification_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "document_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The file (PDF, JPEG or PNG)"
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/v1/auth/email-verification/confirm": {
       "post": {
         "tags": [
@@ -1441,6 +1691,251 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/v1/organizations/{organization_id}/verification": {
+      "get": {
+        "tags": [
+          "verification"
+        ],
+        "summary": "The organisation's verification and which documents are still needed.",
+        "operationId": "verification_get",
+        "parameters": [
+          {
+            "name": "organization_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_Verification"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/v1/organizations/{organization_id}/verification/documents": {
+      "post": {
+        "tags": [
+          "verification"
+        ],
+        "summary": "Upload a document (multipart form: `kind`, then `file`). PDF, JPG or PNG up to 10 MB.\nReplaces the current document of the same kind.",
+        "operationId": "verification_upload_document",
+        "parameters": [
+          {
+            "name": "organization_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "Fields: `kind` (document kind) and `file`.",
+          "content": {
+            "multipart/form-data": {}
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_VerificationDocument"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Verification is under review or approved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/v1/organizations/{organization_id}/verification/documents/{document_id}": {
+      "delete": {
+        "tags": [
+          "verification"
+        ],
+        "operationId": "verification_remove_document",
+        "parameters": [
+          {
+            "name": "organization_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "document_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/v1/organizations/{organization_id}/verification/submit": {
+      "post": {
+        "tags": [
+          "verification"
+        ],
+        "summary": "Submit for review once every required document is uploaded.",
+        "operationId": "verification_submit",
+        "parameters": [
+          {
+            "name": "organization_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_Verification"
                 }
               }
             }
@@ -3243,6 +3738,400 @@
           }
         }
       },
+      "Data_Vec_VerificationQueueItem": {
+        "type": "object",
+        "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "organization_id",
+                "organization_name",
+                "organization_kind",
+                "kind",
+                "status",
+                "documents_uploaded",
+                "documents_required"
+              ],
+              "properties": {
+                "documents_required": {
+                  "type": "integer",
+                  "format": "int64"
+                },
+                "documents_uploaded": {
+                  "type": "integer",
+                  "format": "int64"
+                },
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "kind": {
+                  "$ref": "#/components/schemas/VerificationKind"
+                },
+                "organization_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "organization_kind": {
+                  "$ref": "#/components/schemas/OrganizationKind"
+                },
+                "organization_name": {
+                  "type": "string"
+                },
+                "reviewed_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                },
+                "status": {
+                  "$ref": "#/components/schemas/ReviewStatus"
+                },
+                "submitted_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                }
+              }
+            }
+          }
+        }
+      },
+      "Data_Verification": {
+        "type": "object",
+        "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "description": "The organisation's view of its verification.",
+            "required": [
+              "id",
+              "kind",
+              "status",
+              "requirements",
+              "editable",
+              "can_submit"
+            ],
+            "properties": {
+              "can_submit": {
+                "type": "boolean",
+                "description": "True when every required document is present and the verification is editable."
+              },
+              "editable": {
+                "type": "boolean",
+                "description": "True when documents can be added or replaced."
+              },
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "kind": {
+                "$ref": "#/components/schemas/VerificationKind"
+              },
+              "rejection_reason": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The reason given when the verification was rejected."
+              },
+              "requirements": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/DocumentRequirement"
+                }
+              },
+              "reviewed_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              },
+              "status": {
+                "$ref": "#/components/schemas/ReviewStatus"
+              },
+              "submitted_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              }
+            }
+          }
+        }
+      },
+      "Data_VerificationDocument": {
+        "type": "object",
+        "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "id",
+              "kind",
+              "file_name",
+              "content_type",
+              "size_bytes",
+              "uploaded_at",
+              "uploaded_by_name"
+            ],
+            "properties": {
+              "content_type": {
+                "type": "string"
+              },
+              "file_name": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "kind": {
+                "$ref": "#/components/schemas/DocumentKind"
+              },
+              "size_bytes": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "uploaded_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "uploaded_by_name": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      },
+      "Data_VerificationQueueItem": {
+        "type": "object",
+        "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "id",
+              "organization_id",
+              "organization_name",
+              "organization_kind",
+              "kind",
+              "status",
+              "documents_uploaded",
+              "documents_required"
+            ],
+            "properties": {
+              "documents_required": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "documents_uploaded": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "kind": {
+                "$ref": "#/components/schemas/VerificationKind"
+              },
+              "organization_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "organization_kind": {
+                "$ref": "#/components/schemas/OrganizationKind"
+              },
+              "organization_name": {
+                "type": "string"
+              },
+              "reviewed_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              },
+              "status": {
+                "$ref": "#/components/schemas/ReviewStatus"
+              },
+              "submitted_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              }
+            }
+          }
+        }
+      },
+      "Data_VerificationReview": {
+        "type": "object",
+        "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/VerificationQueueItem"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "country_code",
+                  "organization_profile",
+                  "organization_created_at",
+                  "owner_name",
+                  "owner_email",
+                  "requirements"
+                ],
+                "properties": {
+                  "country_code": {
+                    "type": "string"
+                  },
+                  "organization_created_at": {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  "organization_profile": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "string"
+                    },
+                    "propertyNames": {
+                      "type": "string"
+                    }
+                  },
+                  "owner_email": {
+                    "type": "string"
+                  },
+                  "owner_name": {
+                    "type": "string"
+                  },
+                  "requirements": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/components/schemas/DocumentRequirement"
+                    }
+                  },
+                  "reviewed_by_name": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "reviewer_notes": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "submitted_by_name": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                }
+              }
+            ]
+          }
+        }
+      },
+      "Decision": {
+        "type": "string",
+        "enum": [
+          "approve",
+          "reject"
+        ]
+      },
+      "DecisionInput": {
+        "type": "object",
+        "required": [
+          "decision"
+        ],
+        "properties": {
+          "decision": {
+            "$ref": "#/components/schemas/Decision"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Required when rejecting; shown to the organisation."
+          }
+        }
+      },
+      "DocumentKind": {
+        "type": "string",
+        "enum": [
+          "certificate_of_registration",
+          "tin_certificate",
+          "representative_id",
+          "proof_of_address",
+          "owner_id",
+          "company_registration"
+        ]
+      },
+      "DocumentRequirement": {
+        "type": "object",
+        "required": [
+          "kind",
+          "label",
+          "description",
+          "required"
+        ],
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "document": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/VerificationDocument"
+              }
+            ]
+          },
+          "kind": {
+            "$ref": "#/components/schemas/DocumentKind"
+          },
+          "label": {
+            "type": "string"
+          },
+          "required": {
+            "type": "boolean"
+          }
+        }
+      },
       "Environment": {
         "type": "string",
         "enum": [
@@ -3892,6 +4781,17 @@
           }
         }
       },
+      "ReviewStatus": {
+        "type": "string",
+        "enum": [
+          "not_started",
+          "submitted",
+          "in_review",
+          "approved",
+          "rejected",
+          "expired"
+        ]
+      },
       "SaveOnboardingInput": {
         "type": "object",
         "required": [
@@ -3987,6 +4887,233 @@
           "disabled"
         ]
       },
+      "Verification": {
+        "type": "object",
+        "description": "The organisation's view of its verification.",
+        "required": [
+          "id",
+          "kind",
+          "status",
+          "requirements",
+          "editable",
+          "can_submit"
+        ],
+        "properties": {
+          "can_submit": {
+            "type": "boolean",
+            "description": "True when every required document is present and the verification is editable."
+          },
+          "editable": {
+            "type": "boolean",
+            "description": "True when documents can be added or replaced."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/VerificationKind"
+          },
+          "rejection_reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The reason given when the verification was rejected."
+          },
+          "requirements": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DocumentRequirement"
+            }
+          },
+          "reviewed_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ReviewStatus"
+          },
+          "submitted_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      "VerificationDocument": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "file_name",
+          "content_type",
+          "size_bytes",
+          "uploaded_at",
+          "uploaded_by_name"
+        ],
+        "properties": {
+          "content_type": {
+            "type": "string"
+          },
+          "file_name": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/DocumentKind"
+          },
+          "size_bytes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "uploaded_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "uploaded_by_name": {
+            "type": "string"
+          }
+        }
+      },
+      "VerificationKind": {
+        "type": "string",
+        "enum": [
+          "business_kyb",
+          "individual_kyc"
+        ]
+      },
+      "VerificationQueueItem": {
+        "type": "object",
+        "required": [
+          "id",
+          "organization_id",
+          "organization_name",
+          "organization_kind",
+          "kind",
+          "status",
+          "documents_uploaded",
+          "documents_required"
+        ],
+        "properties": {
+          "documents_required": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "documents_uploaded": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/VerificationKind"
+          },
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "organization_kind": {
+            "$ref": "#/components/schemas/OrganizationKind"
+          },
+          "organization_name": {
+            "type": "string"
+          },
+          "reviewed_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ReviewStatus"
+          },
+          "submitted_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      "VerificationReview": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/VerificationQueueItem"
+          },
+          {
+            "type": "object",
+            "required": [
+              "country_code",
+              "organization_profile",
+              "organization_created_at",
+              "owner_name",
+              "owner_email",
+              "requirements"
+            ],
+            "properties": {
+              "country_code": {
+                "type": "string"
+              },
+              "organization_created_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "organization_profile": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "propertyNames": {
+                  "type": "string"
+                }
+              },
+              "owner_email": {
+                "type": "string"
+              },
+              "owner_name": {
+                "type": "string"
+              },
+              "requirements": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/DocumentRequirement"
+                }
+              },
+              "reviewed_by_name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "reviewer_notes": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "submitted_by_name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          }
+        ]
+      },
       "VerificationStatus": {
         "type": "string",
         "enum": [
@@ -4038,6 +5165,10 @@
     {
       "name": "api-keys",
       "description": "Project secret keys"
+    },
+    {
+      "name": "verification",
+      "description": "Organisation verification (KYC/KYB)"
     },
     {
       "name": "admin",

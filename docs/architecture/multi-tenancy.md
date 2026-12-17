@@ -40,6 +40,13 @@ users ──< platform_role_assignments (platform staff only)
 - Members with `members.manage` can change roles or remove members, except the owner's membership and their own. Removal takes effect immediately, because every permission check requires an active membership.
 - Every step is audited: `member.invited`, `member.invitation_resent`, `member.invitation_revoked`, `member.joined`, `member.role_changed` and `member.removed`.
 
+## Verification review
+
+- Organisations (owner/admin, `verification.submit`) upload documents while the verification is not started or was rejected, then submit. Documents are locked while under review or approved.
+- Platform reviewers with `platform.verification.review` open documents (audited) and approve or reject. A rejection needs a reason, which the organisation sees and is emailed. Support staff (`platform.organizations.read`) can see the queue but not open documents or decide.
+- Reviewers can't decide on an organisation they belong to.
+- Approval sets the organisation to `verified`. Live access for developer projects is a separate step, still to be built.
+
 Permissions are seeded in migration `20261217000007` and mirrored by Rust enums in `crates/access`; a test fails if they drift.
 
 ## Why not Postgres row-level security (yet)?

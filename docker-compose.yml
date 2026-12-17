@@ -69,6 +69,9 @@ services:
       # The web container is the only caller that sets X-Forwarded-For here.
       API_TRUST_PROXY_HEADERS: "true"
       LOG_FORMAT: json
+      STORAGE_DIR: /data/storage
+    volumes:
+      - api-storage:/data/storage
     ports:
       - "${API_PORT:-4000}:4000"
     depends_on:
@@ -123,3 +126,4 @@ services:
 
 volumes:
   postgres-data:
+  api-storage:

@@ -25,6 +25,10 @@ export type AuditLogEntry = Schemas["AuditLogEntry"];
 export type Invitation = Schemas["Invitation"];
 export type InvitationPreview = Schemas["InvitationPreview"];
 export type AssignableRole = Schemas["AssignableRole"];
+export type Verification = Schemas["Verification"];
+export type DocumentRequirement = Schemas["DocumentRequirement"];
+export type VerificationQueueItem = Schemas["VerificationQueueItem"];
+export type VerificationReview = Schemas["VerificationReview"];
 
 export function createKivantaClient(options: ClientOptions) {
   return createClient<paths>(options);

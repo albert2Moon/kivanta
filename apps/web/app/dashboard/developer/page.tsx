@@ -4,9 +4,9 @@ import { redirect } from "next/navigation";
 
 import { KpiPending } from "@/components/kivanta/kpi-row";
 import { PageHeader } from "@/components/kivanta/page-header";
+import { StatusText } from "@/components/kivanta/status-text";
 import { TestDataLabel } from "@/components/kivanta/test-mode";
 import { GettingStarted } from "@/features/organizations/getting-started";
-import { VerificationBadge } from "@/features/organizations/status";
 import { getActiveMembership, getSession, serverApi } from "@/lib/api/server";
 
 export default async function DeveloperOverview() {
@@ -33,48 +33,88 @@ export default async function DeveloperOverview() {
     : [];
   const hasTestKey = keyLists.flat().some((k) => !k.revoked_at && k.environment === "sandbox");
   const firstProject = projects[0];
+  const verified = org.verification_status === "verified";
 
   return (
     <div className="grid gap-6">
       <PageHeader
-        title={org.name}
+        title="Overview"
         label={<TestDataLabel />}
-        description="Developer organisation"
-        actions={<VerificationBadge status={org.verification_status} />}
+        actions={
+          <StatusText tone={verified ? "on" : "off"}>
+            {verified
+              ? "Organisation verified"
+              : org.verification_status === "pending"
+                ? "Verification in review"
+                : "Organisation not verified"}
+          </StatusText>
+        }
       />
-      <GettingStarted
-        steps={[
-          { title: "Create your developer organisation", done: true },
-          {
-            title: "Create a project",
-            done: projects.length > 0,
-            action: { label: "Create project", href: "/dashboard/developer/projects" },
-          },
-          {
-            title: "Create a test key",
-            description: "Use it to call the API from your server.",
-            done: hasTestKey,
-            action: {
-              label: "Create key",
-              href: (firstProject
-                ? `/dashboard/developer/projects/${firstProject.id}`
-                : "/dashboard/developer/projects") as Route,
+      <div className="grid items-stretch gap-6 xl:grid-cols-[1.25fr_1fr]">
+        <GettingStarted
+          title="Get ready to accept payments"
+          steps={[
+            { title: "Create your organisation", done: true },
+            {
+              title: "Create a project",
+              done: projects.length > 0,
+              action: { label: "Create project", href: "/dashboard/developer/projects" },
             },
-          },
-          {
-            title: "Confirm your email",
-            description: "Use the link we emailed you.",
-            done: Boolean(session.user.email_verified_at),
-            action: { label: "Confirm email", href: "/auth/verify-email" },
-          },
-          {
-            title: "Verify your organisation for live access",
-            description: "Document submission opens before payments launch.",
-            done: org.verification_status === "verified",
-          },
-        ]}
-      />
-      <KpiPending>Payment figures appear once collections are live.</KpiPending>
+            {
+              title: "Create a test API key",
+              description: "Use it to call the API without moving real money.",
+              done: hasTestKey,
+              action: {
+                label: "Create key",
+                href: (firstProject
+                  ? `/dashboard/developer/projects/${firstProject.id}`
+                  : "/dashboard/developer/projects") as Route,
+              },
+            },
+            {
+              title: "Confirm your email",
+              description: "Use the link we emailed you.",
+              done: Boolean(session.user.email_verified_at),
+              action: { label: "Confirm email", href: "/auth/verify-email" },
+            },
+            {
+              title: "Verify your organisation for live access",
+              description: "Upload your documents for review.",
+              done: verified,
+              action: { label: "Start verification", href: "/dashboard/developer/verification" },
+            },
+          ]}
+        />
+        <div className="min-w-0 rounded-xl bg-graphite-900 p-6 text-graphite-100">
+          <CodePanelDark />
+        </div>
+      </div>
+      <KpiPending>
+        Request metrics and logs appear once request logging is live. Payment figures appear once
+        collections are live.
+      </KpiPending>
+    </div>
+  );
+}
+
+/** The mockup's dark "first request" panel, using an endpoint that exists today. */
+function CodePanelDark() {
+  return (
+    <div className="grid h-full gap-4">
+      <div className="flex items-center justify-between gap-3">
+        <h2 className="text-heading text-graphite-50">Make your first request</h2>
+        <span className="rounded-md border border-graphite-700 px-2 py-0.5 font-mono text-code text-graphite-300">
+          GET
+        </span>
+      </div>
+      <pre className="min-w-0 overflow-x-auto font-mono text-code text-graphite-100">
+        <code>{`curl https://api.kivanta.example/v1/credentials/introspect \\
+  -H "Authorization: Bearer $KIVANTA_TEST_KEY"`}</code>
+      </pre>
+      <p className="mt-auto border-t border-graphite-700 pt-4 text-ui text-graphite-300">
+        It returns the project and environment your key belongs to. Collection endpoints arrive with
+        the first payment integration.
+      </p>
     </div>
   );
 }

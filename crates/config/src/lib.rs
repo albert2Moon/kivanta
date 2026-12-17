@@ -94,6 +94,8 @@ pub struct ApiConfig {
     /// Apply pending migrations on startup (convenient locally; disable in production
     /// and run migrations as a separate release step).
     pub run_migrations: bool,
+    /// Directory for uploaded files (development storage; use object storage in production).
+    pub storage_dir: std::path::PathBuf,
 }
 
 /// How the worker delivers email.
@@ -241,6 +243,9 @@ impl ApiConfig {
             trust_proxy_headers: parse_or("API_TRUST_PROXY_HEADERS", false)?,
             auth_rate_limit_per_minute: parse_or("AUTH_RATE_LIMIT_PER_MINUTE", 20)?,
             run_migrations: parse_or("RUN_MIGRATIONS_ON_STARTUP", !env.is_production())?,
+            storage_dir: optional("STORAGE_DIR")
+                .unwrap_or_else(|| "var/storage".to_owned())
+                .into(),
         };
         config.validate()?;
         Ok(config)

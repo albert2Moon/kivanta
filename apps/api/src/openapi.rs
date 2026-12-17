@@ -41,6 +41,14 @@ use crate::routes;
         routes::organizations::remove_member,
         routes::invitations::preview,
         routes::invitations::accept,
+        routes::verification::get,
+        routes::verification::upload,
+        routes::verification::remove_document,
+        routes::verification::submit,
+        routes::verification::queue,
+        routes::verification::detail,
+        routes::verification::document,
+        routes::verification::decide,
         routes::projects::list,
         routes::projects::create,
         routes::projects::get,
@@ -61,6 +69,7 @@ use crate::routes;
         (name = "organizations", description = "Organizations (tenants) and members"),
         (name = "projects", description = "Projects owned by organizations"),
         (name = "api-keys", description = "Project secret keys"),
+        (name = "verification", description = "Organisation verification (KYC/KYB)"),
         (name = "admin", description = "Platform administration (staff only)"),
     )
 )]
@@ -121,6 +130,42 @@ mod tests {
                 assert!(seen.insert(id.clone()), "duplicate operationId {id}");
             }
         }
+    }
+
+    #[test]
+    fn every_schema_reference_resolves() {
+        // Generated clients fail on dangling $refs (e.g. enums used only in query params).
+        fn walk(value: &serde_json::Value, refs: &mut Vec<String>) {
+            match value {
+                serde_json::Value::Object(map) => {
+                    if let Some(serde_json::Value::String(r)) = map.get("$ref") {
+                        refs.push(r.clone());
+                    }
+                    map.values().for_each(|v| walk(v, refs));
+                }
+                serde_json::Value::Array(items) => items.iter().for_each(|v| walk(v, refs)),
+                _ => {}
+            }
+        }
+        let spec = spec();
+        let mut refs = Vec::new();
+        walk(&spec, &mut refs);
+        for r in refs {
+            let name = r.trim_start_matches("#/components/schemas/");
+            assert!(
+                spec["components"]["schemas"].get(name).is_some(),
+                "dangling $ref {r}"
+            );
+        }
+    }
+
+    #[test]
+    fn distinct_enums_keep_distinct_schemas() {
+        // utoipa keys schemas by type name; two types with one name overwrite each other.
+        let spec = spec();
+        let schemas = &spec["components"]["schemas"];
+        assert_eq!(schemas["VerificationStatus"]["enum"][0], "unverified");
+        assert_eq!(schemas["ReviewStatus"]["enum"][0], "not_started");
     }
 
     #[test]

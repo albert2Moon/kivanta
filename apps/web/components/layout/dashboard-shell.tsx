@@ -13,9 +13,15 @@ import { cn } from "@/lib/utils";
  */
 export function DashboardShell({
   breadcrumbRoot,
+  headerAside,
   children,
   ...sidebar
-}: AppSidebarProps & { breadcrumbRoot: string; children: React.ReactNode }) {
+}: AppSidebarProps & {
+  breadcrumbRoot: string;
+  /** Right side of the site header (e.g. "API reference", "Updated 13:24 EAT"). */
+  headerAside?: React.ReactNode;
+  children: React.ReactNode;
+}) {
   return (
     <>
       {sidebar.environment === "test" ? (
@@ -26,7 +32,7 @@ export function DashboardShell({
       <SidebarProvider className={cn(sidebar.section === "admin" && "theme-control")}>
         <AppSidebar {...sidebar} />
         <SidebarInset>
-          <SiteHeader section={sidebar.section} context={breadcrumbRoot} />
+          <SiteHeader section={sidebar.section} context={breadcrumbRoot} aside={headerAside} />
           <main id="main" className="w-full max-w-[1400px] flex-1 px-6 py-6 lg:px-8 lg:py-8">
             {children}
           </main>

@@ -13,7 +13,13 @@ import { env } from "@/lib/env";
  * - Contains no business logic: authorization is enforced entirely by the API.
  */
 const BLOCKED_PREFIXES = ["v1/auth/", "v1/credentials/"];
-const FORWARDED_RESPONSE_HEADERS = ["content-type", "x-request-id", "retry-after"];
+const FORWARDED_RESPONSE_HEADERS = [
+  "content-type",
+  "content-disposition",
+  "cache-control",
+  "x-request-id",
+  "retry-after",
+];
 
 async function handle(request: NextRequest, { params }: { params: Promise<{ path: string[] }> }) {
   const { path } = await params;
@@ -45,7 +51,8 @@ async function handle(request: NextRequest, { params }: { params: Promise<{ path
     upstream = await fetch(url, {
       method: request.method,
       headers,
-      body: ["GET", "HEAD"].includes(request.method) ? undefined : await request.text(),
+      // Raw bytes: uploads (multipart) must pass through unchanged.
+      body: ["GET", "HEAD"].includes(request.method) ? undefined : await request.arrayBuffer(),
       cache: "no-store",
       redirect: "manual",
     });

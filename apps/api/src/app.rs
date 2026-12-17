@@ -25,6 +25,7 @@ use crate::{
     openapi,
     routes::{
         admin, auth, credentials, health, invitations, me, onboarding, organizations, projects,
+        verification,
     },
     state::AppState,
 };
@@ -81,6 +82,36 @@ pub fn build_router(state: AppState) -> Router {
         )
         .route("/invitations/preview", post(invitations::preview))
         .route("/invitations/accept", post(invitations::accept))
+        .route(
+            "/organizations/{organization_id}/verification",
+            get(verification::get),
+        )
+        .route(
+            "/organizations/{organization_id}/verification/documents",
+            // Documents are the only large uploads: 10 MB files plus form overhead.
+            post(verification::upload).layer(DefaultBodyLimit::max(11 * 1024 * 1024)),
+        )
+        .route(
+            "/organizations/{organization_id}/verification/documents/{document_id}",
+            delete(verification::remove_document),
+        )
+        .route(
+            "/organizations/{organization_id}/verification/submit",
+            post(verification::submit),
+        )
+        .route("/admin/verifications", get(verification::queue))
+        .route(
+            "/admin/verifications/{verification_id}",
+            get(verification::detail),
+        )
+        .route(
+            "/admin/verifications/{verification_id}/documents/{document_id}",
+            get(verification::document),
+        )
+        .route(
+            "/admin/verifications/{verification_id}/decision",
+            post(verification::decide),
+        )
         .route(
             "/organizations/{organization_id}/audit-logs",
             get(organizations::audit_logs),

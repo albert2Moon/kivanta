@@ -1,6 +1,9 @@
 # Rust
 /target
 
+# Local uploaded files (development storage)
+/var
+
 # Node
 node_modules/
 .pnpm-store/

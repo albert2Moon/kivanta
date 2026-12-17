@@ -25,12 +25,13 @@ kivanta-payments = { path = "crates/payments" }
 kivanta-providers = { path = "crates/providers" }
 kivanta-webhooks = { path = "crates/webhooks" }
 kivanta-notifications = { path = "crates/notifications" }
+kivanta-storage = { path = "crates/storage" }
 
 # External crates
 anyhow = "1"
 argon2 = { version = "0.5", features = ["std"] }
 async-trait = "0.1"
-axum = { version = "0.8", features = ["macros"] }
+axum = { version = "0.8", features = ["macros", "multipart"] }
 base64 = "0.22"
 chrono = { version = "0.4", default-features = false, features = ["clock", "serde", "std"] }
 dotenvy = "0.15"

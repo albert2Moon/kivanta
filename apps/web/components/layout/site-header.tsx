@@ -20,13 +20,21 @@ import { SidebarTrigger } from "@/components/ui/sidebar";
 import { type NavSection, navigation, sectionFor } from "@/lib/navigation";
 
 /** dashboard-01 site header: sidebar trigger, breadcrumb (Organisation / Section), theme and help. */
-export function SiteHeader({ section, context }: { section: NavSection; context: string }) {
+export function SiteHeader({
+  section,
+  context,
+  aside,
+}: {
+  section: NavSection;
+  context: string;
+  aside?: React.ReactNode;
+}) {
   const pathname = usePathname();
   const root = navigation[section][0]!;
   const current = sectionFor(section, pathname);
   const deeper = current && pathname !== current.href;
   return (
-    <header className="sticky top-0 z-20 flex h-16 shrink-0 items-center gap-2 border-b border-border bg-background px-4 lg:px-6">
+    <header className="sticky top-0 z-20 flex h-16 shrink-0 items-center gap-2 border-b border-border bg-card px-4 lg:px-6">
       <SidebarTrigger className="-ml-1" />
       <Separator orientation="vertical" className="mx-2 data-[orientation=vertical]:h-4" />
       <Breadcrumb className="min-w-0">
@@ -65,17 +73,20 @@ export function SiteHeader({ section, context }: { section: NavSection; context:
           ) : null}
         </BreadcrumbList>
       </Breadcrumb>
-      <div className="ml-auto flex items-center gap-1">
+      <div className="ml-auto flex items-center gap-2">
+        {aside}
         <ThemeToggle />
-        <Button
-          variant="ghost"
-          size="icon"
-          aria-label="Help and documentation"
-          render={<Link href="/documentation" />}
-          nativeButton={false}
-        >
-          <CircleHelp />
-        </Button>
+        {section === "business" ? (
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label="Help"
+            render={<Link href="/documentation" />}
+            nativeButton={false}
+          >
+            <CircleHelp />
+          </Button>
+        ) : null}
       </div>
     </header>
   );

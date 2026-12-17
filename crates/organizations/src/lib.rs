@@ -6,6 +6,7 @@
 pub mod invitations;
 pub mod members;
 pub mod onboarding;
+pub mod verification;
 
 use chrono::{DateTime, Utc};
 use kivanta_access::{MembershipAccess, Permission, roles};

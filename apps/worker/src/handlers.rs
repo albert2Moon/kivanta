@@ -63,7 +63,13 @@ impl Registry {
         );
         handlers.insert(
             topics::INVITATION_SEND_REQUESTED,
-            Arc::new(SendInvitation { mailer }),
+            Arc::new(SendInvitation {
+                mailer: mailer.clone(),
+            }),
+        );
+        handlers.insert(
+            topics::VERIFICATION_DECIDED,
+            Arc::new(SendVerificationDecision { mailer }),
         );
         Ok(Self { handlers })
     }
@@ -200,6 +206,49 @@ impl Handler for SendInvitation {
             provider = receipt.provider,
             delivered = receipt.delivered_to_provider,
             "invitation email processed"
+        );
+        Ok(())
+    }
+}
+
+/// Emails an organisation's owners and admins about a verification decision.
+struct SendVerificationDecision {
+    mailer: Arc<Mailer>,
+}
+
+#[async_trait]
+impl Handler for SendVerificationDecision {
+    async fn handle(&self, event: &ClaimedEvent) -> anyhow::Result<()> {
+        let id: Uuid = event
+            .payload
+            .get("verification_id")
+            .and_then(|v| v.as_str())
+            .and_then(|v| v.parse().ok())
+            .context("payload.verification_id missing")?;
+        let Some(details) =
+            kivanta_organizations::verification::decision_email(&self.mailer.pool, id).await?
+        else {
+            return Ok(());
+        };
+        let section = match details.organization_kind {
+            kivanta_organizations::OrganizationKind::Business => "business",
+            kivanta_organizations::OrganizationKind::Developer => "developer",
+        };
+        let link = format!("{}/dashboard/{section}/verification", self.mailer.base_url);
+        let outcome = emails::VerificationOutcome {
+            organization: &details.organization_name,
+            approved: details.approved,
+            reason: details.reason.as_deref(),
+        };
+        // At-least-once delivery: a retry may resend to recipients that already got it.
+        for (email, name) in &details.recipients {
+            let message = emails::verification_decided(&Recipient { email, name }, &outcome, &link);
+            self.mailer.sender.send_email(&message).await?;
+        }
+        tracing::info!(
+            recipients = details.recipients.len(),
+            approved = details.approved,
+            "verification decision emailed"
         );
         Ok(())
     }

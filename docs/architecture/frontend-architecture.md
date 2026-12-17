@@ -72,6 +72,8 @@ The binding references are [`docs/design/kivanta-design-system.md`](../design/ki
 - **dashboard-01:** not installed as-is. Its demo route, `data.json`, drag-and-drop table and gradient cards/charts conflict with our routes and the design system. The layout, header, `nav-user` and data-table structure were rebuilt from it.
 - **Charts** use shadcn `chart`: a solid `chart-1` line for the current period and `chart-2` for comparison, with no fills.
 - **Landing page:** written for business owners first. Product visuals are components (`components/marketing/product-visuals.tsx`). Photography uses labelled `ImagePlaceholder`s until real photos are commissioned or licensed. Network tiles show names on neutral tiles until official MTN and Airtel logos are licensed. Technical content lives on `/developers`.
+- **Checkout** (`components/checkout`): the four hosted-checkout states from the mockups (pay, approve on phone, received, didn't go through), presentational until collections exist. They appear on `/design` and inside the landing page's phone illustrations. Network tiles are slots for the licensed MTN/Airtel logos.
+- **Mockup alignment:** where a mockup shows figures that don't exist yet (payments, request logs, provider health), the layout is kept and the figures are replaced by a single pending line, never sample data.
 - **`/design`** (development only) shows tokens, type scale, buttons, form controls, statuses, amounts, KPI row, chart, empty and item states, and code.
 
 Known mismatch to resolve: the design system's status vocabulary (`successful`, `processing`, `reversed`) differs from the payments domain (`succeeded`, `pending` …, no `reversed`). Map API statuses to badge statuses in one function when transactions ship.

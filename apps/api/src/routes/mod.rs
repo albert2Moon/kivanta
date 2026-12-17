@@ -7,6 +7,7 @@ pub mod me;
 pub mod onboarding;
 pub mod organizations;
 pub mod projects;
+pub mod verification;
 
 use serde::{Deserialize, Serialize};
 

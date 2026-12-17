@@ -4,7 +4,7 @@
 
 Kivanta (working name) is building a platform for Uganda first, then other African markets. It will connect developers and businesses to mobile money (MTN Mobile Money and Airtel Money Uganda first) and offer payment APIs, hosted checkout, payment links, QR payments, invoicing, and email/SMS notifications.
 
-> **Status: infrastructure phase.** Accounts, email confirmation, password reset, organizations, team invitations and roles, onboarding, projects, API keys, audit logging and background processing work end to end. No payment provider is integrated and no payment can be made; the UI labels every planned capability as such.
+> **Status: infrastructure phase.** Accounts, email confirmation, password reset, organizations, team invitations and roles, verification review (KYC/KYB documents), onboarding, projects, API keys, audit logging and background processing work end to end. No payment provider is integrated and no payment can be made; the UI labels every planned capability as such.
 
 Kivanta is infrastructure, not a custodian: it never holds customer funds or operates wallets.
 

@@ -1,17 +1,16 @@
 import type { Metadata } from "next";
 
 import { ImagePlaceholder } from "@/components/kivanta/image-placeholder";
-import { CodePanel, CtaLink, EarlyAccessNote, Section } from "@/components/marketing/blocks";
+import { CtaLink, EarlyAccessNote } from "@/components/marketing/blocks";
 import {
-  ApproveFragment,
-  DoneFragment,
   HeroVisual,
-  InvoiceFragment,
-  PaymentLinkFragment,
-  PaymentsListFragment,
-  QrFragment,
-  ReportFragment,
-  SmsFragment,
+  ImagePanel,
+  LogoSlot,
+  PayScreen,
+  PhoneFrame,
+  SmsInboxScreen,
+  SuccessScreen,
+  WaitingScreen,
 } from "@/components/marketing/product-visuals";
 import {
   Accordion,
@@ -20,7 +19,6 @@ import {
   AccordionTrigger,
 } from "@/components/ui/accordion";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 
 export const metadata: Metadata = {
   title: { absolute: "Kivanta: get paid with MTN and Airtel mobile money" },
@@ -28,16 +26,18 @@ export const metadata: Metadata = {
     "Send a payment link, show a QR code or share an invoice. Your customer pays from their phone, and you both get a confirmation by SMS.",
 };
 
+const container = "mx-auto max-w-6xl px-6 lg:px-8";
+
 export default function HomePage() {
   return (
     <>
       <Hero />
+      <Networks />
       <HowItWorks />
-      <WhatYouCanDo />
+      <Everything />
       <WhoItsFor />
       <ForDevelopers />
-      <Trust />
-      <Faq />
+      <MoneyAndQuestions />
       <FinalCta />
     </>
   );
@@ -45,7 +45,7 @@ export default function HomePage() {
 
 function Hero() {
   return (
-    <div className="mx-auto grid max-w-6xl items-center gap-12 px-6 pt-14 pb-16 sm:pt-20 lg:grid-cols-[1.1fr_1fr] lg:px-8">
+    <section className={`${container} grid items-center gap-12 py-14 sm:py-20 lg:grid-cols-2`}>
       <div>
         <h1 className="max-w-prose text-display">Get paid with MTN and Airtel mobile money</h1>
         <p className="mt-5 max-w-prose text-body text-muted-foreground">
@@ -67,234 +67,267 @@ function Hero() {
         <EarlyAccessNote className="mt-5" />
       </div>
       <HeroVisual />
-    </div>
+    </section>
+  );
+}
+
+function Networks() {
+  return (
+    <section aria-label="Supported networks" className="border-y border-border bg-card">
+      <div className={`${container} flex flex-wrap items-center gap-x-6 gap-y-3 py-6`}>
+        <span className="text-ui text-muted-foreground">Your customers pay with</span>
+        <LogoSlot label="MTN MoMo logo" />
+        <LogoSlot label="Airtel Money logo" />
+        <span className="text-ui text-muted-foreground">
+          More networks and countries to follow.
+        </span>
+      </div>
+    </section>
   );
 }
 
 function HowItWorks() {
   const steps = [
-    { title: "Create a payment link or invoice", fragment: <PaymentLinkFragment /> },
-    { title: "Your customer pays with mobile money", fragment: <ApproveFragment /> },
-    { title: "You're notified and it shows in your dashboard", fragment: <DoneFragment /> },
+    {
+      title: "Create a payment link or invoice",
+      text: "Type the amount and what it's for. Share the link on WhatsApp, by SMS or print the QR code.",
+      screen: <PayScreen />,
+    },
+    {
+      title: "Your customer pays from their phone",
+      text: "They enter their number and approve with their mobile money PIN. Any phone works.",
+      screen: <WaitingScreen />,
+    },
+    {
+      title: "You're notified straight away",
+      text: "An SMS and email confirm it, and the payment appears in your dashboard with a receipt.",
+      screen: <SmsInboxScreen />,
+    },
   ];
   return (
-    <Section id="how-it-works" title="How it works">
-      <ol className="grid gap-8 md:grid-cols-3">
-        {steps.map((s, i) => (
-          <li key={s.title} className="grid content-start gap-4">
-            <div className="flex items-baseline gap-3">
-              <span className="amount text-heading text-muted-foreground">{i + 1}</span>
-              <h3 className="text-heading">{s.title}</h3>
-            </div>
-            {s.fragment}
-          </li>
-        ))}
-      </ol>
-    </Section>
+    <section id="how-it-works" aria-labelledby="how-title" className="scroll-mt-20 py-16 sm:py-20">
+      <div className={container}>
+        <h2 id="how-title" className="text-title">
+          How it works
+        </h2>
+        <p className="mt-2 max-w-prose text-body text-muted-foreground">
+          No app for your customer to download, no card machine, no developer needed.
+        </p>
+        <ol className="mt-10 grid gap-6 md:grid-cols-3">
+          {steps.map((s, i) => (
+            <li key={s.title} className="overflow-hidden rounded-xl border border-border bg-card">
+              <ImagePanel
+                label={`Illustration: ${s.title}`}
+                className="aspect-[4/3] items-start rounded-none pt-6"
+              >
+                <div>
+                  <PhoneFrame scale={0.46}>{s.screen}</PhoneFrame>
+                </div>
+              </ImagePanel>
+              <div className="p-5">
+                <span className="amount text-ui font-medium text-primary">{i + 1}</span>
+                <h3 className="mt-1 text-heading">{s.title}</h3>
+                <p className="mt-1 text-ui text-muted-foreground">{s.text}</p>
+              </div>
+            </li>
+          ))}
+        </ol>
+      </div>
+    </section>
   );
 }
 
-function WhatYouCanDo() {
-  const features = [
+function Everything() {
+  const items = [
     {
       title: "Payment links",
-      description: "Share a link by WhatsApp or SMS. Your customer taps it and pays.",
-      visual: <PaymentLinkFragment />,
+      text: "Send a link for any amount. Your customer opens it and pays in seconds.",
     },
     {
       title: "QR codes for your counter",
-      description: "Print a code for your shop, stall or reception desk.",
-      visual: <QrFragment />,
+      text: "Print one code. Customers scan it and pay without asking for your number.",
     },
     {
       title: "Invoices",
-      description: "Send invoices for school fees, services or orders, each with a way to pay.",
-      visual: <InvoiceFragment />,
+      text: "Bill a client with your name on it, and see the moment it's paid.",
     },
     {
-      title: "Receipts and SMS alerts",
-      description: "You and your customer get a message as soon as a payment arrives.",
-      visual: <SmsFragment />,
+      title: "SMS and email receipts",
+      text: "Every payment confirmed to you and your customer, automatically.",
     },
     {
-      title: "Reports of every payment",
-      description: "See who paid, how much and when, and export it for your accounts.",
-      visual: <ReportFragment />,
+      title: "Reports you can trust",
+      text: "See what came in today, this week or this month, and download it for your accountant.",
     },
     {
-      title: "Every payment in one list",
-      description: "MTN and Airtel payments together, with a clear status for each one.",
-      visual: <PaymentsListFragment />,
+      title: "Both networks, one place",
+      text: "MTN and Airtel payments together, so you never check two phones again.",
     },
   ];
   return (
-    <Section
-      id="features"
-      title="What you can do"
-      description="Everything you need to receive mobile money and keep your customers informed."
+    <section
+      aria-labelledby="everything-title"
+      className="border-t border-border bg-card py-16 sm:py-20"
     >
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        {features.map((f) => (
-          <Card key={f.title}>
-            <CardContent>{f.visual}</CardContent>
-            <CardHeader>
-              <CardTitle>{f.title}</CardTitle>
-              <CardDescription>{f.description}</CardDescription>
-            </CardHeader>
-          </Card>
-        ))}
+      <div className={container}>
+        <h2 id="everything-title" className="text-title">
+          Everything you need to collect payments
+        </h2>
+        <p className="mt-2 text-body text-muted-foreground">
+          One dashboard for every way your customers pay you.
+        </p>
+        <ul className="mt-10 grid gap-x-10 gap-y-8 sm:grid-cols-2 lg:grid-cols-3">
+          {items.map((item) => (
+            <li key={item.title} className="border-t border-border pt-5">
+              <h3 className="text-body font-medium">{item.title}</h3>
+              <p className="mt-1 text-ui text-muted-foreground">{item.text}</p>
+            </li>
+          ))}
+        </ul>
       </div>
-    </Section>
+    </section>
   );
 }
 
 function WhoItsFor() {
   const groups = [
-    {
-      title: "Shops and market traders",
-      text: "Take payments at the counter or the stall without handling change.",
-      photo: "Shop owner at a counter in Kampala, landscape 3:2",
-    },
-    {
-      title: "Online sellers",
-      text: "Send a payment link with every order on WhatsApp or Instagram.",
-      photo: "Online seller packing orders, landscape 3:2",
-    },
-    {
-      title: "Schools and clinics",
-      text: "Collect fees with invoices that parents and patients pay by phone.",
-      photo: "School bursar's office or clinic reception, landscape 3:2",
-    },
-    {
-      title: "Service businesses",
-      text: "Salons, boda operators and repair shops get paid on the spot.",
-      photo: "Salon or boda rider at work, landscape 3:2",
-    },
+    { title: "Shops and market traders", photo: "Photo to come: shopkeeper at counter" },
+    { title: "Online sellers", photo: "Photo to come: online seller packing orders" },
+    { title: "Schools and clinics", photo: "Photo to come: school bursar's office" },
+    { title: "Service businesses", photo: "Photo to come: salon owner with client" },
   ];
   return (
-    <Section id="who" title="Who it's for">
-      <ul className="grid gap-8 sm:grid-cols-2 lg:grid-cols-4">
-        {groups.map((g) => (
-          <li key={g.title} className="grid content-start gap-3">
-            <ImagePlaceholder label={g.photo} />
-            <h3 className="text-heading">{g.title}</h3>
-            <p className="text-body text-muted-foreground">{g.text}</p>
-          </li>
-        ))}
-      </ul>
-    </Section>
+    <section aria-labelledby="who-title" className="border-t border-border py-16 sm:py-20">
+      <div className={container}>
+        <h2 id="who-title" className="text-title">
+          Made for businesses like yours
+        </h2>
+        <p className="mt-2 text-body text-muted-foreground">
+          From a market stall to a school collecting fees.
+        </p>
+        <ul className="mt-10 grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
+          {groups.map((g) => (
+            <li key={g.title} className="grid gap-3">
+              <ImagePlaceholder label={g.photo} ratio="4/3" />
+              <h3 className="text-ui font-medium">{g.title}</h3>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </section>
   );
 }
 
 function ForDevelopers() {
   return (
-    <Section id="developers" title="Building an app? Accept MTN and Airtel with one API.">
-      <div className="grid items-start gap-10 lg:grid-cols-2">
-        <CodePanel
-          title="Check your test key"
-          method="GET"
-        >{`$ curl https://api.kivanta.example/v1/credentials/introspect \\
-    -H "Authorization: Bearer $KIVANTA_SECRET_KEY"
-
-{
-  "data": {
-    "project_id": "0193…",
-    "environment": "sandbox",
-    "scopes": []
-  }
-}`}</CodePanel>
-        <div className="grid gap-6">
-          <ul className="grid gap-4 text-body">
-            <li>
-              <span className="font-medium">Test keys from day one.</span>{" "}
-              <span className="text-muted-foreground">
-                Build against a sandbox with separate test and live credentials.
-              </span>
-            </li>
-            <li>
-              <span className="font-medium">Signed webhooks.</span>{" "}
-              <span className="text-muted-foreground">
-                Every payment event is signed so your server can trust it.
-              </span>
-            </li>
-            <li>
-              <span className="font-medium">OpenAPI.</span>{" "}
-              <span className="text-muted-foreground">
-                A complete specification and typed client.
-              </span>
-            </li>
-          </ul>
-          <div>
-            <CtaLink href="/developers" variant="outline">
-              Read the developer docs
-            </CtaLink>
-          </div>
+    <section aria-labelledby="dev-title" className={`${container} pb-16 sm:pb-20`}>
+      <div className="grid items-center gap-10 rounded-2xl bg-graphite-900 p-8 text-graphite-100 md:p-12 lg:grid-cols-2">
+        <div>
+          <h2 id="dev-title" className="text-title text-graphite-50">
+            Building an app? One API for MTN and Airtel.
+          </h2>
+          <p className="mt-3 text-body text-graphite-300">
+            Test keys from day one, signed webhooks for every payment, and an OpenAPI spec for your
+            client.
+          </p>
+          <Button
+            size="lg"
+            variant="outline"
+            className="mt-6 h-10 px-5 text-foreground"
+            render={<a href="/developers" />}
+            nativeButton={false}
+          >
+            Read the developer docs
+          </Button>
         </div>
+        <pre className="min-w-0 overflow-x-auto rounded-lg border border-graphite-700 bg-graphite-950 p-5 font-mono text-code text-graphite-100">
+          <code>{`curl https://api.kivanta.example/v1/credentials/introspect \\
+  -H "Authorization: Bearer kv_test_..."
+
+{ "data": { "environment": "sandbox", "scopes": [] } }`}</code>
+        </pre>
       </div>
-    </Section>
+    </section>
   );
 }
 
-function Trust() {
+function MoneyAndQuestions() {
   // ⚠️ Check this wording against the final settlement arrangement and legal advice before launch.
-  return (
-    <Section id="trust" title="Your money, your records">
-      <div className="grid gap-8 md:grid-cols-2">
-        <p className="text-body">Payments go to your business, not through a Kivanta wallet.</p>
-        <p className="text-body">Every payment has a record you can check.</p>
-      </div>
-    </Section>
-  );
-}
-
-function Faq() {
-  const items = [
+  const faq = [
     {
       q: "Do I need a developer?",
-      a: "No. You can create payment links, QR codes and invoices from your dashboard. If you have an app, a developer can use our API instead.",
+      a: "No. Create an account, add your business details and start sending payment links from the dashboard.",
     },
     {
       q: "How do I receive the money?",
-      a: "Customers pay with MTN Mobile Money or Airtel Money, and payments go to your business. Kivanta doesn't keep your money in a wallet. We'll confirm the settlement details for your account before you go live.",
+      a: "Customers pay with MTN Mobile Money or Airtel Money, and payments go to your business. We'll confirm the settlement details for your account before you go live.",
     },
     {
       q: "What does it cost?",
       a: "Prices will be published before launch. Creating an account and setting up your business is free.",
     },
     {
-      q: "Which networks work?",
-      a: "MTN Mobile Money and Airtel Money in Uganda. Both are being connected now, and more networks and countries will follow.",
-    },
-    {
       q: "When can I start?",
-      a: "You can create your account and set up your business today. Receiving payments opens once the mobile money connections are certified. We'll let you know as soon as it's ready.",
+      a: "You can create your account and verify your business today. Receiving payments opens once the mobile money connections are certified; we'll let you know.",
     },
   ];
   return (
-    <Section id="faq" title="Questions">
-      <Accordion className="max-w-prose">
-        {items.map((item) => (
-          <AccordionItem key={item.q} value={item.q}>
-            <AccordionTrigger className="text-body">{item.q}</AccordionTrigger>
-            <AccordionContent className="text-body text-muted-foreground">
-              {item.a}
-            </AccordionContent>
-          </AccordionItem>
-        ))}
-      </Accordion>
-    </Section>
+    <section
+      aria-labelledby="money-title"
+      className="border-t border-border bg-card py-16 sm:py-20"
+    >
+      <div className={`${container} grid gap-10 lg:grid-cols-[1fr_1.3fr]`}>
+        <div>
+          <h2 id="money-title" className="text-title">
+            Your money goes to your business
+          </h2>
+          <p className="mt-3 max-w-prose text-body text-muted-foreground">
+            Kivanta isn&apos;t a wallet. Payments settle to your business, and every one has a
+            record you can check and download.
+          </p>
+        </div>
+        <Accordion defaultValue={[faq[0]!.q]}>
+          {faq.map((item) => (
+            <AccordionItem key={item.q} value={item.q}>
+              <AccordionTrigger className="text-body">{item.q}</AccordionTrigger>
+              <AccordionContent className="text-body text-muted-foreground">
+                {item.a}
+              </AccordionContent>
+            </AccordionItem>
+          ))}
+        </Accordion>
+      </div>
+    </section>
   );
 }
 
 function FinalCta() {
   return (
-    <section className="mx-auto max-w-6xl px-6 pb-20 lg:px-8">
-      <div className="grid gap-6 rounded-2xl border border-border bg-card p-8 md:flex md:items-center md:justify-between md:p-12">
-        <div>
-          <h2 className="text-title">Start getting paid by mobile money</h2>
-          <EarlyAccessNote className="mt-2" />
+    <section className={`${container} py-16 sm:py-20`}>
+      <div className="grid overflow-hidden rounded-2xl border border-border bg-card lg:grid-cols-2">
+        <div className="flex flex-col justify-center p-8 md:p-12">
+          <h2 className="text-title">Start accepting mobile money</h2>
+          <p className="mt-3 max-w-prose text-body text-muted-foreground">
+            Join early access and we&apos;ll set up your business when collections go live. No card
+            machine needed.
+          </p>
+          <div className="mt-6 flex flex-wrap gap-3">
+            <CtaLink href="/auth/register">Get early access</CtaLink>
+            <CtaLink href="/contact" variant="outline">
+              Talk to us
+            </CtaLink>
+          </div>
         </div>
-        <CtaLink href="/auth/register">Get early access</CtaLink>
+        <ImagePanel
+          label="Illustration: the payment confirmation a customer sees"
+          className="min-h-80 rounded-none"
+        >
+          <div className="translate-y-16">
+            <PhoneFrame scale={0.55}>
+              <SuccessScreen />
+            </PhoneFrame>
+          </div>
+        </ImagePanel>
       </div>
     </section>
   );

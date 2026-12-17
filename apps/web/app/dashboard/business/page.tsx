@@ -19,7 +19,7 @@ export default async function BusinessOverview() {
   return (
     <div className="grid gap-6">
       <PageHeader
-        title="Payments you receive"
+        title="Home"
         description={org.name}
         actions={
           <>
@@ -59,8 +59,9 @@ export default async function BusinessOverview() {
           },
           {
             title: "Verify your business",
-            description: "Document submission opens before payments launch.",
+            description: "Upload your registration documents for review.",
             done: org.verification_status === "verified",
+            action: { label: "Start verification", href: "/dashboard/business/verification" },
           },
           {
             title: "Create your first payment link",

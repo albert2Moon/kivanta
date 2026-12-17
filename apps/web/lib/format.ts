@@ -29,3 +29,39 @@ export function roleLabel(role: string): string {
   const label = role.replace(/^(org|platform)_/, "").replace(/_/g, " ");
   return label.charAt(0).toUpperCase() + label.slice(1);
 }
+
+const kampalaTime = new Intl.DateTimeFormat("en-GB", {
+  hour: "2-digit",
+  minute: "2-digit",
+  timeZone: "Africa/Kampala",
+});
+const kampalaDay = new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Kampala" });
+
+/** "Today, 11:02", "Yesterday", "3 days ago" or a date, in Kampala time (for staff queues). */
+export function formatRelativeDay(iso: string | null | undefined, now: Date = new Date()): string {
+  if (!iso) return "—";
+  const date = new Date(iso);
+  const dayMs = 86_400_000;
+  const days = Math.round(
+    (Date.parse(kampalaDay.format(now)) - Date.parse(kampalaDay.format(date))) / dayMs,
+  );
+  if (days <= 0) return `Today, ${kampalaTime.format(date)}`;
+  if (days === 1) return "Yesterday";
+  if (days < 7) return `${days} days ago`;
+  return formatDate(iso);
+}
+
+const kampalaDateTime = new Intl.DateTimeFormat("en-GB", {
+  day: "2-digit",
+  month: "short",
+  year: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+  timeZone: "Africa/Kampala",
+});
+
+/** Date and time in Kampala (EAT), for Control screens that show "Updated … EAT". */
+export function formatDateTimeEat(iso: string | null | undefined): string {
+  if (!iso) return "—";
+  return `${kampalaDateTime.format(new Date(iso))} EAT`;
+}

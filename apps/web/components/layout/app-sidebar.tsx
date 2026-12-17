@@ -28,13 +28,14 @@ import {
   SidebarGroupLabel,
   SidebarHeader,
   SidebarMenu,
+  SidebarMenuBadge,
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarRail,
 } from "@/components/ui/sidebar";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { roleLabel } from "@/lib/format";
 import { type NavItem, type NavSection, visibleItems } from "@/lib/navigation";
+import { cn } from "@/lib/utils";
 
 export interface ShellOrganization {
   id: string;
@@ -49,6 +50,18 @@ export interface AppSidebarProps {
   organizations?: ShellOrganization[];
   activeOrganizationId?: string;
   environment?: "test" | "live";
+  /** Counts shown beside navigation items, keyed by href (e.g. pending reviews). */
+  badges?: Record<string, number>;
+}
+
+export function initials(name: string): string {
+  return name
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((p) => p.charAt(0))
+    .slice(0, 2)
+    .join("")
+    .toUpperCase();
 }
 
 export function AppSidebar({
@@ -58,6 +71,7 @@ export function AppSidebar({
   organizations,
   activeOrganizationId,
   environment,
+  badges,
 }: AppSidebarProps) {
   const items = visibleItems(section, permissions);
   const built = items.filter((i) => i.status === "available");
@@ -65,22 +79,39 @@ export function AppSidebar({
 
   return (
     <Sidebar collapsible="icon">
-      <SidebarHeader className="h-16 justify-center border-b border-sidebar-border">
-        {organizations && organizations.length > 0 ? (
-          <OrganizationSwitcher
-            organizations={organizations}
-            activeId={activeOrganizationId}
-            section={section}
-          />
-        ) : (
-          <ControlHeader />
-        )}
+      <SidebarHeader className="h-16 flex-row items-center justify-between border-b border-sidebar-border px-4 group-data-[collapsible=icon]:px-2">
+        <Link
+          href={(section === "admin" ? "/admin" : `/dashboard/${section}`) as Route}
+          className="flex items-center gap-2.5 rounded-md focus-visible:ring-2 focus-visible:ring-sidebar-ring focus-visible:outline-none"
+        >
+          <LogoMark className="size-7 shrink-0" />
+          <span className="text-body font-semibold group-data-[collapsible=icon]:hidden">
+            Kivanta
+          </span>
+        </Link>
+        {section === "admin" ? (
+          <Badge
+            variant="outline"
+            className="border-sidebar-border text-sidebar-foreground group-data-[collapsible=icon]:hidden"
+          >
+            Control
+          </Badge>
+        ) : null}
       </SidebarHeader>
       <SidebarContent>
-        {environment ? <EnvironmentToggle environment={environment} /> : null}
+        {organizations && organizations.length > 0 ? (
+          <SidebarGroup className="pb-0">
+            <OrganizationSwitcher
+              organizations={organizations}
+              activeId={activeOrganizationId}
+              section={section}
+            />
+            {environment ? <EnvironmentToggle environment={environment} /> : null}
+          </SidebarGroup>
+        ) : null}
         <SidebarGroup>
           <SidebarGroupContent>
-            <NavLinks items={built} />
+            <NavLinks items={built} badges={badges} />
           </SidebarGroupContent>
         </SidebarGroup>
         {planned.length > 0 ? <ComingSoon items={planned} /> : null}
@@ -93,7 +124,7 @@ export function AppSidebar({
   );
 }
 
-function NavLinks({ items }: { items: NavItem[] }) {
+function NavLinks({ items, badges }: { items: NavItem[]; badges?: Record<string, number> }) {
   const pathname = usePathname();
   const root = items[0]?.href;
   return (
@@ -101,6 +132,7 @@ function NavLinks({ items }: { items: NavItem[] }) {
       {items.map((item) => {
         const active = item.href === root ? pathname === item.href : pathname.startsWith(item.href);
         const Icon = item.icon;
+        const count = badges?.[item.href];
         return (
           <SidebarMenuItem key={item.href}>
             <SidebarMenuButton
@@ -111,6 +143,14 @@ function NavLinks({ items }: { items: NavItem[] }) {
               <Icon aria-hidden />
               <span>{item.label}</span>
             </SidebarMenuButton>
+            {count ? (
+              <SidebarMenuBadge
+                className="amount rounded-md bg-sidebar-accent text-sidebar-accent-foreground"
+                aria-label={`${count} waiting`}
+              >
+                {count}
+              </SidebarMenuBadge>
+            ) : null}
           </SidebarMenuItem>
         );
       })}
@@ -118,15 +158,16 @@ function NavLinks({ items }: { items: NavItem[] }) {
   );
 }
 
-/** Unbuilt features: one collapsed, muted, non-clickable group. */
+/** Unbuilt features: one collapsed, muted, non-clickable group with a count. */
 function ComingSoon({ items }: { items: NavItem[] }) {
   return (
-    <Collapsible defaultOpen={false} className="group/soon">
+    <Collapsible defaultOpen={false} className="group/soon mt-auto border-t border-sidebar-border">
       <SidebarGroup>
         <SidebarGroupLabel render={<CollapsibleTrigger />} className="cursor-pointer">
           Coming soon
+          <span className="amount ml-auto">{items.length}</span>
           <ChevronRight
-            className="ml-auto transition-transform group-data-[open]/soon:rotate-90"
+            className="ml-1 transition-transform group-data-[open]/soon:rotate-90"
             aria-hidden
           />
         </SidebarGroupLabel>
@@ -157,7 +198,7 @@ function ComingSoon({ items }: { items: NavItem[] }) {
   );
 }
 
-/** shadcn team-switcher pattern: SidebarMenuButton + DropdownMenu. */
+/** shadcn team-switcher pattern, styled as the mockup's organisation card. */
 function OrganizationSwitcher({
   organizations,
   activeId,
@@ -179,28 +220,37 @@ function OrganizationSwitcher({
     queryClient.clear();
     router.refresh();
   };
-  const noun = section === "business" ? "Businesses" : "Organisations";
+  const kind = section === "business" ? "Business" : "Developer";
   return (
     <SidebarMenu>
       <SidebarMenuItem>
         <DropdownMenu>
           <DropdownMenuTrigger
-            render={<SidebarMenuButton size="lg" className="data-popup-open:bg-sidebar-accent" />}
+            render={
+              <SidebarMenuButton
+                size="lg"
+                className="h-auto rounded-lg border border-sidebar-border py-2 data-popup-open:bg-sidebar-accent group-data-[collapsible=icon]:border-0"
+              />
+            }
           >
-            <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-sidebar-primary text-sidebar-primary-foreground">
-              <LogoMark className="size-5" />
-            </span>
+            <Avatar className="size-8 rounded-md">
+              <AvatarFallback className="rounded-md bg-sidebar-accent text-caption font-medium text-sidebar-accent-foreground">
+                {initials(active?.name ?? "")}
+              </AvatarFallback>
+            </Avatar>
             <span className="grid min-w-0 flex-1 text-left leading-tight">
               <span className="truncate text-ui font-medium">{active?.name}</span>
               <span className="truncate text-caption opacity-70">
-                {active ? roleLabel(active.role) : null}
+                {kind}, {active ? roleLabel(active.role) : null}
               </span>
             </span>
             <ChevronsUpDown className="ml-auto size-4 shrink-0 opacity-70" aria-hidden />
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start" className="min-w-56">
             <DropdownMenuGroup>
-              <DropdownMenuLabel>{noun}</DropdownMenuLabel>
+              <DropdownMenuLabel>
+                {section === "business" ? "Businesses" : "Organisations"}
+              </DropdownMenuLabel>
               {organizations.map((o) => (
                 <DropdownMenuItem key={o.id} onClick={() => select(o.id)}>
                   <span className="flex-1 truncate">{o.name}</span>
@@ -215,54 +265,36 @@ function OrganizationSwitcher({
   );
 }
 
-function ControlHeader() {
-  return (
-    <SidebarMenu>
-      <SidebarMenuItem>
-        <SidebarMenuButton size="lg" render={<Link href="/admin" />}>
-          <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-sidebar-primary text-sidebar-primary-foreground">
-            <LogoMark className="size-5" />
-          </span>
-          <span className="grid min-w-0 flex-1 text-left leading-tight">
-            <span className="truncate text-ui font-medium">Kivanta Control</span>
-          </span>
-          <Badge variant="outline" className="border-sidebar-border text-sidebar-foreground">
-            Admin
-          </Badge>
-        </SidebarMenuButton>
-      </SidebarMenuItem>
-    </SidebarMenu>
-  );
-}
-
-/** Test / Live. Live stays disabled until the organisation is verified (the API enforces it). */
+/** Test / Live segmented control. Live stays disabled until the organisation is verified (the API enforces it). */
 function EnvironmentToggle({ environment }: { environment: "test" | "live" }) {
+  const option = "flex-1 rounded-md px-2 py-1 text-center text-ui";
   return (
-    <SidebarGroup className="group-data-[collapsible=icon]:hidden">
-      <SidebarGroupLabel>Environment</SidebarGroupLabel>
-      <ToggleGroup
-        value={[environment]}
-        variant="outline"
-        size="sm"
-        className="w-full"
-        aria-label="Environment"
+    <div
+      role="group"
+      aria-label="Environment"
+      className="mt-3 grid grid-cols-2 gap-1 rounded-lg bg-sidebar-accent p-1 group-data-[collapsible=icon]:hidden"
+    >
+      <span
+        aria-current={environment === "test" ? "true" : undefined}
+        className={cn(
+          option,
+          environment === "test" &&
+            "border border-test-border bg-test-soft text-test-soft-foreground",
+        )}
       >
-        <ToggleGroupItem
-          value="test"
-          className="flex-1 data-pressed:border-test-border data-pressed:bg-test-soft data-pressed:text-test-soft-foreground"
-        >
-          Test
-        </ToggleGroupItem>
-        <ToggleGroupItem
-          value="live"
-          disabled={environment !== "live"}
-          title="Live access requires a verified organisation"
-          className="flex-1"
-        >
-          Live
-        </ToggleGroupItem>
-      </ToggleGroup>
-    </SidebarGroup>
+        Test
+      </span>
+      <span
+        aria-disabled={environment !== "live"}
+        title={environment === "live" ? undefined : "Live access needs a verified organisation"}
+        className={cn(
+          option,
+          environment === "live" ? "bg-sidebar text-sidebar-foreground" : "opacity-60",
+        )}
+      >
+        Live
+      </span>
+    </div>
   );
 }
 
@@ -275,12 +307,6 @@ function NavUser({ user }: { user: { full_name: string; email: string } }) {
     router.replace("/auth/login");
     router.refresh();
   };
-  const initials = user.full_name
-    .split(/\s+/)
-    .map((p) => p.charAt(0))
-    .slice(0, 2)
-    .join("")
-    .toUpperCase();
   return (
     <SidebarMenu>
       <SidebarMenuItem>
@@ -290,14 +316,13 @@ function NavUser({ user }: { user: { full_name: string; email: string } }) {
           >
             <Avatar className="size-8 rounded-full">
               <AvatarFallback className="bg-sidebar-accent text-caption font-medium text-sidebar-accent-foreground">
-                {initials}
+                {initials(user.full_name)}
               </AvatarFallback>
             </Avatar>
             <span className="grid min-w-0 flex-1 text-left leading-tight">
               <span className="truncate text-ui font-medium">{user.full_name}</span>
               <span className="truncate text-caption opacity-70">{user.email}</span>
             </span>
-            <ChevronsUpDown className="ml-auto size-4 shrink-0 opacity-70" aria-hidden />
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" side="top" className="min-w-56">
             <DropdownMenuGroup>

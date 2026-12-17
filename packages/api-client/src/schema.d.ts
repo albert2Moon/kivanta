@@ -87,6 +87,72 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/verifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["admin_verification_queue"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/verifications/{verification_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["admin_verification_detail"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/verifications/{verification_id}/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Approve or reject. A rejection needs a reason, which the organisation sees. */
+        post: operations["admin_verification_decide"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/verifications/{verification_id}/documents/{document_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Download a submitted document. Every view is recorded in the audit log. */
+        get: operations["admin_verification_document"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/auth/email-verification/confirm": {
         parameters: {
             query?: never;
@@ -455,6 +521,76 @@ export interface paths {
         head?: never;
         /** Change a member's role. The owner's role and your own can't be changed. */
         patch: operations["organizations_change_member_role"];
+        trace?: never;
+    };
+    "/v1/organizations/{organization_id}/verification": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The organisation's verification and which documents are still needed. */
+        get: operations["verification_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/organizations/{organization_id}/verification/documents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Upload a document (multipart form: `kind`, then `file`). PDF, JPG or PNG up to 10 MB.
+         *     Replaces the current document of the same kind.
+         */
+        post: operations["verification_upload_document"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/organizations/{organization_id}/verification/documents/{document_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["verification_remove_document"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/organizations/{organization_id}/verification/submit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Submit for review once every required document is uploaded. */
+        post: operations["verification_submit"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/v1/projects": {
@@ -973,6 +1109,117 @@ export interface components {
                 status: components["schemas"]["UserStatus"];
             }[];
         };
+        /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
+        Data_Vec_VerificationQueueItem: {
+            data: {
+                /** Format: int64 */
+                documents_required: number;
+                /** Format: int64 */
+                documents_uploaded: number;
+                /** Format: uuid */
+                id: string;
+                kind: components["schemas"]["VerificationKind"];
+                /** Format: uuid */
+                organization_id: string;
+                organization_kind: components["schemas"]["OrganizationKind"];
+                organization_name: string;
+                /** Format: date-time */
+                reviewed_at?: string | null;
+                status: components["schemas"]["ReviewStatus"];
+                /** Format: date-time */
+                submitted_at?: string | null;
+            }[];
+        };
+        /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
+        Data_Verification: {
+            /** @description The organisation's view of its verification. */
+            data: {
+                /** @description True when every required document is present and the verification is editable. */
+                can_submit: boolean;
+                /** @description True when documents can be added or replaced. */
+                editable: boolean;
+                /** Format: uuid */
+                id: string;
+                kind: components["schemas"]["VerificationKind"];
+                /** @description The reason given when the verification was rejected. */
+                rejection_reason?: string | null;
+                requirements: components["schemas"]["DocumentRequirement"][];
+                /** Format: date-time */
+                reviewed_at?: string | null;
+                status: components["schemas"]["ReviewStatus"];
+                /** Format: date-time */
+                submitted_at?: string | null;
+            };
+        };
+        /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
+        Data_VerificationDocument: {
+            data: {
+                content_type: string;
+                file_name: string;
+                /** Format: uuid */
+                id: string;
+                kind: components["schemas"]["DocumentKind"];
+                /** Format: int64 */
+                size_bytes: number;
+                /** Format: date-time */
+                uploaded_at: string;
+                uploaded_by_name: string;
+            };
+        };
+        /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
+        Data_VerificationQueueItem: {
+            data: {
+                /** Format: int64 */
+                documents_required: number;
+                /** Format: int64 */
+                documents_uploaded: number;
+                /** Format: uuid */
+                id: string;
+                kind: components["schemas"]["VerificationKind"];
+                /** Format: uuid */
+                organization_id: string;
+                organization_kind: components["schemas"]["OrganizationKind"];
+                organization_name: string;
+                /** Format: date-time */
+                reviewed_at?: string | null;
+                status: components["schemas"]["ReviewStatus"];
+                /** Format: date-time */
+                submitted_at?: string | null;
+            };
+        };
+        /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
+        Data_VerificationReview: {
+            data: components["schemas"]["VerificationQueueItem"] & {
+                country_code: string;
+                /** Format: date-time */
+                organization_created_at: string;
+                organization_profile: {
+                    [key: string]: string;
+                };
+                owner_email: string;
+                owner_name: string;
+                requirements: components["schemas"]["DocumentRequirement"][];
+                reviewed_by_name?: string | null;
+                reviewer_notes?: string | null;
+                submitted_by_name?: string | null;
+            };
+        };
+        /** @enum {string} */
+        Decision: "approve" | "reject";
+        DecisionInput: {
+            decision: components["schemas"]["Decision"];
+            /** @description Required when rejecting; shown to the organisation. */
+            reason?: string | null;
+        };
+        /** @enum {string} */
+        DocumentKind: "certificate_of_registration" | "tin_certificate" | "representative_id" | "proof_of_address" | "owner_id" | "company_registration";
+        DocumentRequirement: {
+            description: string;
+            document?: null | components["schemas"]["VerificationDocument"];
+            kind: components["schemas"]["DocumentKind"];
+            label: string;
+            required: boolean;
+        };
         /** @enum {string} */
         Environment: "sandbox" | "live";
         ErrorBody: {
@@ -1165,6 +1412,8 @@ export interface components {
             /** Format: password */
             password: string;
         };
+        /** @enum {string} */
+        ReviewStatus: "not_started" | "submitted" | "in_review" | "approved" | "rejected" | "expired";
         SaveOnboardingInput: {
             account_type: components["schemas"]["AccountType"];
             current_step: string;
@@ -1193,6 +1442,70 @@ export interface components {
         };
         /** @enum {string} */
         UserStatus: "active" | "suspended" | "disabled";
+        /** @description The organisation's view of its verification. */
+        Verification: {
+            /** @description True when every required document is present and the verification is editable. */
+            can_submit: boolean;
+            /** @description True when documents can be added or replaced. */
+            editable: boolean;
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["VerificationKind"];
+            /** @description The reason given when the verification was rejected. */
+            rejection_reason?: string | null;
+            requirements: components["schemas"]["DocumentRequirement"][];
+            /** Format: date-time */
+            reviewed_at?: string | null;
+            status: components["schemas"]["ReviewStatus"];
+            /** Format: date-time */
+            submitted_at?: string | null;
+        };
+        VerificationDocument: {
+            content_type: string;
+            file_name: string;
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["DocumentKind"];
+            /** Format: int64 */
+            size_bytes: number;
+            /** Format: date-time */
+            uploaded_at: string;
+            uploaded_by_name: string;
+        };
+        /** @enum {string} */
+        VerificationKind: "business_kyb" | "individual_kyc";
+        VerificationQueueItem: {
+            /** Format: int64 */
+            documents_required: number;
+            /** Format: int64 */
+            documents_uploaded: number;
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["VerificationKind"];
+            /** Format: uuid */
+            organization_id: string;
+            organization_kind: components["schemas"]["OrganizationKind"];
+            organization_name: string;
+            /** Format: date-time */
+            reviewed_at?: string | null;
+            status: components["schemas"]["ReviewStatus"];
+            /** Format: date-time */
+            submitted_at?: string | null;
+        };
+        VerificationReview: components["schemas"]["VerificationQueueItem"] & {
+            country_code: string;
+            /** Format: date-time */
+            organization_created_at: string;
+            organization_profile: {
+                [key: string]: string;
+            };
+            owner_email: string;
+            owner_name: string;
+            requirements: components["schemas"]["DocumentRequirement"][];
+            reviewed_by_name?: string | null;
+            reviewer_notes?: string | null;
+            submitted_by_name?: string | null;
+        };
         /** @enum {string} */
         VerificationStatus: "unverified" | "pending" | "verified" | "rejected";
     };
@@ -1327,6 +1640,160 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Data_Vec_User"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_verification_queue: {
+        parameters: {
+            query?: {
+                /** @description `waiting` (default), `approved` or `rejected`. */
+                status?: null | ("waiting" | "approved" | "rejected");
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_Vec_VerificationQueueItem"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_verification_detail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                verification_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_VerificationReview"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_verification_decide: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                verification_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DecisionInput"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_VerificationQueueItem"];
+                };
+            };
+            /** @description Reviewers can't decide on their own organisation */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_verification_document: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                verification_id: string;
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The file (PDF, JPEG or PNG) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
             404: {
@@ -2214,6 +2681,167 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    verification_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organization_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_Verification"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    verification_upload_document: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organization_id: string;
+            };
+            cookie?: never;
+        };
+        /** @description Fields: `kind` (document kind) and `file`. */
+        requestBody?: {
+            content: {
+                "multipart/form-data": unknown;
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_VerificationDocument"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Verification is under review or approved */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    verification_remove_document: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organization_id: string;
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    verification_submit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organization_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_Verification"];
                 };
             };
             404: {

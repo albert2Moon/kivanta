@@ -19,6 +19,7 @@ Real values are never committed. `.env` files are git-ignored; `.env.example` fi
 | `API_REQUEST_TIMEOUT_SECS` | API | `30` | |
 | `API_TRUST_PROXY_HEADERS` | API | `false` | Trust `X-Forwarded-For`. Enable only behind the BFF or a trusted load balancer |
 | `AUTH_RATE_LIMIT_PER_MINUTE` | API | `20` | Per IP and per email on login/register |
+| `STORAGE_DIR` | API | `var/storage` | Where uploaded verification documents are stored (local disk). Production should use encrypted object storage; see the storage crate |
 | `RUN_MIGRATIONS_ON_STARTUP` | API | `true` (`false` in production) | |
 | `WORKER_ID` | worker | `worker-<pid>` | Identifies lease owner |
 | `WORKER_POLL_INTERVAL_MS` | worker | `1000` | |

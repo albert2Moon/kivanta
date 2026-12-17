@@ -28,6 +28,7 @@ kivanta-observability.workspace = true
 kivanta-organizations.workspace = true
 kivanta-outbox.workspace = true
 kivanta-projects.workspace = true
+kivanta-storage.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sqlx.workspace = true

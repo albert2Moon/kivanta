@@ -18,3 +18,10 @@ export async function adminOutboxStats() {
   const api = await serverApi();
   return unwrap(await api.GET("/v1/admin/system/outbox"));
 }
+
+export async function adminVerificationQueue() {
+  const api = await serverApi();
+  return unwrap(
+    await api.GET("/v1/admin/verifications", { params: { query: { status: "waiting" } } }),
+  );
+}

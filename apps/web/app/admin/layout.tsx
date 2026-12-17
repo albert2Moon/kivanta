@@ -1,7 +1,8 @@
+import { unwrap } from "@kivanta/api-client";
 import { notFound, redirect } from "next/navigation";
 
 import { DashboardShell } from "@/components/layout/dashboard-shell";
-import { getSession } from "@/lib/api/server";
+import { getSession, serverApi } from "@/lib/api/server";
 
 /**
  * Kivanta Control (platform administration). Access comes only from platform
@@ -12,12 +13,29 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   const session = await getSession();
   if (!session) redirect("/auth/login?next=/admin");
   if (session.platform.roles.length === 0) notFound();
+
+  const api = await serverApi();
+  const waiting = session.platform.permissions.includes("platform.organizations.read")
+    ? unwrap(await api.GET("/v1/admin/verifications", { params: { query: { status: "waiting" } } }))
+        .length
+    : 0;
+  // Kampala time, for staff working the queue.
+  const updated = new Intl.DateTimeFormat("en-GB", {
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: "Africa/Kampala",
+  }).format(new Date());
+
   return (
     <DashboardShell
       section="admin"
-      breadcrumbRoot="Kivanta Control"
+      breadcrumbRoot="Control"
       permissions={session.platform.permissions}
       user={session.user}
+      badges={waiting > 0 ? { "/admin/verification": waiting } : undefined}
+      headerAside={
+        <span className="amount text-ui text-muted-foreground">Updated {updated} EAT</span>
+      }
     >
       {children}
     </DashboardShell>
