@@ -7,7 +7,7 @@ _Last updated: 2026-12-18._
 
 ## Current stage
 
-**Stage 5 (payments), step 1: the MTN MoMo adapter.** MTN sandbox access exists; Airtel's does not yet.
+**Stage 5 (payments): step 1 done for MTN; next is step 2, the payments API.** MTN sandbox access exists; Airtel's does not yet.
 Stage 4 is done in the repository; the first production server is not set up yet.
 
 Work goes **one workspace at a time**: finish one before touching the next.
@@ -97,7 +97,7 @@ Left for the owner on the server itself: buy the VPS and domains, choose the SMT
 MTN MoMo sandbox access exists since 2026-12-18; Airtel Money is still blocked. In order:
 
 1. Provider adapters for MTN MoMo and Airtel Money behind the existing `providers` trait, plus the payment state machine in `payments`.
-   - **In progress (2026-12-18).** The owner has MTN sandbox access. The MTN adapter (request to pay, status query, token refresh, idempotent retries) is built and tested against a local fake of the API. Callbacks are unsigned, so they only trigger a status query. Still to do: run `cargo test -p kivanta-providers --test mtn_sandbox -- --ignored` against the real sandbox. The state machine already exists. Airtel waits for its own sandbox.
+   - **In progress (2026-12-18).** The owner has MTN sandbox access. The MTN adapter (request to pay, status query, token refresh, idempotent retries) is built and tested against a local fake of the API. Callbacks are unsigned, so they only trigger a status query. Verified against the real MTN sandbox on 2026-12-18 (`cargo test -p kivanta-providers --test mtn_sandbox -- --ignored`): request accepted, retry idempotent, status successful. The state machine already exists. Airtel waits for its own sandbox.
 2. Payments API for developers, with webhook delivery and logs.
 3. Business features: request a payment, transactions, payment links, QR codes per branch, invoices, reports.
 4. Notifications, and SMS and email credit bundles (needs an SMS provider and pricing).
