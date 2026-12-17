@@ -4,11 +4,17 @@ use std::{collections::HashMap, sync::Arc};
 
 use anyhow::Context;
 use async_trait::async_trait;
-use kivanta_config::WorkerConfig;
+use kivanta_config::{EmailTransport, WorkerConfig};
 use kivanta_database::PgPool;
-use kivanta_notifications::{EmailMessage, EmailSender, LogSender};
+use kivanta_identity::{
+    User, UserStatus,
+    user_tokens::{self, TokenPurpose},
+};
+use kivanta_notifications::{EmailSender, LogSender, smtp::SmtpSender};
 use kivanta_outbox::{ClaimedEvent, topics};
 use uuid::Uuid;
+
+use crate::emails::{self, Recipient};
 
 #[async_trait]
 pub trait Handler: Send + Sync {
@@ -20,21 +26,42 @@ pub struct Registry {
 }
 
 impl Registry {
-    pub fn new(config: &WorkerConfig, pool: PgPool) -> Self {
-        // A real email provider is not integrated yet. Outside development/test the
-        // sender is absent, so email events fail visibly instead of pretending.
-        let email: Option<Arc<dyn EmailSender>> = if config.env.is_production() {
-            None
-        } else {
-            Some(Arc::new(LogSender))
+    pub fn new(config: &WorkerConfig, pool: PgPool) -> anyhow::Result<Self> {
+        let sender: Arc<dyn EmailSender> = match &config.email.transport {
+            EmailTransport::Smtp(smtp) => Arc::new(SmtpSender::new(smtp, &config.email.from)?),
+            // Configuration refuses the log transport in production.
+            EmailTransport::Log => Arc::new(LogSender),
         };
+        let mailer = Arc::new(Mailer {
+            pool,
+            sender,
+            base_url: config.email.app_base_url.clone(),
+        });
 
         let mut handlers: HashMap<&'static str, Arc<dyn Handler>> = HashMap::new();
+        // A new account gets its verification email straight away.
         handlers.insert(
             topics::USER_REGISTERED,
-            Arc::new(WelcomeEmail { pool, email }),
+            Arc::new(SendEmail {
+                mailer: mailer.clone(),
+                kind: Kind::Verification,
+            }),
         );
-        Self { handlers }
+        handlers.insert(
+            topics::EMAIL_VERIFICATION_REQUESTED,
+            Arc::new(SendEmail {
+                mailer: mailer.clone(),
+                kind: Kind::Verification,
+            }),
+        );
+        handlers.insert(
+            topics::PASSWORD_RESET_REQUESTED,
+            Arc::new(SendEmail {
+                mailer,
+                kind: Kind::PasswordReset,
+            }),
+        );
+        Ok(Self { handlers })
     }
 
     pub fn topics(&self) -> Vec<&'static str> {
@@ -55,44 +82,75 @@ impl Registry {
     }
 }
 
-/// Sends a welcome email after registration.
-struct WelcomeEmail {
+struct Mailer {
     pool: PgPool,
-    email: Option<Arc<dyn EmailSender>>,
+    sender: Arc<dyn EmailSender>,
+    base_url: String,
+}
+
+#[derive(Clone, Copy)]
+enum Kind {
+    Verification,
+    PasswordReset,
+}
+
+struct SendEmail {
+    mailer: Arc<Mailer>,
+    kind: Kind,
 }
 
 #[async_trait]
-impl Handler for WelcomeEmail {
+impl Handler for SendEmail {
     async fn handle(&self, event: &ClaimedEvent) -> anyhow::Result<()> {
-        let sender = self
-            .email
-            .as_ref()
-            .context("no email provider configured")?;
         let user_id: Uuid = event
             .payload
             .get("user_id")
             .and_then(|v| v.as_str())
             .and_then(|v| v.parse().ok())
             .context("payload.user_id missing")?;
-        let Some(user) = kivanta_identity::users::find_by_id(&self.pool, user_id).await? else {
+        let Some(user) = kivanta_identity::users::find_by_id(&self.mailer.pool, user_id).await?
+        else {
             tracing::warn!("user no longer exists; skipping");
             return Ok(());
         };
-        let message = EmailMessage {
-            to: user.email.clone(),
-            subject: "Welcome to Kivanta".into(),
-            text_body: format!(
-                "Hi {},\n\nYour Kivanta account has been created. Sign in to finish onboarding.\n",
-                user.full_name
-            ),
-            html_body: None,
+        if skip(&user, self.kind) {
+            tracing::info!("nothing to send for this user's current state");
+            return Ok(());
+        }
+
+        // Create the token right before sending, so its plaintext exists only in the email.
+        let purpose = match self.kind {
+            Kind::Verification => TokenPurpose::EmailVerification,
+            Kind::PasswordReset => TokenPurpose::PasswordReset,
         };
-        let receipt = sender.send_email(&message).await?;
-        tracing::info!(
-            provider = receipt.provider,
-            delivered = receipt.delivered_to_provider,
-            "welcome email processed"
-        );
+        let mut conn = self.mailer.pool.acquire().await?;
+        let token = user_tokens::issue(&mut conn, user.id, purpose).await?;
+        drop(conn);
+
+        let recipient = Recipient {
+            email: &user.email,
+            name: &user.full_name,
+        };
+        let message = match self.kind {
+            Kind::Verification => emails::email_verification(
+                &recipient,
+                &format!("{}/auth/verify-email?token={token}", self.mailer.base_url),
+            ),
+            Kind::PasswordReset => emails::password_reset(
+                &recipient,
+                &format!("{}/auth/reset-password?token={token}", self.mailer.base_url),
+            ),
+        };
+        let receipt = self.mailer.sender.send_email(&message).await?;
+        tracing::info!(provider = receipt.provider, delivered = receipt.delivered_to_provider, subject = %message.subject, "email processed");
         Ok(())
+    }
+}
+
+/// Verification emails are pointless once verified; resets only go to active accounts.
+fn skip(user: &User, kind: Kind) -> bool {
+    match kind {
+        Kind::Verification => user.email_verified_at.is_some(),
+        Kind::PasswordReset => user.status != UserStatus::Active,
     }
 }

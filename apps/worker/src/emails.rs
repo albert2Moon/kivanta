@@ -1,0 +1,117 @@
+//! Transactional email content. Plain text is the source of truth; the HTML
+//! version is a light wrapper using the design system's colours (hex values are
+//! needed because email clients don't support CSS variables).
+
+use kivanta_notifications::EmailMessage;
+
+pub struct Recipient<'a> {
+    pub email: &'a str,
+    pub name: &'a str,
+}
+
+pub fn email_verification(to: &Recipient<'_>, link: &str) -> EmailMessage {
+    let first = first_name(to.name);
+    let text = format!(
+        "Hi {first},\n\nConfirm your email address to finish setting up your Kivanta account:\n\n{link}\n\n\
+         The link works for 24 hours. If you didn't create a Kivanta account, you can ignore this email.\n"
+    );
+    EmailMessage {
+        to: to.email.to_owned(),
+        subject: "Confirm your email for Kivanta".into(),
+        html_body: Some(layout(
+            &format!("Hi {},", escape(first)),
+            "Confirm your email address to finish setting up your Kivanta account.",
+            "Confirm email",
+            link,
+            "The link works for 24 hours. If you didn't create a Kivanta account, you can ignore this email.",
+        )),
+        text_body: text,
+    }
+}
+
+pub fn password_reset(to: &Recipient<'_>, link: &str) -> EmailMessage {
+    let first = first_name(to.name);
+    let text = format!(
+        "Hi {first},\n\nUse this link to choose a new password for Kivanta:\n\n{link}\n\n\
+         The link works for 1 hour and can be used once. If you didn't ask to reset your password, \
+         ignore this email and your password won't change.\n"
+    );
+    EmailMessage {
+        to: to.email.to_owned(),
+        subject: "Reset your Kivanta password".into(),
+        html_body: Some(layout(
+            &format!("Hi {},", escape(first)),
+            "Use the button below to choose a new password for Kivanta.",
+            "Choose a new password",
+            link,
+            "The link works for 1 hour and can be used once. If you didn't ask to reset your password, ignore this email and your password won't change.",
+        )),
+        text_body: text,
+    }
+}
+
+fn first_name(full: &str) -> &str {
+    full.split_whitespace().next().unwrap_or("there")
+}
+
+fn escape(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+}
+
+fn layout(greeting: &str, intro: &str, button: &str, link: &str, footnote: &str) -> String {
+    let link = escape(link);
+    format!(
+        r#"<!doctype html><html><body style="margin:0;background:#F4F6F5;font-family:'Plus Jakarta Sans',Arial,sans-serif;color:#1B1F1E">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:32px 16px">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:480px;background:#FFFFFF;border:1px solid #E3E7E5;border-radius:10px">
+<tr><td style="padding:28px">
+<p style="margin:0 0 20px;font-size:16px;font-weight:600">Kivanta</p>
+<p style="margin:0 0 8px;font-size:16px;line-height:26px">{greeting}</p>
+<p style="margin:0 0 24px;font-size:16px;line-height:26px">{intro}</p>
+<p style="margin:0 0 24px"><a href="{link}" style="display:inline-block;background:#0F5F57;color:#FFFFFF;text-decoration:none;font-weight:500;font-size:14px;padding:10px 18px;border-radius:6px">{button}</a></p>
+<p style="margin:0 0 8px;font-size:12px;line-height:16px;color:#5B6461">If the button doesn't work, paste this link into your browser:</p>
+<p style="margin:0 0 24px;font-size:12px;line-height:16px;word-break:break-all"><a href="{link}" style="color:#0F5F57">{link}</a></p>
+<p style="margin:0;font-size:12px;line-height:16px;color:#5B6461">{footnote}</p>
+</td></tr></table></td></tr></table></body></html>"#
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn verification_email_contains_link_and_escapes_names() {
+        let msg = email_verification(
+            &Recipient {
+                email: "a@example.com",
+                name: "<b>Ann</b> Okello",
+            },
+            "https://app.example/auth/verify-email?token=abc",
+        );
+        assert_eq!(msg.subject, "Confirm your email for Kivanta");
+        assert!(
+            msg.text_body
+                .contains("https://app.example/auth/verify-email?token=abc")
+        );
+        let html = msg.html_body.expect("html");
+        assert!(html.contains("&lt;b&gt;Ann&lt;/b&gt;"));
+        assert!(!html.contains("<b>Ann"));
+    }
+
+    #[test]
+    fn reset_email_states_expiry() {
+        let msg = password_reset(
+            &Recipient {
+                email: "a@example.com",
+                name: "Ann",
+            },
+            "https://x/reset",
+        );
+        assert!(msg.text_body.contains("1 hour"));
+        assert!(msg.text_body.starts_with("Hi Ann,"));
+    }
+}

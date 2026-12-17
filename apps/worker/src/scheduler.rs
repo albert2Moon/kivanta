@@ -25,6 +25,13 @@ pub async fn run(
                     Ok(n) => tracing::info!(deleted = n, "purged expired sessions"),
                     Err(err) => tracing::error!(error = ?err, "session purge failed"),
                 }
+                match pool.acquire().await {
+                    Ok(mut conn) => match kivanta_identity::user_tokens::purge_expired(&mut conn).await {
+                        Ok(n) => tracing::info!(deleted = n, "purged expired email tokens"),
+                        Err(err) => tracing::error!(error = ?err, "email token purge failed"),
+                    },
+                    Err(err) => tracing::error!(error = ?err, "email token purge failed"),
+                }
             }
         }
     }

@@ -7,8 +7,10 @@
 //!   response timing does not reveal which emails are registered.
 
 pub mod password;
+pub mod recovery;
 pub mod sessions;
 pub mod token;
+pub mod user_tokens;
 pub mod users;
 
 pub use sessions::{AuthenticatedSession, Session};

@@ -1,33 +1,34 @@
-import { MailCheck } from "lucide-react";
 import type { Metadata } from "next";
 
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { AuthCard } from "@/features/auth/auth-card";
+import { VerifyEmailPanel } from "@/features/auth/verify-email-panel";
 import { getSession } from "@/lib/api/server";
 
-export const metadata: Metadata = { title: "Verify email" };
+export const metadata: Metadata = { title: "Confirm your email" };
 
-export default async function VerifyEmailPage() {
+export default async function VerifyEmailPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ token?: string }>;
+}) {
+  const { token } = await searchParams;
   const session = await getSession();
-  const verified = Boolean(session?.user.email_verified_at);
   return (
     <AuthCard
-      title="Verify your email"
-      footer={{ text: "Continue to", href: "/onboarding", label: "your account" }}
+      title="Confirm your email"
+      description="Confirming your email keeps your account secure and is needed for live access."
+      footer={
+        session
+          ? { text: "Continue to", href: "/onboarding", label: "your account" }
+          : { text: "Back to", href: "/auth/login", label: "Sign in" }
+      }
     >
-      <Alert>
-        <MailCheck />
-        <AlertTitle>
-          {verified ? "Your email is verified" : "Email verification isn't available yet"}
-        </AlertTitle>
-        {verified ? null : (
-          <AlertDescription>
-            {session ? <>{session.user.email} is recorded as unverified. </> : null}
-            Verification emails start once email delivery is set up. Your account works in the
-            meantime; live access will need a verified email.
-          </AlertDescription>
-        )}
-      </Alert>
+      <VerifyEmailPanel
+        token={token ?? null}
+        signedIn={Boolean(session)}
+        email={session?.user.email}
+        verified={Boolean(session?.user.email_verified_at)}
+      />
     </AuthCard>
   );
 }

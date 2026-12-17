@@ -10,7 +10,7 @@ need cargo; need node; need pnpm; need docker
 [ -f .env ] || { cp .env.example .env; echo "created .env from .env.example"; }
 [ -f apps/web/.env.local ] || { cp apps/web/.env.example apps/web/.env.local; echo "created apps/web/.env.local"; }
 
-docker compose up -d postgres
+docker compose up -d postgres mailpit
 echo -n "waiting for postgres"
 until [ "$(docker inspect -f '{{.State.Health.Status}}' "$(docker compose ps -q postgres)")" = healthy ]; do echo -n .; sleep 1; done
 echo " ready"

@@ -96,6 +96,108 @@ pub struct ApiConfig {
     pub run_migrations: bool,
 }
 
+/// How the worker delivers email.
+#[derive(Debug, Clone)]
+pub enum EmailTransport {
+    /// Log a masked summary and deliver nothing (development fallback; refused in production).
+    Log,
+    Smtp(SmtpConfig),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SmtpTls {
+    /// Plain connection. Only for local catchers such as Mailpit.
+    None,
+    /// Upgrade with STARTTLS (usually port 587).
+    StartTls,
+    /// Implicit TLS (usually port 465).
+    Tls,
+}
+
+impl FromStr for SmtpTls {
+    type Err = String;
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s {
+            "none" => Ok(SmtpTls::None),
+            "starttls" => Ok(SmtpTls::StartTls),
+            "tls" => Ok(SmtpTls::Tls),
+            other => Err(format!("expected none|starttls|tls, got {other:?}")),
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct SmtpConfig {
+    pub host: String,
+    pub port: u16,
+    pub tls: SmtpTls,
+    pub username: Option<String>,
+    pub password: Option<Secret<String>>,
+}
+
+#[derive(Debug, Clone)]
+pub struct EmailConfig {
+    pub transport: EmailTransport,
+    /// Sender, e.g. `Kivanta <no-reply@example.com>`.
+    pub from: String,
+    /// Public URL of the web app, used to build links in emails.
+    pub app_base_url: String,
+}
+
+impl EmailConfig {
+    pub fn from_env(env: AppEnv) -> Result<Self, ConfigError> {
+        let transport = match optional("EMAIL_TRANSPORT").as_deref().unwrap_or("log") {
+            "log" => EmailTransport::Log,
+            "smtp" => EmailTransport::Smtp(SmtpConfig {
+                host: required("SMTP_HOST")?,
+                port: parse_or("SMTP_PORT", 587)?,
+                tls: parse_or("SMTP_TLS", SmtpTls::StartTls)?,
+                username: optional("SMTP_USERNAME"),
+                password: optional("SMTP_PASSWORD").map(Secret::new),
+            }),
+            other => {
+                return Err(ConfigError::Invalid {
+                    name: "EMAIL_TRANSPORT",
+                    reason: format!("expected log|smtp, got {other:?}"),
+                });
+            }
+        };
+        let config = Self {
+            transport,
+            from: optional("EMAIL_FROM")
+                .unwrap_or_else(|| "Kivanta <no-reply@kivanta.localhost>".to_owned()),
+            app_base_url: optional("APP_BASE_URL")
+                .unwrap_or_else(|| "http://localhost:3000".to_owned())
+                .trim_end_matches('/')
+                .to_owned(),
+        };
+        if env.is_production() {
+            match &config.transport {
+                EmailTransport::Log => {
+                    return Err(ConfigError::Invalid {
+                        name: "EMAIL_TRANSPORT",
+                        reason: "production requires smtp".into(),
+                    });
+                }
+                EmailTransport::Smtp(smtp) if smtp.tls == SmtpTls::None => {
+                    return Err(ConfigError::Invalid {
+                        name: "SMTP_TLS",
+                        reason: "production requires starttls or tls".into(),
+                    });
+                }
+                EmailTransport::Smtp(_) => {}
+            }
+            if !config.app_base_url.starts_with("https://") {
+                return Err(ConfigError::Invalid {
+                    name: "APP_BASE_URL",
+                    reason: "production links must use https".into(),
+                });
+            }
+        }
+        Ok(config)
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct WorkerConfig {
     pub env: AppEnv,
@@ -108,6 +210,7 @@ pub struct WorkerConfig {
     pub lease: Duration,
     pub health_addr: Option<SocketAddr>,
     pub session_retention: Duration,
+    pub email: EmailConfig,
 }
 
 /// Loads `.env` when present. Never required; real deployments use real env vars.
@@ -183,6 +286,7 @@ impl WorkerConfig {
             session_retention: Duration::from_secs(
                 3600 * 24 * parse_or::<u64>("SESSION_RETENTION_DAYS", 30)?,
             ),
+            email: EmailConfig::from_env(env)?,
         })
     }
 }

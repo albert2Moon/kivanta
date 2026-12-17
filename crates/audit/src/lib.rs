@@ -27,6 +27,9 @@ pub mod actions {
     pub const USER_LOGGED_IN: &str = "user.logged_in";
     pub const USER_LOGIN_FAILED: &str = "user.login_failed";
     pub const USER_LOGGED_OUT: &str = "user.logged_out";
+    pub const USER_EMAIL_VERIFIED: &str = "user.email_verified";
+    pub const USER_PASSWORD_RESET_REQUESTED: &str = "user.password_reset_requested";
+    pub const USER_PASSWORD_RESET: &str = "user.password_reset";
     pub const ORGANIZATION_CREATED: &str = "organization.created";
     pub const PROJECT_CREATED: &str = "project.created";
     pub const API_KEY_CREATED: &str = "api_key.created";

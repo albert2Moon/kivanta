@@ -26,8 +26,17 @@ Real values are never committed. `.env` files are git-ignored; `.env.example` fi
 | `WORKER_LEASE_SECS` | worker | `120` | After this, a claimed event can be reclaimed |
 | `WORKER_HEALTH_ADDR` | worker | unset | e.g. `0.0.0.0:4001` to expose `/health` and `/ready` |
 | `SESSION_RETENTION_DAYS` | worker | `30` | Expired/revoked sessions older than this are deleted |
+| `EMAIL_TRANSPORT` | worker | `log` | `smtp` delivers through an SMTP server; `log` logs a masked summary and sends nothing (refused in production) |
+| `SMTP_HOST` | worker | — (required for smtp) | e.g. `localhost` for Mailpit, or your provider's SMTP host |
+| `SMTP_PORT` | worker | `587` | `1025` for Mailpit, `587` (STARTTLS) or `465` (TLS) for providers |
+| `SMTP_TLS` | worker | `starttls` | `none` (local only; refused in production), `starttls` or `tls` |
+| `SMTP_USERNAME` / `SMTP_PASSWORD` | worker | unset | Provider credentials. Secret |
+| `EMAIL_FROM` | worker | `Kivanta <no-reply@kivanta.localhost>` | Sender. Quote it in `.env` files because of the `<>` |
+| `APP_BASE_URL` | worker | `http://localhost:3000` | Public web URL used in email links; must be https in production |
 
-Docker Compose overrides: `POSTGRES_PASSWORD`, `POSTGRES_PORT` (5433), `REDIS_PORT` (6380), `API_PORT`, `WEB_PORT`.
+Docker Compose overrides: `POSTGRES_PASSWORD`, `POSTGRES_PORT` (5433), `REDIS_PORT` (6380), `MAILPIT_SMTP_PORT` (1025), `MAILPIT_UI_PORT` (8025), `API_PORT`, `WEB_PORT`.
+
+Email works with any provider that offers SMTP (Resend, Postmark, Amazon SES, Mailgun …); switching providers only changes these variables.
 
 ## Web (`apps/web/.env.local`)
 
@@ -40,4 +49,4 @@ No secret is ever prefixed `NEXT_PUBLIC_`.
 
 ## Not yet used (reserved)
 
-`REDIS_URL` (distributed rate limiting), provider credentials (`MTN_*`, `AIRTEL_*`), email/SMS provider keys. These will be added with their integrations and documented here.
+`REDIS_URL` (distributed rate limiting), payment provider credentials (`MTN_*`, `AIRTEL_*`), SMS provider keys. These will be added with their integrations and documented here.

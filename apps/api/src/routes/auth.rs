@@ -1,7 +1,11 @@
 use axum::{extract::State, http::StatusCode};
 use chrono::{DateTime, Utc};
 use kivanta_core::{Error, validation::normalize_email};
-use kivanta_identity::{LoginInput, RegisterInput, User, sessions, users};
+use kivanta_identity::{
+    LoginInput, RegisterInput, User,
+    recovery::{self, PasswordResetConfirmInput, PasswordResetRequestInput, TokenInput},
+    sessions, users,
+};
 use serde::Serialize;
 
 use crate::{
@@ -98,5 +102,93 @@ pub async fn login(
     responses((status = 204), (status = 401, body = ErrorBody)))]
 pub async fn logout(State(state): State<AppState>, current: CurrentUser) -> ApiResult<StatusCode> {
     sessions::revoke(&state.db, &current.session, &current.ctx).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Email a new verification link to the signed-in user. Earlier links stop working.
+#[utoipa::path(post, operation_id = "auth_request_email_verification", path = "/v1/auth/email-verification/request", tag = "auth",
+    security(("session" = [])),
+    responses((status = 202, description = "Queued (or already verified)"), (status = 401, body = ErrorBody), (status = 429, body = ErrorBody)))]
+pub async fn request_email_verification(
+    State(state): State<AppState>,
+    current: CurrentUser,
+) -> ApiResult<StatusCode> {
+    rate_limit(&state, format!("verify:user:{}", current.user.id))?;
+    recovery::request_email_verification(&state.db, &current.user).await?;
+    Ok(StatusCode::ACCEPTED)
+}
+
+/// Confirm an email address with the token from the verification link.
+#[utoipa::path(post, operation_id = "auth_confirm_email", path = "/v1/auth/email-verification/confirm", tag = "auth",
+    request_body = TokenInput,
+    responses(
+        (status = 200, body = Data<User>),
+        (status = 409, body = ErrorBody, description = "Link invalid, expired or already used"),
+        (status = 429, body = ErrorBody),
+    ))]
+pub async fn confirm_email(
+    State(state): State<AppState>,
+    ClientContext(ctx): ClientContext,
+    Json(input): Json<TokenInput>,
+) -> ApiResult<Json<Data<User>>> {
+    rate_limit(
+        &state,
+        format!(
+            "verify-confirm:ip:{}",
+            ctx.ip_address.as_deref().unwrap_or("unknown")
+        ),
+    )?;
+    Ok(Data::new(
+        recovery::confirm_email(&state.db, &input.token, &ctx).await?,
+    ))
+}
+
+/// Request a password reset email. Always returns 202, whether or not an
+/// account uses the address, so accounts cannot be discovered.
+#[utoipa::path(post, operation_id = "auth_request_password_reset", path = "/v1/auth/password-reset/request", tag = "auth",
+    request_body = PasswordResetRequestInput,
+    responses((status = 202), (status = 429, body = ErrorBody)))]
+pub async fn request_password_reset(
+    State(state): State<AppState>,
+    ClientContext(ctx): ClientContext,
+    Json(input): Json<PasswordResetRequestInput>,
+) -> ApiResult<StatusCode> {
+    rate_limit(
+        &state,
+        format!(
+            "reset:ip:{}",
+            ctx.ip_address.as_deref().unwrap_or("unknown")
+        ),
+    )?;
+    rate_limit(
+        &state,
+        format!("reset:email:{}", normalize_email(&input.email)),
+    )?;
+    recovery::request_password_reset(&state.db, &input, &ctx).await?;
+    Ok(StatusCode::ACCEPTED)
+}
+
+/// Set a new password with the token from the reset link. Signs the user out everywhere.
+#[utoipa::path(post, operation_id = "auth_confirm_password_reset", path = "/v1/auth/password-reset/confirm", tag = "auth",
+    request_body = PasswordResetConfirmInput,
+    responses(
+        (status = 204),
+        (status = 409, body = ErrorBody, description = "Link invalid, expired or already used"),
+        (status = 422, body = ErrorBody),
+        (status = 429, body = ErrorBody),
+    ))]
+pub async fn confirm_password_reset(
+    State(state): State<AppState>,
+    ClientContext(ctx): ClientContext,
+    Json(input): Json<PasswordResetConfirmInput>,
+) -> ApiResult<StatusCode> {
+    rate_limit(
+        &state,
+        format!(
+            "reset-confirm:ip:{}",
+            ctx.ip_address.as_deref().unwrap_or("unknown")
+        ),
+    )?;
+    recovery::confirm_password_reset(&state.db, input, &ctx).await?;
     Ok(StatusCode::NO_CONTENT)
 }

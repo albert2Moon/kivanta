@@ -21,6 +21,8 @@ use uuid::Uuid;
 /// Known topics. Format: `<domain>.<aggregate>.<event>`.
 pub mod topics {
     pub const USER_REGISTERED: &str = "identity.user.registered";
+    pub const EMAIL_VERIFICATION_REQUESTED: &str = "identity.email_verification.requested";
+    pub const PASSWORD_RESET_REQUESTED: &str = "identity.password_reset.requested";
     pub const ORGANIZATION_CREATED: &str = "organizations.organization.created";
     pub const API_KEY_CREATED: &str = "projects.api_key.created";
 }

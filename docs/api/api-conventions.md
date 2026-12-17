@@ -42,6 +42,10 @@
 | GET | `/v1/openapi.json` | none |
 | POST | `/v1/auth/register`, `/v1/auth/login` | none (rate limited) |
 | POST | `/v1/auth/logout` | session |
+| POST | `/v1/auth/email-verification/request` | session (rate limited) |
+| POST | `/v1/auth/email-verification/confirm` | none (token from email; rate limited) |
+| POST | `/v1/auth/password-reset/request` | none (always 202; rate limited) |
+| POST | `/v1/auth/password-reset/confirm` | none (token from email; rate limited) |
 | GET | `/v1/me` | session |
 | GET, PUT | `/v1/onboarding` | session |
 | POST | `/v1/onboarding/complete` | session |

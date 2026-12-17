@@ -8,6 +8,7 @@
 //! Several replicas may run concurrently; event claiming uses
 //! `FOR UPDATE SKIP LOCKED` and scheduled jobs are idempotent.
 
+mod emails;
 mod handlers;
 mod health;
 mod processor;
@@ -46,7 +47,9 @@ async fn main() -> anyhow::Result<()> {
     }
 
     let shutdown = CancellationToken::new();
-    let registry = Arc::new(handlers::Registry::new(&config, pool.clone()));
+    let registry = Arc::new(
+        handlers::Registry::new(&config, pool.clone()).context("configuring email delivery")?,
+    );
     tracing::info!(worker_id = %config.worker_id, topics = ?registry.topics(), "kivanta-worker starting");
 
     let mut tasks = tokio::task::JoinSet::new();

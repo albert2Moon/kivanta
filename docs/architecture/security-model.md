@@ -7,6 +7,7 @@
 | Passwords | Argon2id (PHC string) | Never logged or returned |
 | Session tokens `kvs_…` | SHA-256 hash | Returned once to the BFF; HttpOnly cookie |
 | API keys `kv_test_…`/`kv_live_…` | SHA-256 hash + 16-char display prefix | Shown once at creation |
+| Email link tokens | SHA-256 hash, single use, 24 h (confirm) / 1 h (reset) | Only inside the email |
 | Webhook secrets `whsec_…` | (planned) encrypted at rest | Shown on creation/rotation |
 | Provider credentials | Not present in this phase | Will live in a secret manager, never in the repo |
 | Config secrets | `Secret<T>` wrapper (redacted `Debug`) | `.env` is git-ignored |
@@ -47,7 +48,7 @@ Never log passwords, tokens, API secrets, provider credentials or full payment d
 
 ## Audit
 
-`audit_logs` is append-only (a trigger rejects UPDATE/DELETE). Entries are written in the same transaction as the change. Current actions: `user.registered`, `user.logged_in`, `user.login_failed`, `user.logged_out`, `organization.created`, `project.created`, `api_key.created`, `api_key.revoked`, `onboarding.completed`, `platform.role_granted`.
+`audit_logs` is append-only (a trigger rejects UPDATE/DELETE). Entries are written in the same transaction as the change. Current actions: `user.registered`, `user.logged_in`, `user.login_failed`, `user.logged_out`, `user.email_verified`, `user.password_reset_requested`, `user.password_reset`, `organization.created`, `project.created`, `api_key.created`, `api_key.revoked`, `onboarding.completed`, `platform.role_granted`.
 
 ## Payments (rules for upcoming work)
 
@@ -58,7 +59,8 @@ Never log passwords, tokens, API secrets, provider credentials or full payment d
 
 ## Known gaps (tracked)
 
-- Email verification, password reset and OTP delivery are not implemented (pages say so).
+- SMS one-time codes are not implemented (the page says so).
+- Email confirmation is not yet required before using the dashboard; it will gate live access.
 - No MFA yet.
 - Rate limiter is per-instance (needs Redis for multiple replicas).
 - No secret encryption-at-rest scheme yet (needed before webhook secrets/provider credentials).

@@ -13,6 +13,7 @@ PostgreSQL 15+ (developed on 17). All timestamps are `timestamptz` and sessions 
 | `20261217000005_onboarding_and_verification.sql` | `onboarding_records`, `verification_records` |
 | `20261217000006_audit_and_outbox.sql` | `audit_logs` (append-only), `outbox_events` |
 | `20261217000007_seed_roles_and_permissions.sql` | System permissions and roles |
+| `20261217000008_user_tokens.sql` | `user_tokens` (email confirmation and password reset) |
 
 ## Tables
 
@@ -20,6 +21,7 @@ PostgreSQL 15+ (developed on 17). All timestamps are `timestamptz` and sessions 
 |---|---|
 | `users` | Normalised unique email; Argon2id `password_hash`; `status`; `email_verified_at` |
 | `sessions` | `token_hash` (32 bytes, unique); expiry; revocation |
+| `user_tokens` | Single-use email tokens by `purpose`; hash only; `expires_at`, `consumed_at`; purged a day after expiry |
 | `permissions` | `key` like `projects.read`; scope `organization`/`platform` |
 | `roles` | System roles; `UNIQUE (id, scope)` enables scope-checked FKs |
 | `role_permissions` | Role ↔ permission; scopes must match (`CHECK`) |

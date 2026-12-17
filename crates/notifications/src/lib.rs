@@ -14,6 +14,8 @@
 //! Only [`LogSender`] exists today: it records that a message *would* be sent and
 //! delivers nothing. It is refused outside development/test by the worker.
 
+pub mod smtp;
+
 use async_trait::async_trait;
 use kivanta_core::text_enum;
 use kivanta_observability::{mask_email, mask_phone};

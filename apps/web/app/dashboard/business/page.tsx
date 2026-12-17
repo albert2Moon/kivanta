@@ -46,6 +46,12 @@ export default async function BusinessOverview() {
         steps={[
           { title: "Set up your business profile", done: true },
           {
+            title: "Confirm your email",
+            description: "Use the link we emailed you.",
+            done: Boolean(session.user.email_verified_at),
+            action: { label: "Confirm email", href: "/auth/verify-email" },
+          },
+          {
             title: "Check your team",
             description: "See who has access to this business.",
             done: false,

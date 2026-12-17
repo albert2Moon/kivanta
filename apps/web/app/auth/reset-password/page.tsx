@@ -1,17 +1,22 @@
 import type { Metadata } from "next";
 
 import { AuthCard } from "@/features/auth/auth-card";
-import { PendingAuthForm } from "@/features/auth/pending-auth-form";
+import { ResetPasswordForm } from "@/features/auth/reset-password-form";
 
-export const metadata: Metadata = { title: "Set a new password" };
+export const metadata: Metadata = { title: "Choose a new password" };
 
-export default function ResetPasswordPage() {
+export default async function ResetPasswordPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ token?: string }>;
+}) {
+  const { token } = await searchParams;
   return (
     <AuthCard
-      title="Set a new password"
+      title="Choose a new password"
       footer={{ text: "Back to", href: "/auth/login", label: "Sign in" }}
     >
-      <PendingAuthForm variant="reset-password" />
+      <ResetPasswordForm token={token ?? null} />
     </AuthCard>
   );
 }

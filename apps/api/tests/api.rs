@@ -776,3 +776,250 @@ async fn outbox_claims_retries_and_completes(pool: PgPool) {
     let stats = kivanta_outbox::stats(&pool).await.expect("stats");
     assert_eq!((stats.pending, stats.completed), (0, 1));
 }
+
+async fn issue_token(
+    pool: &PgPool,
+    email: &str,
+    purpose: kivanta_identity::user_tokens::TokenPurpose,
+) -> String {
+    let user_id: uuid::Uuid = sqlx::query_scalar("SELECT id FROM users WHERE email = $1")
+        .bind(email)
+        .fetch_one(pool)
+        .await
+        .expect("user");
+    let mut conn = pool.acquire().await.expect("conn");
+    kivanta_identity::user_tokens::issue(&mut conn, user_id, purpose)
+        .await
+        .expect("issue")
+}
+
+async fn outbox_count(pool: &PgPool, topic: &str) -> i64 {
+    sqlx::query_scalar("SELECT count(*) FROM outbox_events WHERE topic = $1")
+        .bind(topic)
+        .fetch_one(pool)
+        .await
+        .expect("count")
+}
+
+#[sqlx::test(migrator = "kivanta_database::MIGRATOR")]
+async fn email_verification_flow(pool: PgPool) {
+    use kivanta_identity::user_tokens::TokenPurpose;
+    use kivanta_outbox::topics;
+    let app = app(pool.clone());
+    let token = register(&app, "verify@example.com").await;
+    // Registration itself queues the first verification email.
+    assert_eq!(outbox_count(&pool, topics::USER_REGISTERED).await, 1);
+
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        "/v1/auth/email-verification/request",
+        Some(&token),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::ACCEPTED);
+    assert_eq!(
+        outbox_count(&pool, topics::EMAIL_VERIFICATION_REQUESTED).await,
+        1
+    );
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        "/v1/auth/email-verification/request",
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+    // A newer link replaces older ones.
+    let old = issue_token(&pool, "verify@example.com", TokenPurpose::EmailVerification).await;
+    let link = issue_token(&pool, "verify@example.com", TokenPurpose::EmailVerification).await;
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        "/v1/auth/email-verification/confirm",
+        None,
+        Some(json!({ "token": old })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "superseded link: {body}");
+
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        "/v1/auth/email-verification/confirm",
+        None,
+        Some(json!({ "token": link })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(body["data"]["email_verified_at"].is_string());
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        "/v1/auth/email-verification/confirm",
+        None,
+        Some(json!({ "token": link })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "single use");
+    assert_eq!(body["error"]["code"], "precondition_failed");
+
+    // Already verified: request is accepted but nothing new is queued.
+    call(
+        &app,
+        Method::POST,
+        "/v1/auth/email-verification/request",
+        Some(&token),
+        None,
+    )
+    .await;
+    assert_eq!(
+        outbox_count(&pool, topics::EMAIL_VERIFICATION_REQUESTED).await,
+        1
+    );
+
+    // Tokens are stored only as hashes.
+    let plaintext_rows: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM user_tokens WHERE token_hash = convert_to($1, 'UTF8')",
+    )
+    .bind(&link)
+    .fetch_one(&pool)
+    .await
+    .expect("count");
+    assert_eq!(plaintext_rows, 0);
+}
+
+#[sqlx::test(migrator = "kivanta_database::MIGRATOR")]
+async fn password_reset_flow(pool: PgPool) {
+    use kivanta_identity::user_tokens::TokenPurpose;
+    use kivanta_outbox::topics;
+    let app = app(pool.clone());
+    let session = register(&app, "reset@example.com").await;
+
+    // Unknown and known emails get the same answer; only the known one queues an email.
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        "/v1/auth/password-reset/request",
+        None,
+        Some(json!({ "email": "nobody@example.com" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::ACCEPTED);
+    assert_eq!(
+        outbox_count(&pool, topics::PASSWORD_RESET_REQUESTED).await,
+        0
+    );
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        "/v1/auth/password-reset/request",
+        None,
+        Some(json!({ "email": "RESET@example.com" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::ACCEPTED);
+    assert_eq!(
+        outbox_count(&pool, topics::PASSWORD_RESET_REQUESTED).await,
+        1
+    );
+
+    let link = issue_token(&pool, "reset@example.com", TokenPurpose::PasswordReset).await;
+    // A verification token can't be used to reset a password.
+    let wrong_kind = issue_token(&pool, "reset@example.com", TokenPurpose::EmailVerification).await;
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        "/v1/auth/password-reset/confirm",
+        None,
+        Some(json!({ "token": wrong_kind, "password": "a brand new passphrase" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        "/v1/auth/password-reset/confirm",
+        None,
+        Some(json!({ "token": link, "password": "short" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        "/v1/auth/password-reset/confirm",
+        None,
+        Some(json!({ "token": link, "password": "a brand new passphrase" })),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::NO_CONTENT,
+        "policy failure did not use up the link"
+    );
+
+    let (status, _) = call(&app, Method::GET, "/v1/me", Some(&session), None).await;
+    assert_eq!(
+        status,
+        StatusCode::UNAUTHORIZED,
+        "existing sessions are signed out"
+    );
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        "/v1/auth/login",
+        None,
+        Some(json!({ "email": "reset@example.com", "password": "correct horse battery staple" })),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::UNAUTHORIZED,
+        "old password no longer works"
+    );
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        "/v1/auth/login",
+        None,
+        Some(json!({ "email": "reset@example.com", "password": "a brand new passphrase" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        "/v1/auth/password-reset/confirm",
+        None,
+        Some(json!({ "token": link, "password": "yet another passphrase" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "single use");
+
+    // Expired links are refused.
+    let expired = issue_token(&pool, "reset@example.com", TokenPurpose::PasswordReset).await;
+    sqlx::query("UPDATE user_tokens SET created_at = now() - interval '3 hours', expires_at = now() - interval '1 hour' WHERE consumed_at IS NULL")
+        .execute(&pool)
+        .await
+        .expect("expire");
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        "/v1/auth/password-reset/confirm",
+        None,
+        Some(json!({ "token": expired, "password": "yet another passphrase" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+
+    let audited: i64 = sqlx::query_scalar("SELECT count(*) FROM audit_logs WHERE action IN ('user.password_reset_requested', 'user.password_reset')")
+        .fetch_one(&pool)
+        .await
+        .expect("count");
+    assert_eq!(audited, 2);
+}

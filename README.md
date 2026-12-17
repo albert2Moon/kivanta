@@ -4,7 +4,7 @@
 
 Kivanta (working name) is building a platform for Uganda first, then other African markets. It will connect developers and businesses to mobile money (MTN Mobile Money and Airtel Money Uganda first) and offer payment APIs, hosted checkout, payment links, QR payments, invoicing, and email/SMS notifications.
 
-> **Status: infrastructure phase.** Accounts, organizations, roles, onboarding, projects, API keys, audit logging and background processing work end to end. No payment provider is integrated and no payment can be made; the UI labels every planned capability as such.
+> **Status: infrastructure phase.** Accounts, email confirmation, password reset, organizations, roles, onboarding, projects, API keys, audit logging and background processing work end to end. No payment provider is integrated and no payment can be made; the UI labels every planned capability as such.
 
 Kivanta is infrastructure, not a custodian: it never holds customer funds or operates wallets.
 
@@ -43,7 +43,7 @@ Rust stable, Node.js 24, pnpm 11, Docker with Compose v2. See [local setup](docs
 ## Local setup
 
 ```bash
-./scripts/dev-setup.sh   # .env files, Postgres (localhost:5433), migrations, pnpm install
+./scripts/dev-setup.sh   # .env files, Postgres (localhost:5433) + Mailpit (inbox at localhost:8025), migrations, pnpm install
 ./scripts/dev.sh         # API :4000, worker, web :3000
 ```
 

@@ -30,6 +30,20 @@ Authentication establishes *who*; each endpoint then checks *what*:
 
 See [multi-tenancy](../architecture/multi-tenancy.md) for roles and permissions.
 
+## Email confirmation and password reset
+
+Both use single-use links sent by email. The worker creates each token when it sends the email and stores only its SHA-256 hash, so the plaintext exists only in the email.
+
+| Flow | Request | Confirm | Link lifetime |
+|---|---|---|---|
+| Email confirmation | Sent automatically after registration; resend with `POST /v1/auth/email-verification/request` | `POST /v1/auth/email-verification/confirm {token}` | 24 hours |
+| Password reset | `POST /v1/auth/password-reset/request {email}`, which always returns 202 so accounts can't be discovered | `POST /v1/auth/password-reset/confirm {token, password}` | 1 hour |
+
+- A new link replaces earlier unused links of the same kind.
+- Invalid, expired and used links all return `409 precondition_failed` with the same message.
+- A successful reset revokes every session of that user.
+- The web page asks for a click before confirming an email, because email security scanners open links automatically.
+
 ## Not yet available
 
-Email verification, password reset and SMS OTP require email/SMS delivery, which is not integrated. The corresponding pages explain this instead of pretending to work.
+SMS one-time codes need SMS delivery, which isn't integrated. That page says so instead of pretending to work.

@@ -62,9 +62,10 @@ export default async function DeveloperOverview() {
             },
           },
           {
-            title: "Verify your email",
-            description: "Available once email delivery launches.",
+            title: "Confirm your email",
+            description: "Use the link we emailed you.",
             done: Boolean(session.user.email_verified_at),
+            action: { label: "Confirm email", href: "/auth/verify-email" },
           },
           {
             title: "Verify your organisation for live access",
