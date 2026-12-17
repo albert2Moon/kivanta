@@ -25,6 +25,8 @@ pub mod topics {
     pub const PASSWORD_RESET_REQUESTED: &str = "identity.password_reset.requested";
     pub const ORGANIZATION_CREATED: &str = "organizations.organization.created";
     pub const API_KEY_CREATED: &str = "projects.api_key.created";
+    /// Send (or resend) an invitation email. Payload: `{ "invitation_id": … }`.
+    pub const INVITATION_SEND_REQUESTED: &str = "organizations.invitation.send_requested";
 }
 
 #[derive(Debug, Clone)]

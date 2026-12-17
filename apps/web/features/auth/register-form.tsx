@@ -2,7 +2,8 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { ApiRequestError } from "@kivanta/api-client";
-import { useRouter } from "next/navigation";
+import type { Route } from "next";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 
@@ -12,14 +13,22 @@ import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/c
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { registerSchema, type RegisterValues } from "@/features/auth/schemas";
-import { applyFieldErrors, postJson } from "@/lib/http";
+import { applyFieldErrors, postJson, safeNextPath } from "@/lib/http";
 
 export function RegisterForm() {
   const router = useRouter();
+  const params = useSearchParams();
+  // Invitation links send people here with their invited email and a way back.
+  const next = params.get("next");
   const [formError, setFormError] = useState<string | null>(null);
   const form = useForm<RegisterValues>({
     resolver: zodResolver(registerSchema),
-    defaultValues: { full_name: "", email: "", password: "", confirm_password: "" },
+    defaultValues: {
+      full_name: "",
+      email: params.get("email") ?? "",
+      password: "",
+      confirm_password: "",
+    },
   });
   const { errors, isSubmitting } = form.formState;
 
@@ -27,7 +36,7 @@ export function RegisterForm() {
     setFormError(null);
     try {
       await postJson("/api/auth/register", { full_name, email, password });
-      router.replace("/onboarding/account-type");
+      router.replace((next ? safeNextPath(next) : "/onboarding/account-type") as Route);
       router.refresh();
     } catch (error) {
       if (applyFieldErrors(error, form.setError)) return;

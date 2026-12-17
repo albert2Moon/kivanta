@@ -8,7 +8,7 @@ use axum::{
         header::{AUTHORIZATION, CONTENT_TYPE, COOKIE},
     },
     response::{Html, IntoResponse},
-    routing::{delete, get, post},
+    routing::{delete, get, patch, post},
 };
 use tower::ServiceBuilder;
 use tower_http::{
@@ -23,7 +23,9 @@ use tower_http::{
 use crate::{
     error::ApiError,
     openapi,
-    routes::{admin, auth, credentials, health, me, onboarding, organizations, projects},
+    routes::{
+        admin, auth, credentials, health, invitations, me, onboarding, organizations, projects,
+    },
     state::AppState,
 };
 
@@ -61,6 +63,24 @@ pub fn build_router(state: AppState) -> Router {
             "/organizations/{organization_id}/members",
             get(organizations::members),
         )
+        .route(
+            "/organizations/{organization_id}/members/{user_id}",
+            patch(organizations::change_member_role).delete(organizations::remove_member),
+        )
+        .route(
+            "/organizations/{organization_id}/invitations",
+            get(organizations::list_invitations).post(organizations::create_invitation),
+        )
+        .route(
+            "/organizations/{organization_id}/invitations/{invitation_id}",
+            delete(organizations::revoke_invitation),
+        )
+        .route(
+            "/organizations/{organization_id}/invitations/{invitation_id}/resend",
+            post(organizations::resend_invitation),
+        )
+        .route("/invitations/preview", post(invitations::preview))
+        .route("/invitations/accept", post(invitations::accept))
         .route(
             "/organizations/{organization_id}/audit-logs",
             get(organizations::audit_logs),

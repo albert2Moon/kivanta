@@ -11,7 +11,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { VerificationBadge } from "@/features/organizations/status";
-import { AuditTable, MembersTable } from "@/features/organizations/tables";
+import { AuditTable } from "@/features/organizations/tables";
 import { serverApi } from "@/lib/api/server";
 import { countries } from "@/lib/countries";
 import { formatDate, roleLabel } from "@/lib/format";
@@ -39,14 +39,7 @@ export async function OrganizationSettings({
   const density = isBusiness ? "comfortable" : "compact";
   const can = (p: string) => membership.permissions.includes(p);
   const api = await serverApi();
-  const [members, audit] = await Promise.all([
-    can("members.read")
-      ? api
-          .GET("/v1/organizations/{organization_id}/members", {
-            params: { path: { organization_id: org.id } },
-          })
-          .then(unwrap)
-      : null,
+  const [audit] = await Promise.all([
     can("audit.read")
       ? api
           .GET("/v1/organizations/{organization_id}/audit-logs", {
@@ -94,12 +87,6 @@ export async function OrganizationSettings({
             </dl>
           </CardContent>
         </Card>
-        {members ? (
-          <section className="grid gap-3">
-            <SectionTitle title="Members" description="Inviting members is not available yet." />
-            <MembersTable members={members} density={density} />
-          </section>
-        ) : null}
         {audit ? (
           <section className="grid gap-3">
             <SectionTitle

@@ -4,6 +4,14 @@ use kivanta_audit::AuditLogEntry;
 use kivanta_organizations::{Member, Organization, OrganizationMembership};
 use uuid::Uuid;
 
+use axum::http::StatusCode;
+use kivanta_access::MembershipAccess;
+use kivanta_core::Error;
+use kivanta_organizations::{
+    invitations::{self, CreateInvitationInput, Invitation},
+    members::{self, ChangeRoleInput},
+};
+
 use crate::{
     error::{ApiResult, ErrorBody},
     extract::{CurrentUser, Json, Path},
@@ -82,4 +90,121 @@ pub async fn audit_logs(
     Ok(Data::new(
         kivanta_audit::list_for_organization(&state.db, access.organization_id, 100).await?,
     ))
+}
+
+async fn manage_access(
+    state: &AppState,
+    current: &CurrentUser,
+    organization_id: Uuid,
+    permission: Permission,
+) -> ApiResult<MembershipAccess> {
+    Ok(kivanta_access::require_org_permission(
+        &state.db,
+        current.user.id,
+        organization_id,
+        permission,
+    )
+    .await?)
+}
+
+/// Open invitations (pending or expired).
+#[utoipa::path(get, operation_id = "organizations_list_invitations", path = "/v1/organizations/{organization_id}/invitations", tag = "organizations",
+    security(("session" = [])), params(("organization_id" = Uuid, Path)),
+    responses((status = 200, body = Data<Vec<Invitation>>), (status = 403, body = ErrorBody), (status = 404, body = ErrorBody)))]
+pub async fn list_invitations(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path(organization_id): Path<Uuid>,
+) -> ApiResult<Json<Data<Vec<Invitation>>>> {
+    let access = manage_access(&state, &current, organization_id, Permission::MembersRead).await?;
+    Ok(Data::new(invitations::list(&state.db, &access).await?))
+}
+
+/// Invite someone by email. The invitation email is sent by the worker.
+#[utoipa::path(post, operation_id = "organizations_create_invitation", path = "/v1/organizations/{organization_id}/invitations", tag = "organizations",
+    security(("session" = [])), params(("organization_id" = Uuid, Path)), request_body = CreateInvitationInput,
+    responses(
+        (status = 201, body = Data<Invitation>),
+        (status = 409, body = ErrorBody, description = "Already a member, or already invited"),
+        (status = 403, body = ErrorBody), (status = 404, body = ErrorBody), (status = 422, body = ErrorBody),
+    ))]
+pub async fn create_invitation(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path(organization_id): Path<Uuid>,
+    Json(input): Json<CreateInvitationInput>,
+) -> ApiResult<(StatusCode, Json<Data<Invitation>>)> {
+    let access =
+        manage_access(&state, &current, organization_id, Permission::MembersManage).await?;
+    state
+        .auth_limiter
+        .check(&format!("invite:org:{organization_id}"))
+        .map_err(|retry_after_secs| Error::RateLimited { retry_after_secs })?;
+    let invitation = invitations::create(&state.db, &access, input, &current.ctx).await?;
+    Ok((StatusCode::CREATED, Data::new(invitation)))
+}
+
+/// Send the invitation again with a new link, valid for another 7 days.
+#[utoipa::path(post, operation_id = "organizations_resend_invitation", path = "/v1/organizations/{organization_id}/invitations/{invitation_id}/resend", tag = "organizations",
+    security(("session" = [])), params(("organization_id" = Uuid, Path), ("invitation_id" = Uuid, Path)),
+    responses((status = 200, body = Data<Invitation>), (status = 403, body = ErrorBody), (status = 404, body = ErrorBody), (status = 429, body = ErrorBody)))]
+pub async fn resend_invitation(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path((organization_id, invitation_id)): Path<(Uuid, Uuid)>,
+) -> ApiResult<Json<Data<Invitation>>> {
+    let access =
+        manage_access(&state, &current, organization_id, Permission::MembersManage).await?;
+    state
+        .auth_limiter
+        .check(&format!("invite:resend:{invitation_id}"))
+        .map_err(|retry_after_secs| Error::RateLimited { retry_after_secs })?;
+    Ok(Data::new(
+        invitations::resend(&state.db, &access, invitation_id, &current.ctx).await?,
+    ))
+}
+
+#[utoipa::path(delete, operation_id = "organizations_revoke_invitation", path = "/v1/organizations/{organization_id}/invitations/{invitation_id}", tag = "organizations",
+    security(("session" = [])), params(("organization_id" = Uuid, Path), ("invitation_id" = Uuid, Path)),
+    responses((status = 204), (status = 403, body = ErrorBody), (status = 404, body = ErrorBody)))]
+pub async fn revoke_invitation(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path((organization_id, invitation_id)): Path<(Uuid, Uuid)>,
+) -> ApiResult<StatusCode> {
+    let access =
+        manage_access(&state, &current, organization_id, Permission::MembersManage).await?;
+    invitations::revoke(&state.db, &access, invitation_id, &current.ctx).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Change a member's role. The owner's role and your own can't be changed.
+#[utoipa::path(patch, operation_id = "organizations_change_member_role", path = "/v1/organizations/{organization_id}/members/{user_id}", tag = "organizations",
+    security(("session" = [])), params(("organization_id" = Uuid, Path), ("user_id" = Uuid, Path)), request_body = ChangeRoleInput,
+    responses((status = 204), (status = 409, body = ErrorBody), (status = 403, body = ErrorBody), (status = 404, body = ErrorBody)))]
+pub async fn change_member_role(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path((organization_id, user_id)): Path<(Uuid, Uuid)>,
+    Json(input): Json<ChangeRoleInput>,
+) -> ApiResult<StatusCode> {
+    let access =
+        manage_access(&state, &current, organization_id, Permission::MembersManage).await?;
+    members::change_role(&state.db, &access, user_id, input, &current.ctx).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Remove a member. Their access ends immediately.
+#[utoipa::path(delete, operation_id = "organizations_remove_member", path = "/v1/organizations/{organization_id}/members/{user_id}", tag = "organizations",
+    security(("session" = [])), params(("organization_id" = Uuid, Path), ("user_id" = Uuid, Path)),
+    responses((status = 204), (status = 409, body = ErrorBody), (status = 403, body = ErrorBody), (status = 404, body = ErrorBody)))]
+pub async fn remove_member(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path((organization_id, user_id)): Path<(Uuid, Uuid)>,
+) -> ApiResult<StatusCode> {
+    let access =
+        manage_access(&state, &current, organization_id, Permission::MembersManage).await?;
+    members::remove(&state.db, &access, user_id, &current.ctx).await?;
+    Ok(StatusCode::NO_CONTENT)
 }

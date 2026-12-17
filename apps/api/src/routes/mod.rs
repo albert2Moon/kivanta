@@ -2,6 +2,7 @@ pub mod admin;
 pub mod auth;
 pub mod credentials;
 pub mod health;
+pub mod invitations;
 pub mod me;
 pub mod onboarding;
 pub mod organizations;

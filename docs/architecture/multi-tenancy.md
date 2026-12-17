@@ -31,6 +31,15 @@ users ──< platform_role_assignments (platform staff only)
 | `platform_super_admin` | platform | Every platform permission |
 | `platform_support` | platform | Platform read-only |
 
+## Invitations and member management
+
+- People with `members.manage` invite by email with a role: Admin, Developer, Finance or Viewer. The owner role can't be granted by invitation; a database trigger enforces this too.
+- The worker emails a single-use link valid for 7 days. It stores only the token hash, and resending replaces the link.
+- One pending invitation per address per organisation. Expired invitations can be re-sent or replaced.
+- Accepting requires a session whose email matches the invitation. It creates (or reactivates) the membership and marks the email as confirmed, since the link proves control of the inbox.
+- Members with `members.manage` can change roles or remove members, except the owner's membership and their own. Removal takes effect immediately, because every permission check requires an active membership.
+- Every step is audited: `member.invited`, `member.invitation_resent`, `member.invitation_revoked`, `member.joined`, `member.role_changed` and `member.removed`.
+
 Permissions are seeded in migration `20261217000007` and mirrored by Rust enums in `crates/access`; a test fails if they drift.
 
 ## Why not Postgres row-level security (yet)?

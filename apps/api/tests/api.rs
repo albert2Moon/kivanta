@@ -1023,3 +1023,507 @@ async fn password_reset_flow(pool: PgPool) {
         .expect("count");
     assert_eq!(audited, 2);
 }
+
+/// Creates an invitation through the API and "sends" it the way the worker does,
+/// returning (invitation_id, link token).
+async fn invite(
+    app: &Router,
+    pool: &PgPool,
+    token: &str,
+    org: &str,
+    email: &str,
+    role: &str,
+) -> (String, String) {
+    let (status, body) = call(
+        app,
+        Method::POST,
+        &format!("/v1/organizations/{org}/invitations"),
+        Some(token),
+        Some(json!({ "email": email, "role": role })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let id = body["data"]["id"].as_str().expect("id").to_owned();
+    (id.clone(), send_invitation(pool, &id).await)
+}
+
+async fn send_invitation(pool: &PgPool, id: &str) -> String {
+    let mut conn = pool.acquire().await.expect("conn");
+    kivanta_organizations::invitations::prepare_email(&mut conn, id.parse().expect("uuid"))
+        .await
+        .expect("prepare")
+        .expect("pending invitation")
+        .token
+}
+
+#[sqlx::test(migrator = "kivanta_database::MIGRATOR")]
+async fn invitation_lifecycle(pool: PgPool) {
+    let app = app(pool.clone());
+    let (owner, org, _) = developer(&app, "owner@example.com", "Invite Org").await;
+    let uri = format!("/v1/organizations/{org}/invitations");
+
+    let (link_id, link) = invite(
+        &app,
+        &pool,
+        &owner,
+        &org,
+        "New@Example.com",
+        "org_developer",
+    )
+    .await;
+    assert_eq!(
+        outbox_count(&pool, kivanta_outbox::topics::INVITATION_SEND_REQUESTED).await,
+        1
+    );
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &uri,
+        Some(&owner),
+        Some(json!({ "email": "new@example.com", "role": "org_viewer" })),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::CONFLICT,
+        "one pending invitation per address"
+    );
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &uri,
+        Some(&owner),
+        Some(json!({ "email": "owner@example.com", "role": "org_viewer" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "already a member");
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &uri,
+        Some(&owner),
+        Some(json!({ "email": "bad", "role": "org_viewer" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &uri,
+        Some(&owner),
+        Some(json!({ "email": "x@example.com", "role": "org_owner" })),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "owner role can't be invited"
+    );
+
+    let (_, list) = call(&app, Method::GET, &uri, Some(&owner), None).await;
+    assert_eq!(list["data"][0]["id"], link_id.as_str());
+    assert_eq!(list["data"][0]["email"], "new@example.com");
+    assert!(list["data"][0]["sent_at"].is_string());
+    assert!(list["data"][0].get("token_hash").is_none());
+
+    let (status, preview) = call(
+        &app,
+        Method::POST,
+        "/v1/invitations/preview",
+        None,
+        Some(json!({ "token": link })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(preview["data"]["organization_name"], "Invite Org");
+    assert_eq!(preview["data"]["role"], "org_developer");
+    assert_eq!(preview["data"]["state"], "pending");
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        "/v1/invitations/preview",
+        None,
+        Some(json!({ "token": "made-up" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    // Only the invited address can accept.
+    let stranger = register(&app, "other@example.com").await;
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        "/v1/invitations/accept",
+        Some(&stranger),
+        Some(json!({ "token": link })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        "/v1/invitations/accept",
+        None,
+        Some(json!({ "token": link })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+    let invitee = register(&app, "new@example.com").await;
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        "/v1/invitations/accept",
+        Some(&invitee),
+        Some(json!({ "token": link })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["organization_id"], org.as_str());
+    let (_, me) = call(&app, Method::GET, "/v1/me", Some(&invitee), None).await;
+    assert_eq!(me["data"]["memberships"][0]["role"], "org_developer");
+    assert!(
+        me["data"]["user"]["email_verified_at"].is_string(),
+        "accepting proves the inbox"
+    );
+    let (status, _) = call(
+        &app,
+        Method::GET,
+        &format!("/v1/projects?organization_id={org}"),
+        Some(&invitee),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "new member has access");
+
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        "/v1/invitations/accept",
+        Some(&invitee),
+        Some(json!({ "token": link })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "single use");
+    let (_, preview) = call(
+        &app,
+        Method::POST,
+        "/v1/invitations/preview",
+        None,
+        Some(json!({ "token": link })),
+    )
+    .await;
+    assert_eq!(preview["data"]["state"], "accepted");
+    let (_, list) = call(&app, Method::GET, &uri, Some(&owner), None).await;
+    assert_eq!(list["data"].as_array().map(Vec::len), Some(0));
+}
+
+#[sqlx::test(migrator = "kivanta_database::MIGRATOR")]
+async fn invitation_resend_revoke_and_expiry(pool: PgPool) {
+    let app = app(pool.clone());
+    let (owner, org, _) = developer(&app, "owner@example.com", "Resend Org").await;
+    let (id, first) = invite(&app, &pool, &owner, &org, "guest@example.com", "org_viewer").await;
+
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &format!("/v1/organizations/{org}/invitations/{id}/resend"),
+        Some(&owner),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let second = send_invitation(&pool, &id).await;
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        "/v1/invitations/preview",
+        None,
+        Some(json!({ "token": first })),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::NOT_FOUND,
+        "resending replaces the old link"
+    );
+
+    let (status, _) = call(
+        &app,
+        Method::DELETE,
+        &format!("/v1/organizations/{org}/invitations/{id}"),
+        Some(&owner),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (_, preview) = call(
+        &app,
+        Method::POST,
+        "/v1/invitations/preview",
+        None,
+        Some(json!({ "token": second })),
+    )
+    .await;
+    assert_eq!(preview["data"]["state"], "revoked");
+    let guest = register(&app, "guest@example.com").await;
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        "/v1/invitations/accept",
+        Some(&guest),
+        Some(json!({ "token": second })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+
+    // Expired invitations can't be accepted, and the address can be invited again.
+    let (_, third) = invite(&app, &pool, &owner, &org, "guest@example.com", "org_viewer").await;
+    sqlx::query("UPDATE organization_invitations SET created_at = now() - interval '9 days', expires_at = now() - interval '1 day' WHERE status = 'pending'")
+        .execute(&pool)
+        .await
+        .expect("expire");
+    let (_, preview) = call(
+        &app,
+        Method::POST,
+        "/v1/invitations/preview",
+        None,
+        Some(json!({ "token": third })),
+    )
+    .await;
+    assert_eq!(preview["data"]["state"], "expired");
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        "/v1/invitations/accept",
+        Some(&guest),
+        Some(json!({ "token": third })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        &format!("/v1/organizations/{org}/invitations"),
+        Some(&owner),
+        Some(json!({ "email": "guest@example.com", "role": "org_viewer" })),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::CREATED,
+        "re-invite after expiry: {body}"
+    );
+}
+
+#[sqlx::test(migrator = "kivanta_database::MIGRATOR")]
+async fn invitations_respect_roles_and_tenants(pool: PgPool) {
+    let app = app(pool.clone());
+    let (owner, org, _) = developer(&app, "owner@example.com", "Org A").await;
+    let (other_owner, other_org, _) = developer(&app, "b@example.com", "Org B").await;
+    let (id, link) = invite(
+        &app,
+        &pool,
+        &owner,
+        &org,
+        "viewer@example.com",
+        "org_viewer",
+    )
+    .await;
+    let _ = id;
+    let viewer = register(&app, "viewer@example.com").await;
+    call(
+        &app,
+        Method::POST,
+        "/v1/invitations/accept",
+        Some(&viewer),
+        Some(json!({ "token": link })),
+    )
+    .await;
+
+    let uri = format!("/v1/organizations/{org}/invitations");
+    let (status, _) = call(&app, Method::GET, &uri, Some(&viewer), None).await;
+    assert_eq!(status, StatusCode::OK, "viewers can see invitations");
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &uri,
+        Some(&viewer),
+        Some(json!({ "email": "x@example.com", "role": "org_viewer" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "viewers can't invite");
+    let (status, _) = call(&app, Method::GET, &uri, Some(&other_owner), None).await;
+    assert_eq!(
+        status,
+        StatusCode::NOT_FOUND,
+        "other tenants can't see invitations"
+    );
+
+    // Another organization's owner can't revoke this organization's invitations.
+    let (pending, _) = invite(&app, &pool, &owner, &org, "later@example.com", "org_viewer").await;
+    let (status, _) = call(
+        &app,
+        Method::DELETE,
+        &format!("/v1/organizations/{other_org}/invitations/{pending}"),
+        Some(&other_owner),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[sqlx::test(migrator = "kivanta_database::MIGRATOR")]
+async fn member_role_changes_and_removal(pool: PgPool) {
+    let app = app(pool.clone());
+    let (owner, org, _) = developer(&app, "owner@example.com", "Team Org").await;
+    let (_, admin_link) = invite(&app, &pool, &owner, &org, "admin@example.com", "org_admin").await;
+    let admin = register(&app, "admin@example.com").await;
+    call(
+        &app,
+        Method::POST,
+        "/v1/invitations/accept",
+        Some(&admin),
+        Some(json!({ "token": admin_link })),
+    )
+    .await;
+    let (_, dev_link) = invite(
+        &app,
+        &pool,
+        &owner,
+        &org,
+        "dev@example.com",
+        "org_developer",
+    )
+    .await;
+    let dev = register(&app, "dev@example.com").await;
+    call(
+        &app,
+        Method::POST,
+        "/v1/invitations/accept",
+        Some(&dev),
+        Some(json!({ "token": dev_link })),
+    )
+    .await;
+
+    let id_of = |email: &'static str| {
+        let pool = pool.clone();
+        async move {
+            sqlx::query_scalar::<_, uuid::Uuid>("SELECT id FROM users WHERE email = $1")
+                .bind(email)
+                .fetch_one(&pool)
+                .await
+                .expect("user")
+        }
+    };
+    let (owner_id, admin_id, dev_id) = (
+        id_of("owner@example.com").await,
+        id_of("admin@example.com").await,
+        id_of("dev@example.com").await,
+    );
+    let member = |id: uuid::Uuid| format!("/v1/organizations/{org}/members/{id}");
+
+    let (status, _) = call(
+        &app,
+        Method::PATCH,
+        &member(dev_id),
+        Some(&admin),
+        Some(json!({ "role": "org_finance" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (_, members) = call(
+        &app,
+        Method::GET,
+        &format!("/v1/organizations/{org}/members"),
+        Some(&owner),
+        None,
+    )
+    .await;
+    assert!(
+        members["data"]
+            .as_array()
+            .expect("members")
+            .iter()
+            .any(|m| m["email"] == "dev@example.com" && m["role"] == "org_finance")
+    );
+
+    let (status, _) = call(
+        &app,
+        Method::PATCH,
+        &member(owner_id),
+        Some(&admin),
+        Some(json!({ "role": "org_viewer" })),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::CONFLICT,
+        "the owner's role can't be changed"
+    );
+    let (status, _) = call(&app, Method::DELETE, &member(owner_id), Some(&admin), None).await;
+    assert_eq!(status, StatusCode::CONFLICT, "the owner can't be removed");
+    let (status, _) = call(
+        &app,
+        Method::PATCH,
+        &member(admin_id),
+        Some(&admin),
+        Some(json!({ "role": "org_viewer" })),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::CONFLICT,
+        "no changes to your own membership"
+    );
+    let (status, _) = call(
+        &app,
+        Method::PATCH,
+        &member(admin_id),
+        Some(&dev),
+        Some(json!({ "role": "org_viewer" })),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::FORBIDDEN,
+        "finance can't manage members"
+    );
+
+    let (status, _) = call(&app, Method::DELETE, &member(dev_id), Some(&admin), None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (status, _) = call(
+        &app,
+        Method::GET,
+        &format!("/v1/projects?organization_id={org}"),
+        Some(&dev),
+        None,
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::NOT_FOUND,
+        "removed members lose access immediately"
+    );
+
+    // A removed member can be invited back.
+    let (_, back) = invite(&app, &pool, &owner, &org, "dev@example.com", "org_viewer").await;
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        "/v1/invitations/accept",
+        Some(&dev),
+        Some(json!({ "token": back })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _) = call(
+        &app,
+        Method::GET,
+        &format!("/v1/projects?organization_id={org}"),
+        Some(&dev),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+}

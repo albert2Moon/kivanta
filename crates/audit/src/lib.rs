@@ -35,6 +35,12 @@ pub mod actions {
     pub const API_KEY_CREATED: &str = "api_key.created";
     pub const API_KEY_REVOKED: &str = "api_key.revoked";
     pub const ONBOARDING_COMPLETED: &str = "onboarding.completed";
+    pub const MEMBER_INVITED: &str = "member.invited";
+    pub const MEMBER_INVITATION_RESENT: &str = "member.invitation_resent";
+    pub const MEMBER_INVITATION_REVOKED: &str = "member.invitation_revoked";
+    pub const MEMBER_JOINED: &str = "member.joined";
+    pub const MEMBER_ROLE_CHANGED: &str = "member.role_changed";
+    pub const MEMBER_REMOVED: &str = "member.removed";
 }
 
 #[derive(Debug, Clone)]

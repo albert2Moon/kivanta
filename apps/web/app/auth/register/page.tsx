@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 
 import { AuthCard } from "@/features/auth/auth-card";
 import { RegisterForm } from "@/features/auth/register-form";
@@ -12,7 +13,9 @@ export default function RegisterPage() {
       description="For developers and businesses."
       footer={{ text: "Already have an account?", href: "/auth/login", label: "Sign in" }}
     >
-      <RegisterForm />
+      <Suspense>
+        <RegisterForm />
+      </Suspense>
     </AuthCard>
   );
 }

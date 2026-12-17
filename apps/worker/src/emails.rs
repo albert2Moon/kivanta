@@ -50,6 +50,47 @@ pub fn password_reset(to: &Recipient<'_>, link: &str) -> EmailMessage {
     }
 }
 
+pub struct InvitationDetails<'a> {
+    pub inviter: &'a str,
+    pub organization: &'a str,
+    pub role: &'a str,
+    /// Human-readable expiry date, e.g. "24 Dec 2026".
+    pub expires_on: &'a str,
+}
+
+pub fn invitation(to: &str, details: &InvitationDetails<'_>, link: &str) -> EmailMessage {
+    let InvitationDetails {
+        inviter,
+        organization,
+        role,
+        expires_on,
+    } = details;
+    let text = format!(
+        "{inviter} invited you to join {organization} on Kivanta as {role}.\n\nAccept the invitation:\n\n{link}\n\n\
+         The invitation works until {expires_on}. If you weren't expecting it, you can ignore this email.\n"
+    );
+    EmailMessage {
+        to: to.to_owned(),
+        subject: format!("{inviter} invited you to join {organization} on Kivanta"),
+        html_body: Some(layout(
+            "Hi,",
+            &format!(
+                "{} invited you to join <strong>{}</strong> on Kivanta as {}.",
+                escape(inviter),
+                escape(organization),
+                escape(role)
+            ),
+            "Accept invitation",
+            link,
+            &format!(
+                "The invitation works until {}. If you weren't expecting it, you can ignore this email.",
+                escape(expires_on)
+            ),
+        )),
+        text_body: text,
+    }
+}
+
 fn first_name(full: &str) -> &str {
     full.split_whitespace().next().unwrap_or("there")
 }
@@ -100,6 +141,32 @@ mod tests {
         let html = msg.html_body.expect("html");
         assert!(html.contains("&lt;b&gt;Ann&lt;/b&gt;"));
         assert!(!html.contains("<b>Ann"));
+    }
+
+    #[test]
+    fn invitation_email_escapes_organization_and_inviter() {
+        let details = InvitationDetails {
+            inviter: "Grace",
+            organization: "Mama <Nalongo>",
+            role: "Finance",
+            expires_on: "24 Dec 2026",
+        };
+        let msg = invitation(
+            "a@example.com",
+            &details,
+            "https://x/invitations/accept?token=t",
+        );
+        assert_eq!(
+            msg.subject,
+            "Grace invited you to join Mama <Nalongo> on Kivanta"
+        );
+        assert!(msg.text_body.contains("as Finance"));
+        assert!(msg.text_body.contains("24 Dec 2026"));
+        assert!(
+            msg.html_body
+                .expect("html")
+                .contains("Mama &lt;Nalongo&gt;")
+        );
     }
 
     #[test]

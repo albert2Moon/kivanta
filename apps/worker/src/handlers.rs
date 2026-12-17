@@ -57,9 +57,13 @@ impl Registry {
         handlers.insert(
             topics::PASSWORD_RESET_REQUESTED,
             Arc::new(SendEmail {
-                mailer,
+                mailer: mailer.clone(),
                 kind: Kind::PasswordReset,
             }),
+        );
+        handlers.insert(
+            topics::INVITATION_SEND_REQUESTED,
+            Arc::new(SendInvitation { mailer }),
         );
         Ok(Self { handlers })
     }
@@ -152,5 +156,51 @@ fn skip(user: &User, kind: Kind) -> bool {
     match kind {
         Kind::Verification => user.email_verified_at.is_some(),
         Kind::PasswordReset => user.status != UserStatus::Active,
+    }
+}
+
+/// Sends (or resends) an invitation with a fresh link.
+struct SendInvitation {
+    mailer: Arc<Mailer>,
+}
+
+#[async_trait]
+impl Handler for SendInvitation {
+    async fn handle(&self, event: &ClaimedEvent) -> anyhow::Result<()> {
+        let invitation_id: Uuid = event
+            .payload
+            .get("invitation_id")
+            .and_then(|v| v.as_str())
+            .and_then(|v| v.parse().ok())
+            .context("payload.invitation_id missing")?;
+        let mut conn = self.mailer.pool.acquire().await?;
+        let Some(details) =
+            kivanta_organizations::invitations::prepare_email(&mut conn, invitation_id).await?
+        else {
+            tracing::info!("invitation is no longer pending; nothing to send");
+            return Ok(());
+        };
+        drop(conn);
+        let expires_on = details.expires_at.format("%-d %b %Y").to_string();
+        let message = emails::invitation(
+            &details.email,
+            &emails::InvitationDetails {
+                inviter: &details.inviter_name,
+                organization: &details.organization_name,
+                role: details.role.label(),
+                expires_on: &expires_on,
+            },
+            &format!(
+                "{}/invitations/accept?token={}",
+                self.mailer.base_url, details.token
+            ),
+        );
+        let receipt = self.mailer.sender.send_email(&message).await?;
+        tracing::info!(
+            provider = receipt.provider,
+            delivered = receipt.delivered_to_provider,
+            "invitation email processed"
+        );
+        Ok(())
     }
 }

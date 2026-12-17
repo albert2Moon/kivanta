@@ -139,6 +139,14 @@ export const navigation: Record<NavSection, NavItem[]> = {
       planned: ["Plans and subscription management", "Invoices from Kivanta"],
     },
     {
+      href: "/dashboard/developer/team",
+      label: "Team",
+      icon: Users,
+      status: "available",
+      permission: "members.read",
+      summary: "People in this organisation and their roles.",
+    },
+    {
       href: "/dashboard/developer/settings",
       label: "Settings",
       icon: Settings,

@@ -50,6 +50,12 @@
 | GET, PUT | `/v1/onboarding` | session |
 | POST | `/v1/onboarding/complete` | session |
 | GET | `/v1/organizations`, `/v1/organizations/{id}`, `/members`, `/audit-logs` | session + permission |
+| GET, POST | `/v1/organizations/{id}/invitations` | session + `members.read` / `members.manage` |
+| POST | `/v1/organizations/{id}/invitations/{invitation_id}/resend` | session + `members.manage` |
+| DELETE | `/v1/organizations/{id}/invitations/{invitation_id}` | session + `members.manage` |
+| PATCH, DELETE | `/v1/organizations/{id}/members/{user_id}` | session + `members.manage` |
+| POST | `/v1/invitations/preview` | none (token in body; rate limited) |
+| POST | `/v1/invitations/accept` | session (email must match the invitation) |
 | GET, POST | `/v1/projects` | session + permission |
 | GET | `/v1/projects/{id}` | session + permission |
 | GET, POST | `/v1/projects/{id}/api-keys` | session + permission |

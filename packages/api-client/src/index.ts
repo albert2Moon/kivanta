@@ -22,6 +22,9 @@ export type MembershipSummary = Schemas["MembershipSummary"];
 export type OnboardingRecord = Schemas["OnboardingRecord"];
 export type Member = Schemas["Member"];
 export type AuditLogEntry = Schemas["AuditLogEntry"];
+export type Invitation = Schemas["Invitation"];
+export type InvitationPreview = Schemas["InvitationPreview"];
+export type AssignableRole = Schemas["AssignableRole"];
 
 export function createKivantaClient(options: ClientOptions) {
   return createClient<paths>(options);

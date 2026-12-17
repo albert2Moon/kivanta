@@ -28,7 +28,7 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
       <aside className="hidden border-l border-border bg-card lg:flex lg:flex-col lg:justify-center lg:px-12">
         <p className="text-title">Every connection. Every transaction.</p>
         <ul className="mt-8 grid max-w-prose gap-4 text-body text-muted-foreground">
-          <li>Organizations with role-based access for your whole team.</li>
+          <li>Organisations with role-based access for your whole team.</li>
           <li>Projects with independent sandbox and live credentials.</li>
           <li>Mobile money, email and SMS on one platform — rolling out in stages.</li>
         </ul>
