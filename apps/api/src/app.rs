@@ -1,0 +1,145 @@
+use std::time::Duration;
+
+use axum::{
+    Router,
+    extract::DefaultBodyLimit,
+    http::{
+        HeaderName, HeaderValue, Method, StatusCode,
+        header::{AUTHORIZATION, CONTENT_TYPE, COOKIE},
+    },
+    response::{Html, IntoResponse},
+    routing::{delete, get, post},
+};
+use tower::ServiceBuilder;
+use tower_http::{
+    cors::{AllowOrigin, CorsLayer},
+    request_id::{MakeRequestUuid, PropagateRequestIdLayer, SetRequestIdLayer},
+    sensitive_headers::SetSensitiveRequestHeadersLayer,
+    set_header::SetResponseHeaderLayer,
+    timeout::TimeoutLayer,
+    trace::TraceLayer,
+};
+
+use crate::{
+    error::ApiError,
+    openapi,
+    routes::{admin, auth, credentials, health, me, onboarding, organizations, projects},
+    state::AppState,
+};
+
+const REQUEST_ID: &str = "x-request-id";
+const MAX_BODY_BYTES: usize = 1024 * 1024;
+
+pub fn build_router(state: AppState) -> Router {
+    let v1 = Router::new()
+        .route("/openapi.json", get(openapi_json))
+        .route("/auth/register", post(auth::register))
+        .route("/auth/login", post(auth::login))
+        .route("/auth/logout", post(auth::logout))
+        .route("/me", get(me::me))
+        .route("/onboarding", get(onboarding::get).put(onboarding::save))
+        .route("/onboarding/complete", post(onboarding::complete))
+        .route("/organizations", get(organizations::list))
+        .route("/organizations/{organization_id}", get(organizations::get))
+        .route(
+            "/organizations/{organization_id}/members",
+            get(organizations::members),
+        )
+        .route(
+            "/organizations/{organization_id}/audit-logs",
+            get(organizations::audit_logs),
+        )
+        .route("/projects", get(projects::list).post(projects::create))
+        .route("/projects/{project_id}", get(projects::get))
+        .route(
+            "/projects/{project_id}/api-keys",
+            get(projects::list_api_keys).post(projects::create_api_key),
+        )
+        .route(
+            "/projects/{project_id}/api-keys/{key_id}",
+            delete(projects::revoke_api_key),
+        )
+        .route("/credentials/introspect", get(credentials::introspect))
+        .route("/admin/organizations", get(admin::organizations))
+        .route("/admin/users", get(admin::users))
+        .route("/admin/system/outbox", get(admin::outbox));
+
+    let request_id = HeaderName::from_static(REQUEST_ID);
+    let middleware = ServiceBuilder::new()
+        .layer(SetSensitiveRequestHeadersLayer::new([AUTHORIZATION, COOKIE]))
+        .layer(SetRequestIdLayer::new(request_id.clone(), MakeRequestUuid))
+        .layer(TraceLayer::new_for_http().make_span_with(|req: &axum::http::Request<_>| {
+            let id = req.headers().get(REQUEST_ID).and_then(|v| v.to_str().ok()).unwrap_or("-");
+            tracing::info_span!("http", method = %req.method(), path = %req.uri().path(), request_id = %id)
+        }))
+        .layer(PropagateRequestIdLayer::new(request_id))
+        .layer(cors(&state.config.cors_allowed_origins))
+        .layer(TimeoutLayer::with_status_code(
+            StatusCode::REQUEST_TIMEOUT,
+            state.config.request_timeout.max(Duration::from_secs(1)),
+        ))
+        .layer(SetResponseHeaderLayer::overriding(
+            HeaderName::from_static("x-content-type-options"),
+            HeaderValue::from_static("nosniff"),
+        ))
+        .layer(SetResponseHeaderLayer::overriding(
+            HeaderName::from_static("referrer-policy"),
+            HeaderValue::from_static("no-referrer"),
+        ))
+        .layer(SetResponseHeaderLayer::if_not_present(
+            HeaderName::from_static("cache-control"),
+            HeaderValue::from_static("no-store"),
+        ));
+
+    Router::new()
+        .route("/health", get(health::health))
+        .route("/ready", get(health::ready))
+        .route("/docs", get(docs))
+        .nest("/v1", v1)
+        .fallback(not_found)
+        .layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
+        .with_state(state)
+        .layer(middleware)
+}
+
+fn cors(origins: &[String]) -> CorsLayer {
+    let origins: Vec<HeaderValue> = origins
+        .iter()
+        .filter_map(|o| HeaderValue::from_str(o).ok())
+        .collect();
+    CorsLayer::new()
+        .allow_origin(AllowOrigin::list(origins))
+        .allow_methods([
+            Method::GET,
+            Method::POST,
+            Method::PUT,
+            Method::PATCH,
+            Method::DELETE,
+        ])
+        .allow_headers([
+            AUTHORIZATION,
+            CONTENT_TYPE,
+            HeaderName::from_static("idempotency-key"),
+        ])
+        .expose_headers([HeaderName::from_static(REQUEST_ID)])
+        .max_age(Duration::from_secs(600))
+}
+
+async fn openapi_json() -> impl IntoResponse {
+    ([(CONTENT_TYPE, "application/json")], openapi::spec_json())
+}
+
+/// Interactive API reference (Scalar, loaded from a pinned CDN version).
+async fn docs() -> Html<&'static str> {
+    Html(
+        r#"<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Kivanta API reference</title></head>
+<body><script id="api-reference" data-url="/v1/openapi.json"></script>
+<script src="https://cdn.jsdelivr.net/npm/@scalar/api-reference@1.25.0"></script></body></html>"#,
+    )
+}
+
+async fn not_found() -> ApiError {
+    ApiError(kivanta_core::Error::NotFound("route"))
+}

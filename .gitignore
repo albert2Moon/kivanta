@@ -1,0 +1,28 @@
+# Rust
+/target
+
+# Node
+node_modules/
+.pnpm-store/
+.next/
+out/
+dist/
+coverage/
+*.tsbuildinfo
+.turbo/
+next-env.d.ts
+
+# Environment — never commit real secrets
+.env
+.env.*
+!.env.example
+apps/web/.env*
+!apps/web/.env.example
+
+# Editors / OS
+.DS_Store
+.idea/
+*.swp
+
+# Logs
+*.log

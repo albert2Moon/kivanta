@@ -1,0 +1,155 @@
+use axum::{extract::State, http::StatusCode};
+use kivanta_access::{MembershipAccess, Permission};
+use kivanta_core::Error;
+use kivanta_projects::{
+    CreateProjectInput, Project,
+    api_keys::{self, ApiKey, CreateApiKeyInput, CreatedApiKey},
+};
+use serde::Deserialize;
+use uuid::Uuid;
+
+use crate::{
+    error::{ApiResult, ErrorBody},
+    extract::{CurrentUser, Json, Path, Query},
+    routes::Data,
+    state::AppState,
+};
+
+#[derive(Debug, Deserialize, utoipa::IntoParams)]
+pub struct ProjectListQuery {
+    /// Organization whose projects to list. Membership is verified server-side.
+    pub organization_id: Uuid,
+}
+
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+pub struct CreateProjectRequest {
+    pub organization_id: Uuid,
+    pub name: String,
+    pub description: Option<String>,
+}
+
+/// Resolves the organization that owns `project_id` and authorises the caller in it.
+/// Projects of organizations the caller is not a member of are reported as missing.
+async fn project_access(
+    state: &AppState,
+    current: &CurrentUser,
+    project_id: Uuid,
+    permission: Permission,
+) -> Result<MembershipAccess, Error> {
+    let organization_id = kivanta_projects::owning_organization(&state.db, project_id)
+        .await?
+        .ok_or(Error::NotFound("project"))?;
+    kivanta_access::require_org_permission(&state.db, current.user.id, organization_id, permission)
+        .await
+        .map_err(|e| match e {
+            Error::NotFound(_) => Error::NotFound("project"),
+            other => other,
+        })
+}
+
+#[utoipa::path(get, operation_id = "projects_list", path = "/v1/projects", tag = "projects", security(("session" = [])),
+    params(ProjectListQuery),
+    responses((status = 200, body = Data<Vec<Project>>), (status = 404, body = ErrorBody)))]
+pub async fn list(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Query(query): Query<ProjectListQuery>,
+) -> ApiResult<Json<Data<Vec<Project>>>> {
+    let access = kivanta_access::require_org_permission(
+        &state.db,
+        current.user.id,
+        query.organization_id,
+        Permission::ProjectsRead,
+    )
+    .await?;
+    Ok(Data::new(kivanta_projects::list(&state.db, &access).await?))
+}
+
+#[utoipa::path(post, operation_id = "projects_create", path = "/v1/projects", tag = "projects", security(("session" = [])),
+    request_body = CreateProjectRequest,
+    responses((status = 201, body = Data<Project>), (status = 403, body = ErrorBody), (status = 422, body = ErrorBody)))]
+pub async fn create(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Json(input): Json<CreateProjectRequest>,
+) -> ApiResult<(StatusCode, Json<Data<Project>>)> {
+    let access = kivanta_access::require_org_permission(
+        &state.db,
+        current.user.id,
+        input.organization_id,
+        Permission::ProjectsManage,
+    )
+    .await?;
+    let project = kivanta_projects::create(
+        &state.db,
+        &access,
+        CreateProjectInput {
+            name: input.name,
+            description: input.description,
+        },
+        &current.ctx,
+    )
+    .await?;
+    Ok((StatusCode::CREATED, Data::new(project)))
+}
+
+#[utoipa::path(get, operation_id = "projects_get", path = "/v1/projects/{project_id}", tag = "projects", security(("session" = [])),
+    params(("project_id" = Uuid, Path)),
+    responses((status = 200, body = Data<Project>), (status = 404, body = ErrorBody)))]
+pub async fn get(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path(project_id): Path<Uuid>,
+) -> ApiResult<Json<Data<Project>>> {
+    let access = project_access(&state, &current, project_id, Permission::ProjectsRead).await?;
+    Ok(Data::new(
+        kivanta_projects::get(&state.db, &access, project_id).await?,
+    ))
+}
+
+#[utoipa::path(get, operation_id = "projects_list_api_keys", path = "/v1/projects/{project_id}/api-keys", tag = "api-keys",
+    security(("session" = [])), params(("project_id" = Uuid, Path)),
+    responses((status = 200, body = Data<Vec<ApiKey>>), (status = 404, body = ErrorBody)))]
+pub async fn list_api_keys(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path(project_id): Path<Uuid>,
+) -> ApiResult<Json<Data<Vec<ApiKey>>>> {
+    let access = project_access(&state, &current, project_id, Permission::ApiKeysRead).await?;
+    Ok(Data::new(
+        api_keys::list(&state.db, &access, project_id).await?,
+    ))
+}
+
+/// Create a secret key. The `secret` is returned only in this response.
+#[utoipa::path(post, operation_id = "projects_create_api_key", path = "/v1/projects/{project_id}/api-keys", tag = "api-keys",
+    security(("session" = [])), params(("project_id" = Uuid, Path)), request_body = CreateApiKeyInput,
+    responses(
+        (status = 201, body = Data<CreatedApiKey>),
+        (status = 409, body = ErrorBody, description = "Live keys require a verified organization"),
+        (status = 404, body = ErrorBody),
+    ))]
+pub async fn create_api_key(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path(project_id): Path<Uuid>,
+    Json(input): Json<CreateApiKeyInput>,
+) -> ApiResult<(StatusCode, Json<Data<CreatedApiKey>>)> {
+    let access = project_access(&state, &current, project_id, Permission::ApiKeysManage).await?;
+    let created = api_keys::create(&state.db, &access, project_id, input, &current.ctx).await?;
+    Ok((StatusCode::CREATED, Data::new(created)))
+}
+
+#[utoipa::path(delete, operation_id = "projects_revoke_api_key", path = "/v1/projects/{project_id}/api-keys/{key_id}", tag = "api-keys",
+    security(("session" = [])), params(("project_id" = Uuid, Path), ("key_id" = Uuid, Path)),
+    responses((status = 200, body = Data<ApiKey>), (status = 404, body = ErrorBody)))]
+pub async fn revoke_api_key(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path((project_id, key_id)): Path<(Uuid, Uuid)>,
+) -> ApiResult<Json<Data<ApiKey>>> {
+    let access = project_access(&state, &current, project_id, Permission::ApiKeysManage).await?;
+    Ok(Data::new(
+        api_keys::revoke(&state.db, &access, project_id, key_id, &current.ctx).await?,
+    ))
+}

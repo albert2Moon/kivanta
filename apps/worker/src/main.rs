@@ -1,0 +1,100 @@
+//! Kivanta worker.
+//!
+//! Runs independently of the API and of any browser request:
+//! - **outbox processor**: delivers events written transactionally by the API,
+//! - **scheduler**: periodic maintenance (session cleanup; reconciliation later),
+//! - **health server** (optional): `/health` and `/ready` for orchestrators.
+//!
+//! Several replicas may run concurrently; event claiming uses
+//! `FOR UPDATE SKIP LOCKED` and scheduled jobs are idempotent.
+
+mod handlers;
+mod health;
+mod processor;
+mod scheduler;
+
+use std::sync::Arc;
+
+use anyhow::Context;
+use kivanta_config::WorkerConfig;
+use tokio_util::sync::CancellationToken;
+
+#[tokio::main]
+async fn main() -> anyhow::Result<()> {
+    kivanta_config::load_dotenv();
+    let config = WorkerConfig::from_env().context("invalid configuration")?;
+    kivanta_observability::init_tracing(&config.log);
+    let pool = kivanta_database::connect(&config.database)
+        .await
+        .context("connecting to database")?;
+    // Migrations are applied by the API release step; wait briefly for them
+    // instead of failing when both start together.
+    let mut waited = 0;
+    while !kivanta_database::migrations_current(&pool)
+        .await
+        .unwrap_or(false)
+    {
+        anyhow::ensure!(
+            waited < 60,
+            "database migrations are not up to date; run `kivanta-api migrate` first"
+        );
+        if waited == 0 {
+            tracing::warn!("waiting for database migrations to be applied");
+        }
+        tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+        waited += 2;
+    }
+
+    let shutdown = CancellationToken::new();
+    let registry = Arc::new(handlers::Registry::new(&config, pool.clone()));
+    tracing::info!(worker_id = %config.worker_id, topics = ?registry.topics(), "kivanta-worker starting");
+
+    let mut tasks = tokio::task::JoinSet::new();
+    tasks.spawn(processor::run(
+        pool.clone(),
+        config.clone(),
+        registry,
+        shutdown.clone(),
+    ));
+    tasks.spawn(scheduler::run(
+        pool.clone(),
+        config.clone(),
+        shutdown.clone(),
+    ));
+    if let Some(addr) = config.health_addr {
+        tasks.spawn(health::serve(addr, pool.clone(), shutdown.clone()));
+    }
+
+    shutdown_signal().await;
+    tracing::info!("shutdown requested; finishing in-flight work");
+    shutdown.cancel();
+    while let Some(result) = tasks.join_next().await {
+        if let Ok(Err(err)) = result {
+            tracing::error!(error = ?err, "worker task failed");
+        }
+    }
+    pool.close().await;
+    tracing::info!("kivanta-worker stopped");
+    Ok(())
+}
+
+async fn shutdown_signal() {
+    let ctrl_c = async {
+        let _ = tokio::signal::ctrl_c().await;
+    };
+    #[cfg(unix)]
+    let terminate = async {
+        match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+            Ok(mut signal) => {
+                signal.recv().await;
+            }
+            Err(_) => std::future::pending::<()>().await,
+        }
+    };
+    #[cfg(not(unix))]
+    let terminate = std::future::pending::<()>();
+    tokio::select! {
+        () = ctrl_c => {},
+        () = terminate => {},
+    }
+}

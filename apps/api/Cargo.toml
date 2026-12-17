@@ -1,0 +1,42 @@
+[package]
+name = "kivanta-api"
+description = "Kivanta HTTP API (Axum)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "kivanta-api"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+axum.workspace = true
+chrono.workspace = true
+kivanta-access.workspace = true
+kivanta-audit.workspace = true
+kivanta-config.workspace = true
+kivanta-core.workspace = true
+kivanta-database.workspace = true
+kivanta-identity.workspace = true
+kivanta-observability.workspace = true
+kivanta-organizations.workspace = true
+kivanta-outbox.workspace = true
+kivanta-projects.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sqlx.workspace = true
+tokio.workspace = true
+tower.workspace = true
+tower-http.workspace = true
+tracing.workspace = true
+utoipa.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+http-body-util = "0.1"

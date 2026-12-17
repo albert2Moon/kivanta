@@ -1,0 +1,26 @@
+[package]
+name = "kivanta-identity"
+description = "Users, password hashing, session tokens and authentication."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+argon2.workspace = true
+base64.workspace = true
+chrono.workspace = true
+kivanta-audit.workspace = true
+kivanta-core.workspace = true
+kivanta-outbox.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+sqlx.workspace = true
+tracing.workspace = true
+utoipa.workspace = true
+uuid.workspace = true

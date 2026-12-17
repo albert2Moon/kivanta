@@ -1,0 +1,72 @@
+[workspace]
+resolver = "3"
+members = ["apps/api", "apps/worker", "crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+license = "UNLICENSED"
+publish = false
+
+[workspace.dependencies]
+# Internal crates
+kivanta-core = { path = "crates/core" }
+kivanta-config = { path = "crates/config" }
+kivanta-database = { path = "crates/database" }
+kivanta-observability = { path = "crates/observability" }
+kivanta-identity = { path = "crates/identity" }
+kivanta-access = { path = "crates/access" }
+kivanta-organizations = { path = "crates/organizations" }
+kivanta-projects = { path = "crates/projects" }
+kivanta-audit = { path = "crates/audit" }
+kivanta-outbox = { path = "crates/outbox" }
+kivanta-payments = { path = "crates/payments" }
+kivanta-providers = { path = "crates/providers" }
+kivanta-webhooks = { path = "crates/webhooks" }
+kivanta-notifications = { path = "crates/notifications" }
+
+# External crates
+anyhow = "1"
+argon2 = { version = "0.5", features = ["std"] }
+async-trait = "0.1"
+axum = { version = "0.8", features = ["macros"] }
+base64 = "0.22"
+chrono = { version = "0.4", default-features = false, features = ["clock", "serde", "std"] }
+dotenvy = "0.15"
+hex = "0.4"
+hmac = "0.12"
+http = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "tls-rustls", "postgres", "uuid", "chrono", "json", "migrate", "macros"] }
+subtle = "2"
+thiserror = "2"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal", "time", "net", "sync"] }
+tokio-util = "0.7"
+tower = { version = "0.5", features = ["util"] }
+tower-http = { version = "0.6", features = ["trace", "cors", "request-id", "timeout", "limit", "sensitive-headers", "set-header", "util"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json", "fmt"] }
+utoipa = { version = "5", features = ["uuid", "chrono", "axum_extras"] }
+uuid = { version = "1", features = ["v4", "v7", "serde"] }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+dbg_macro = "warn"
+todo = "warn"
+unwrap_used = "warn"
+
+# Keep local debug builds small: line tables for our code, no debug info for dependencies.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
+[profile.release]
+lto = "thin"
+strip = "symbols"

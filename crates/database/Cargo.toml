@@ -1,0 +1,15 @@
+[package]
+name = "kivanta-database"
+description = "PostgreSQL pool management and embedded migrations."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+kivanta-config.workspace = true
+sqlx.workspace = true

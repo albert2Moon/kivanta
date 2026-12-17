@@ -1,0 +1,267 @@
+/* ==========================================================================
+   Kivanta design tokens  ·  shadcn/ui + Tailwind CSS v4
+   Palette: Nile, Graphite, Mist, Paper, Signal green/red, Test gold.
+   Every colour has one job. Values are OKLCH; the hex beside each is for Figma.
+   ========================================================================== */
+
+@import "tailwindcss";
+@import "tw-animate-css";
+
+/* Scan the shared UI package for class names (monorepo addition; no token changes). */
+@source "../../../packages/ui/src";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme {
+  /* Brand scale: Nile (primary actions, focus, selection, links) */
+  --color-nile-50: oklch(0.971 0.011 182.9); /* #EEF8F6 */
+  --color-nile-100: oklch(0.93 0.027 185.1); /* #D5EEEA */
+  --color-nile-200: oklch(0.86 0.053 184.2); /* #ABDDD5 */
+  --color-nile-300: oklch(0.77 0.078 184.2); /* #78C5BA */
+  --color-nile-400: oklch(0.664 0.093 184.2); /* #45A69A */
+  --color-nile-500: oklch(0.574 0.092 183.4); /* #258A7E */
+  --color-nile-600: oklch(0.499 0.082 183.8); /* #167268 */
+  --color-nile-700: oklch(0.439 0.073 184.5); /* #0F5F57 */
+  --color-nile-800: oklch(0.377 0.061 185.2); /* #0E4C46 */
+  --color-nile-900: oklch(0.331 0.051 187.1); /* #0D3E3A */
+  --color-nile-950: oklch(0.237 0.036 185.8); /* #062421 */
+
+  /* Neutral scale: Graphite (text, surfaces, borders). Cool, not cream. */
+  --color-graphite-50: oklch(0.971 0.002 165.1); /* #F4F6F5 */
+  --color-graphite-100: oklch(0.955 0.004 157.2); /* #EEF1EF */
+  --color-graphite-200: oklch(0.924 0.005 165); /* #E3E7E5 */
+  --color-graphite-300: oklch(0.886 0.008 164.9); /* #D5DBD8 */
+  --color-graphite-400: oklch(0.71 0.012 176.2); /* #9AA4A1 */
+  --color-graphite-500: oklch(0.55 0.012 174); /* #6B7471 */
+  --color-graphite-600: oklch(0.494 0.012 173.9); /* #5B6461 */
+  --color-graphite-700: oklch(0.421 0.015 177.3); /* #45504D */
+  --color-graphite-800: oklch(0.314 0.01 176.6); /* #2C3331 */
+  --color-graphite-900: oklch(0.235 0.006 179.1); /* #1B1F1E */
+  --color-graphite-950: oklch(0.188 0.005 173.8); /* #111413 */
+
+  /* MTN / Airtel: logo tiles only, never Kivanta's own UI. */
+  --color-provider-mtn: oklch(0.863 0.176 89.8); /* #FFCB05 */
+  --color-provider-airtel: oklch(0.577 0.237 29.2); /* #E40000 */
+
+  /* Type scale: size / line height / tracking / weight.
+     Use: text-display, text-title, text-heading, text-body, text-ui, text-caption, text-code */
+  --text-display: 2.25rem; /* 36px  KPI and hero amounts */
+  --text-display--line-height: 2.5rem;
+  --text-display--letter-spacing: -0.02em;
+  --text-display--font-weight: 600;
+  --text-title: 1.5rem; /* 24px  page titles */
+  --text-title--line-height: 2rem;
+  --text-title--letter-spacing: -0.015em;
+  --text-title--font-weight: 600;
+  --text-heading: 1.125rem; /* 18px  section and card titles */
+  --text-heading--line-height: 1.625rem;
+  --text-heading--letter-spacing: -0.01em;
+  --text-heading--font-weight: 600;
+  --text-body: 1rem; /* 16px  marketing and long-form text */
+  --text-body--line-height: 1.625rem;
+  --text-ui: 0.875rem; /* 14px  dashboard default, tables, forms */
+  --text-ui--line-height: 1.25rem;
+  --text-caption: 0.75rem; /* 12px  meta, helper text, timestamps */
+  --text-caption--line-height: 1rem;
+  --text-code: 0.8125rem; /* 13px  keys, endpoints, JSON */
+  --text-code--line-height: 1.25rem;
+}
+
+@theme inline {
+  --font-sans: var(--font-jakarta), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-roboto-mono), ui-monospace, monospace;
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-success: var(--success);
+  --color-success-foreground: var(--success-foreground);
+  --color-success-soft: var(--success-soft);
+  --color-success-soft-foreground: var(--success-soft-foreground);
+  --color-destructive-soft: var(--destructive-soft);
+  --color-destructive-soft-foreground: var(--destructive-soft-foreground);
+  --color-test: var(--test);
+  --color-test-foreground: var(--test-foreground);
+  --color-test-soft: var(--test-soft);
+  --color-test-soft-foreground: var(--test-soft-foreground);
+  --color-test-border: var(--test-border);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+
+  /* Radius follows hierarchy, not one value everywhere.
+     shadcn mapping: button/input/badge use md, popover/dialog lg, card xl. */
+  --radius-sm: calc(var(--radius) - 4px); /* 4px  checkboxes, tiny chips   */
+  --radius-md: calc(var(--radius) - 2px); /* 6px  buttons, inputs, badges  */
+  --radius-lg: var(--radius); /* 8px  popovers, dialogs        */
+  --radius-xl: calc(var(--radius) + 2px); /* 10px cards and panels         */
+  --radius-2xl: calc(var(--radius) + 8px); /* 16px marketing sections only  */
+}
+
+:root {
+  --radius: 0.5rem;
+  --background: oklch(0.971 0.002 165.1); /* #F4F6F5 */
+  --foreground: oklch(0.235 0.006 179.1); /* #1B1F1E */
+  --card: oklch(1 0 0); /* #FFFFFF */
+  --card-foreground: oklch(0.235 0.006 179.1); /* #1B1F1E */
+  --popover: oklch(1 0 0); /* #FFFFFF */
+  --popover-foreground: oklch(0.235 0.006 179.1); /* #1B1F1E */
+  --primary: oklch(0.439 0.073 184.5); /* #0F5F57 */
+  --primary-foreground: oklch(1 0 0); /* #FFFFFF */
+  --secondary: oklch(0.955 0.004 157.2); /* #EEF1EF */
+  --secondary-foreground: oklch(0.235 0.006 179.1); /* #1B1F1E */
+  --muted: oklch(0.955 0.004 157.2); /* #EEF1EF */
+  --muted-foreground: oklch(0.494 0.012 173.9); /* #5B6461 */
+  --accent: oklch(0.955 0.004 157.2); /* #EEF1EF */
+  --accent-foreground: oklch(0.235 0.006 179.1); /* #1B1F1E */
+  --destructive: oklch(0.544 0.179 28.9); /* #C2362B */
+  --destructive-foreground: oklch(1 0 0); /* #FFFFFF */
+  --border: oklch(0.924 0.005 165); /* #E3E7E5 */
+  --input: oklch(0.886 0.008 164.9); /* #D5DBD8 */
+  --ring: oklch(0.574 0.092 183.4); /* #258A7E */
+  --success: oklch(0.512 0.123 152.6); /* #187A42 */
+  --success-foreground: oklch(1 0 0); /* #FFFFFF */
+  --success-soft: oklch(0.955 0.018 161.1); /* #E6F4EC */
+  --success-soft-foreground: oklch(0.43 0.101 153.2); /* #135F34 */
+  --destructive-soft: oklch(0.95 0.019 25.6); /* #FBEAE8 */
+  --destructive-soft-foreground: oklch(0.452 0.145 28.9); /* #962A21 */
+  --test: oklch(0.704 0.13 80.8); /* #C9962E */
+  --test-foreground: oklch(0.257 0.044 81.9); /* #2E2107 */
+  --test-soft: oklch(0.966 0.024 85.8); /* #FBF3E2 */
+  --test-soft-foreground: oklch(0.452 0.087 81.5); /* #6E500E */
+  --test-border: oklch(0.882 0.067 87.1); /* #EBD6A6 */
+  --chart-1: oklch(0.439 0.073 184.5); /* #0F5F57 */
+  --chart-2: oklch(0.71 0.012 176.2); /* #9AA4A1 */
+  --chart-3: oklch(0.77 0.078 184.2); /* #78C5BA */
+  --chart-4: oklch(0.886 0.008 164.9); /* #D5DBD8 */
+  --chart-5: oklch(0.331 0.051 187.1); /* #0D3E3A */
+  --sidebar: oklch(1 0 0); /* #FFFFFF */
+  --sidebar-foreground: oklch(0.421 0.015 177.3); /* #45504D */
+  --sidebar-primary: oklch(0.439 0.073 184.5); /* #0F5F57 */
+  --sidebar-primary-foreground: oklch(1 0 0); /* #FFFFFF */
+  --sidebar-accent: oklch(0.955 0.004 157.2); /* #EEF1EF */
+  --sidebar-accent-foreground: oklch(0.235 0.006 179.1); /* #1B1F1E */
+  --sidebar-border: oklch(0.924 0.005 165); /* #E3E7E5 */
+  --sidebar-ring: oklch(0.574 0.092 183.4); /* #258A7E */
+}
+
+.dark {
+  --background: oklch(0.177 0.007 178.8); /* #0E1211 */
+  --foreground: oklch(0.939 0.005 165); /* #E8ECEA */
+  --card: oklch(0.212 0.008 182.1); /* #151A19 */
+  --card-foreground: oklch(0.939 0.005 165); /* #E8ECEA */
+  --popover: oklch(0.237 0.009 184.4); /* #1A201F */
+  --popover-foreground: oklch(0.939 0.005 165); /* #E8ECEA */
+  --primary: oklch(0.664 0.093 184.2); /* #45A69A */
+  --primary-foreground: oklch(0.237 0.036 185.8); /* #062421 */
+  --secondary: oklch(0.254 0.009 184.5); /* #1E2423 */
+  --secondary-foreground: oklch(0.939 0.005 165); /* #E8ECEA */
+  --muted: oklch(0.254 0.009 184.5); /* #1E2423 */
+  --muted-foreground: oklch(0.703 0.012 176.1); /* #98A29F */
+  --accent: oklch(0.254 0.009 184.5); /* #1E2423 */
+  --accent-foreground: oklch(0.939 0.005 165); /* #E8ECEA */
+  --destructive: oklch(0.678 0.175 26.8); /* #F0645A */
+  --destructive-foreground: oklch(0.196 0.057 27.7); /* #2A0806 */
+  --border: oklch(0.282 0.01 176.4); /* #242B29 */
+  --input: oklch(0.325 0.011 178.8); /* #2E3634 */
+  --ring: oklch(0.664 0.093 184.2); /* #45A69A */
+  --success: oklch(0.716 0.157 153.3); /* #3FBF73 */
+  --success-foreground: oklch(0.22 0.05 153.1); /* #04210F */
+  --success-soft: oklch(0.247 0.035 156.4); /* #12261A */
+  --success-soft-foreground: oklch(0.835 0.1 158); /* #8FDDB0 */
+  --destructive-soft: oklch(0.224 0.038 25.8); /* #2B1412 */
+  --destructive-soft-foreground: oklch(0.806 0.095 25); /* #F7A8A1 */
+  --test: oklch(0.772 0.121 84.1); /* #D9AE52 */
+  --test-foreground: oklch(0.257 0.044 81.9); /* #2E2107 */
+  --test-soft: oklch(0.254 0.03 81.1); /* #2A2111 */
+  --test-soft-foreground: oklch(0.844 0.1 86.9); /* #E8C87E */
+  --test-border: oklch(0.361 0.051 83.9); /* #4A3B1C */
+  --chart-1: oklch(0.664 0.093 184.2); /* #45A69A */
+  --chart-2: oklch(0.508 0.013 182.5); /* #5E6866 */
+  --chart-3: oklch(0.86 0.053 184.2); /* #ABDDD5 */
+  --chart-4: oklch(0.374 0.012 180.8); /* #3A4341 */
+  --chart-5: oklch(0.499 0.082 183.8); /* #167268 */
+  --sidebar: oklch(0.199 0.008 182.1); /* #121716 */
+  --sidebar-foreground: oklch(0.852 0.008 177.3); /* #C9D0CE */
+  --sidebar-primary: oklch(0.664 0.093 184.2); /* #45A69A */
+  --sidebar-primary-foreground: oklch(0.237 0.036 185.8); /* #062421 */
+  --sidebar-accent: oklch(0.254 0.009 184.5); /* #1E2423 */
+  --sidebar-accent-foreground: oklch(0.939 0.005 165); /* #E8ECEA */
+  --sidebar-border: oklch(0.282 0.01 176.4); /* #242B29 */
+  --sidebar-ring: oklch(0.664 0.093 184.2); /* #45A69A */
+}
+
+/* Kivanta Control (super-admin): graphite sidebar so admins always know they
+   are in the privileged environment. Add class="theme-control" to its layout. */
+.theme-control {
+  --sidebar: oklch(0.235 0.006 179.1); /* #1B1F1E */
+  --sidebar-foreground: oklch(0.806 0.011 174.2); /* #B9C2BF */
+  --sidebar-primary: oklch(0.664 0.093 184.2); /* #45A69A */
+  --sidebar-primary-foreground: oklch(0.237 0.036 185.8); /* #062421 */
+  --sidebar-accent: oklch(0.291 0.009 184.7); /* #272D2C */
+  --sidebar-accent-foreground: oklch(1 0 0); /* #FFFFFF */
+  --sidebar-border: oklch(0.314 0.01 176.6); /* #2C3331 */
+  --sidebar-ring: oklch(0.664 0.093 184.2); /* #45A69A */
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  html {
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
+  body {
+    @apply bg-background text-foreground font-sans text-ui;
+  }
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+}
+
+/* Money. Figures align in columns; apply to every amount, count and percentage. */
+@utility amount {
+  font-variant-numeric: tabular-nums lining-nums;
+  letter-spacing: -0.01em;
+}
+
+/* Test mode: hatched gold band across the top of the shell or checkout.
+   Pair it with a "Test data" label; never use gold for anything else. */
+@utility test-band {
+  background-image: repeating-linear-gradient(
+    135deg,
+    var(--test) 0 8px,
+    var(--test-border) 8px 16px
+  );
+  height: 3px;
+}

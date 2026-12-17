@@ -1,0 +1,56 @@
+# API conventions
+
+- Base URL: `/v1`. Breaking changes require `/v2`; additive changes (new fields, endpoints) do not.
+- JSON in and out, UTF-8. Unknown request fields are ignored.
+- Success: `{ "data": <payload> }`. `204 No Content` has no body.
+- Error:
+
+```json
+{
+  "error": {
+    "code": "validation_failed",
+    "message": "validation failed",
+    "details": [{ "field": "email", "message": "must be a valid email address" }]
+  }
+}
+```
+
+| Status | `code` | When |
+|---|---|---|
+| 401 | `unauthenticated` | Missing, invalid, expired or revoked credentials |
+| 403 | `forbidden` | Authenticated member without the required permission |
+| 404 | `not_found` | Missing resource, or one belonging to another tenant |
+| 409 | `conflict` | Uniqueness conflict (e.g. email taken) |
+| 409 | `precondition_failed` | State does not allow the action (e.g. live key for unverified org) |
+| 422 | `validation_failed` | Input invalid; see `details` |
+| 429 | `rate_limited` | See `Retry-After` |
+| 501 | `not_implemented` | Capability not built yet |
+| 500 | `internal_error` | Unexpected; quote `x-request-id` to support |
+
+- Every response carries `x-request-id` (generated, or echoed from the request).
+- Timestamps: RFC 3339 in UTC. IDs: UUID strings (v7).
+- Money (future endpoints): `{ "amount_minor": 45000, "currency": "UGX" }`. Integers only; UGX has 0 decimals.
+- Idempotency (future mutating payment endpoints): `Idempotency-Key` header, 1–255 visible ASCII characters, scoped per project.
+- Pagination: admin listings use `limit` (1–200, default 50) and `offset`. Cursor pagination will be used for high-volume resources such as transactions.
+- The OpenAPI 3.1 spec is served at `/v1/openapi.json`, with an interactive reference at `/docs`.
+
+## Endpoints in this phase
+
+| Method | Path | Auth |
+|---|---|---|
+| GET | `/health`, `/ready` | none |
+| GET | `/v1/openapi.json` | none |
+| POST | `/v1/auth/register`, `/v1/auth/login` | none (rate limited) |
+| POST | `/v1/auth/logout` | session |
+| GET | `/v1/me` | session |
+| GET, PUT | `/v1/onboarding` | session |
+| POST | `/v1/onboarding/complete` | session |
+| GET | `/v1/organizations`, `/v1/organizations/{id}`, `/members`, `/audit-logs` | session + permission |
+| GET, POST | `/v1/projects` | session + permission |
+| GET | `/v1/projects/{id}` | session + permission |
+| GET, POST | `/v1/projects/{id}/api-keys` | session + permission |
+| DELETE | `/v1/projects/{id}/api-keys/{key_id}` | session + permission |
+| GET | `/v1/credentials/introspect` | API key |
+| GET | `/v1/admin/organizations`, `/v1/admin/users`, `/v1/admin/system/outbox` | session + platform permission |
+
+No payment endpoints exist yet; none return simulated results.

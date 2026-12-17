@@ -1,0 +1,111 @@
+//! Payment provider integration boundary.
+//!
+//! ```text
+//! Payment engine (kivanta-payments)
+//!     └── ProviderRouter
+//!           ├── MTN MoMo Uganda adapter      (not yet implemented)
+//!           ├── Airtel Money Uganda adapter  (not yet implemented)
+//!           └── future providers
+//! ```
+//!
+//! Adapters translate between Kivanta's normalised model and each provider's API.
+//! They must: verify callbacks before trusting them, support status queries for
+//! reconciliation, and never log credentials or full customer numbers.
+//!
+//! No adapter is implemented in this phase and no production credentials exist.
+//! Holding API access does not by itself authorise multi-merchant aggregation;
+//! commercial/regulatory approval is a prerequisite for going live.
+
+pub mod adapters;
+mod msisdn;
+mod router;
+
+use async_trait::async_trait;
+use kivanta_core::{money::Money, text_enum};
+
+pub use msisdn::{Msisdn, MsisdnError};
+pub use router::{ProviderRouter, RoutingError};
+
+text_enum! {
+    pub enum ProviderId {
+        MtnMomoUg => "mtn_momo_ug",
+        AirtelMoneyUg => "airtel_money_ug",
+    }
+}
+
+/// A request to collect money from a customer's mobile money account.
+#[derive(Debug, Clone)]
+pub struct CollectionRequest {
+    /// Kivanta's payment attempt id, sent to the provider as the external reference.
+    pub reference: String,
+    pub amount: Money,
+    pub payer: Msisdn,
+    /// Short text shown to the payer by the provider, where supported.
+    pub description: String,
+}
+
+/// The provider accepted the request for processing (NOT a successful payment).
+#[derive(Debug, Clone)]
+pub struct CollectionAccepted {
+    pub provider_reference: String,
+}
+
+/// Provider outcome normalised across providers.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ProviderOutcome {
+    Pending,
+    Successful {
+        provider_reference: String,
+    },
+    Failed {
+        reason: String,
+    },
+    /// The provider could not tell us; must be retried / reconciled.
+    Unknown,
+}
+
+/// A callback whose authenticity has been verified by the adapter.
+#[derive(Debug, Clone)]
+pub struct VerifiedCallback {
+    pub reference: String,
+    pub outcome: ProviderOutcome,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum ProviderError {
+    #[error("provider {0} is not configured")]
+    NotConfigured(ProviderId),
+    #[error("provider {0} integration is not implemented yet")]
+    NotImplemented(ProviderId),
+    #[error("provider rejected the request: {code}")]
+    Rejected { code: String, message: String },
+    #[error("callback failed verification")]
+    InvalidCallback,
+    #[error("provider request timed out")]
+    Timeout,
+    #[error("provider transport error: {0}")]
+    Transport(String),
+}
+
+/// Contract every mobile money adapter implements.
+#[async_trait]
+pub trait MobileMoneyProvider: Send + Sync {
+    fn id(&self) -> ProviderId;
+
+    /// Requests a collection. Must be idempotent on `request.reference`.
+    async fn request_collection(
+        &self,
+        request: &CollectionRequest,
+    ) -> Result<CollectionAccepted, ProviderError>;
+
+    /// Queries the provider for the authoritative status of a collection.
+    async fn collection_status(&self, reference: &str) -> Result<ProviderOutcome, ProviderError>;
+
+    /// Verifies an inbound callback. Unverifiable callbacks must be rejected; the
+    /// engine additionally confirms outcomes with [`Self::collection_status`].
+    fn verify_callback(
+        &self,
+        headers: &http::HeaderMap,
+        body: &[u8],
+    ) -> Result<VerifiedCallback, ProviderError>;
+}

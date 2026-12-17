@@ -1,0 +1,125 @@
+use std::net::SocketAddr;
+
+use anyhow::Context;
+use kivanta_api::{AppState, build_router, openapi};
+use kivanta_config::ApiConfig;
+use tokio::net::TcpListener;
+
+const USAGE: &str =
+    "usage: kivanta-api [serve | migrate | openapi | grant-platform-role <email> <role>]";
+
+#[tokio::main]
+async fn main() -> anyhow::Result<()> {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let command = args.first().map(String::as_str).unwrap_or("serve");
+
+    // Printing the spec needs no configuration or database.
+    if command == "openapi" {
+        println!("{}", openapi::spec_json());
+        return Ok(());
+    }
+
+    kivanta_config::load_dotenv();
+    let config = ApiConfig::from_env().context("invalid configuration")?;
+    kivanta_observability::init_tracing(&config.log);
+    let pool = kivanta_database::connect(&config.database)
+        .await
+        .context("connecting to database")?;
+
+    match command {
+        "serve" => serve(config, pool).await,
+        "migrate" => {
+            kivanta_database::migrate(&pool)
+                .await
+                .context("running migrations")?;
+            tracing::info!("migrations applied");
+            Ok(())
+        }
+        "grant-platform-role" => {
+            let (Some(email), Some(role)) = (args.get(1), args.get(2)) else {
+                anyhow::bail!(USAGE);
+            };
+            grant_platform_role(&pool, email, role).await
+        }
+        _ => anyhow::bail!(USAGE),
+    }
+}
+
+async fn serve(config: ApiConfig, pool: kivanta_database::PgPool) -> anyhow::Result<()> {
+    if config.run_migrations {
+        kivanta_database::migrate(&pool)
+            .await
+            .context("running migrations")?;
+        tracing::info!("migrations applied");
+    }
+    let addr = config.bind_addr;
+    let app = build_router(AppState::new(pool.clone(), config));
+    let listener = TcpListener::bind(addr)
+        .await
+        .with_context(|| format!("binding {addr}"))?;
+    tracing::info!(%addr, "kivanta-api listening");
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .with_graceful_shutdown(shutdown_signal())
+    .await
+    .context("server error")?;
+    pool.close().await;
+    tracing::info!("kivanta-api stopped");
+    Ok(())
+}
+
+/// Bootstrap helper: grants a platform role (e.g. `platform_super_admin`) to an
+/// existing user. Run from a trusted shell only.
+async fn grant_platform_role(
+    pool: &kivanta_database::PgPool,
+    email: &str,
+    role: &str,
+) -> anyhow::Result<()> {
+    let email = kivanta_core::validation::normalize_email(email);
+    let user_id: Option<uuid::Uuid> = sqlx::query_scalar("SELECT id FROM users WHERE email = $1")
+        .bind(&email)
+        .fetch_optional(pool)
+        .await?;
+    let user_id = user_id.context("no user with that email")?;
+    let role_exists: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM roles WHERE key = $1 AND scope = 'platform')",
+    )
+    .bind(role)
+    .fetch_one(pool)
+    .await?;
+    anyhow::ensure!(role_exists, "unknown platform role {role:?}");
+    kivanta_access::grant_platform_role(pool, user_id, role, None).await?;
+    kivanta_audit::record(
+        pool,
+        &kivanta_audit::AuditEvent::by_system("platform.role_granted")
+            .target("user", user_id)
+            .metadata(serde_json::json!({ "role": role, "via": "cli" })),
+    )
+    .await?;
+    println!("granted {role} to {email}");
+    Ok(())
+}
+
+async fn shutdown_signal() {
+    let ctrl_c = async {
+        let _ = tokio::signal::ctrl_c().await;
+    };
+    #[cfg(unix)]
+    let terminate = async {
+        match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+            Ok(mut signal) => {
+                signal.recv().await;
+            }
+            Err(_) => std::future::pending::<()>().await,
+        }
+    };
+    #[cfg(not(unix))]
+    let terminate = std::future::pending::<()>();
+    tokio::select! {
+        () = ctrl_c => {},
+        () = terminate => {},
+    }
+    tracing::info!("shutdown signal received");
+}

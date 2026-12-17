@@ -1,0 +1,12 @@
+import { redirect } from "next/navigation";
+
+import { OrganizationSettings } from "@/features/organizations/settings-view";
+import { getActiveMembership, getSession } from "@/lib/api/server";
+
+export default async function BusinessSettingsPage() {
+  const session = await getSession();
+  if (!session) redirect("/auth/login");
+  const membership = await getActiveMembership(session, "business");
+  if (!membership) redirect("/onboarding");
+  return <OrganizationSettings membership={membership} title="Settings" />;
+}

@@ -1,0 +1,21 @@
+[package]
+name = "kivanta-notifications"
+description = "Email/SMS notification boundary: messages, sender traits and credit kinds."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+async-trait.workspace = true
+kivanta-core.workspace = true
+kivanta-observability.workspace = true
+serde.workspace = true
+sqlx.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+utoipa.workspace = true

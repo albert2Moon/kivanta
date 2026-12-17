@@ -1,0 +1,31 @@
+//! Periodic maintenance jobs. Each job is idempotent and safe to run on several
+//! replicas at once. Planned additions: payment reconciliation, webhook retries
+//! sweep, credit usage roll-ups.
+
+use std::time::Duration;
+
+use kivanta_config::WorkerConfig;
+use kivanta_database::PgPool;
+use tokio_util::sync::CancellationToken;
+
+const SESSION_PURGE_EVERY: Duration = Duration::from_secs(3600);
+
+pub async fn run(
+    pool: PgPool,
+    config: WorkerConfig,
+    shutdown: CancellationToken,
+) -> anyhow::Result<()> {
+    let mut interval = tokio::time::interval(SESSION_PURGE_EVERY);
+    interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    loop {
+        tokio::select! {
+            () = shutdown.cancelled() => return Ok(()),
+            _ = interval.tick() => {
+                match kivanta_identity::sessions::purge_expired(&pool, config.session_retention).await {
+                    Ok(n) => tracing::info!(deleted = n, "purged expired sessions"),
+                    Err(err) => tracing::error!(error = ?err, "session purge failed"),
+                }
+            }
+        }
+    }
+}
