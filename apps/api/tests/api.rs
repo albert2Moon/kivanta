@@ -1916,3 +1916,468 @@ async fn verification_is_tenant_scoped_and_conflict_free(pool: PgPool) {
     .await;
     assert_eq!(status, StatusCode::FORBIDDEN);
 }
+
+#[sqlx::test(migrator = "kivanta_database::MIGRATOR")]
+async fn control_suspends_and_reactivates_organizations(pool: PgPool) {
+    let app = app(pool.clone());
+    let (owner, org, project) = developer(&app, "owner@example.com", "Suspend Org").await;
+    let admin = staff(&app, &pool, "admin@example.com", "platform_super_admin").await;
+    let support = staff(&app, &pool, "support@example.com", "platform_support").await;
+    let (_, key) = call(
+        &app,
+        Method::POST,
+        &format!("/v1/projects/{project}/api-keys"),
+        Some(&owner),
+        Some(json!({ "name": "k", "environment": "sandbox" })),
+    )
+    .await;
+    let secret = key["data"]["secret"].as_str().expect("secret").to_owned();
+    let uri = format!("/v1/admin/organizations/{org}/suspension");
+
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &uri,
+        Some(&admin),
+        Some(json!({ "suspended": true })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "reason required");
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &uri,
+        Some(&support),
+        Some(json!({ "suspended": true, "reason": "x" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "support can't suspend");
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        &uri,
+        Some(&admin),
+        Some(json!({ "suspended": true, "reason": "Reported fraud, under investigation." })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["organization"]["status"], "suspended");
+    assert_eq!(
+        body["data"]["suspension_reason"],
+        "Reported fraud, under investigation."
+    );
+
+    let (status, _) = call(
+        &app,
+        Method::GET,
+        &format!("/v1/projects?organization_id={org}"),
+        Some(&owner),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "members lose access");
+    let (status, _) = call(
+        &app,
+        Method::GET,
+        "/v1/credentials/introspect",
+        Some(&secret),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED, "API keys stop working");
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &uri,
+        Some(&admin),
+        Some(json!({ "suspended": true, "reason": "again" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "already suspended");
+
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &uri,
+        Some(&admin),
+        Some(json!({ "suspended": false })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _) = call(
+        &app,
+        Method::GET,
+        "/v1/credentials/introspect",
+        Some(&secret),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "access returns on reactivation");
+    let (_, detail) = call(
+        &app,
+        Method::GET,
+        &format!("/v1/admin/organizations/{org}"),
+        Some(&support),
+        None,
+    )
+    .await;
+    assert_eq!(detail["data"]["organization"]["status"], "active");
+    assert!(detail["data"]["suspension_reason"].is_null());
+    assert_eq!(detail["data"]["members"][0]["email"], "owner@example.com");
+}
+
+#[sqlx::test(migrator = "kivanta_database::MIGRATOR")]
+async fn control_suspends_users_and_ends_sessions(pool: PgPool) {
+    let app = app(pool.clone());
+    let user = register(&app, "user@example.com").await;
+    let admin = staff(&app, &pool, "admin@example.com", "platform_super_admin").await;
+    let id_of = |email: &'static str| {
+        let pool = pool.clone();
+        async move {
+            sqlx::query_scalar::<_, uuid::Uuid>("SELECT id FROM users WHERE email = $1")
+                .bind(email)
+                .fetch_one(&pool)
+                .await
+                .expect("user")
+        }
+    };
+    let (user_id, admin_id) = (
+        id_of("user@example.com").await,
+        id_of("admin@example.com").await,
+    );
+
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &format!("/v1/admin/users/{admin_id}/suspension"),
+        Some(&admin),
+        Some(json!({ "suspended": true, "reason": "x" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "can't suspend yourself");
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        &format!("/v1/admin/users/{user_id}/suspension"),
+        Some(&admin),
+        Some(json!({ "suspended": true, "reason": "Abuse of the SMS API" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["user"]["status"], "suspended");
+    assert_eq!(
+        body["data"]["active_sessions"], 0,
+        "suspension signs them out"
+    );
+    let (status, _) = call(&app, Method::GET, "/v1/me", Some(&user), None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        "/v1/auth/login",
+        None,
+        Some(json!({ "email": "user@example.com", "password": "correct horse battery staple" })),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::UNAUTHORIZED,
+        "suspended accounts can't sign in"
+    );
+
+    call(
+        &app,
+        Method::POST,
+        &format!("/v1/admin/users/{user_id}/suspension"),
+        Some(&admin),
+        Some(json!({ "suspended": false })),
+    )
+    .await;
+    let (status, login) = call(
+        &app,
+        Method::POST,
+        "/v1/auth/login",
+        None,
+        Some(json!({ "email": "user@example.com", "password": "correct horse battery staple" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let fresh = login["data"]["token"].as_str().expect("token").to_owned();
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        &format!("/v1/admin/users/{user_id}/sessions/revoke"),
+        Some(&admin),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["data"]["ended"], 1);
+    let (status, _) = call(&app, Method::GET, "/v1/me", Some(&fresh), None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+}
+
+#[sqlx::test(migrator = "kivanta_database::MIGRATOR")]
+async fn control_approves_live_access(pool: PgPool) {
+    let app = app(pool.clone());
+    let (owner, org, project) = developer(&app, "dev@example.com", "Live Org").await;
+    let admin = staff(&app, &pool, "admin@example.com", "platform_super_admin").await;
+    let uri = format!("/v1/admin/projects/{project}/live-access");
+
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &uri,
+        Some(&admin),
+        Some(json!({ "enabled": true })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "unverified organisation");
+    sqlx::query("UPDATE organizations SET verification_status = 'verified' WHERE id = $1::uuid")
+        .bind(&org)
+        .execute(&pool)
+        .await
+        .expect("verify");
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        &uri,
+        Some(&admin),
+        Some(json!({ "enabled": true })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(body["data"]["live_enabled_at"].is_string());
+
+    let (status, key) = call(
+        &app,
+        Method::POST,
+        &format!("/v1/projects/{project}/api-keys"),
+        Some(&owner),
+        Some(json!({ "name": "prod", "environment": "live" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{key}");
+    let secret = key["data"]["secret"].as_str().expect("secret").to_owned();
+    assert!(secret.starts_with("kv_live_"));
+    let (status, _) = call(
+        &app,
+        Method::GET,
+        "/v1/credentials/introspect",
+        Some(&secret),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, list) = call(&app, Method::GET, "/v1/admin/projects", Some(&admin), None).await;
+    assert_eq!(list["data"][0]["live_keys"], 1);
+
+    call(
+        &app,
+        Method::POST,
+        &uri,
+        Some(&admin),
+        Some(json!({ "enabled": false })),
+    )
+    .await;
+    let (status, _) = call(
+        &app,
+        Method::GET,
+        "/v1/credentials/introspect",
+        Some(&secret),
+        None,
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::UNAUTHORIZED,
+        "revoking live access stops live keys"
+    );
+}
+
+#[sqlx::test(migrator = "kivanta_database::MIGRATOR")]
+async fn control_manages_staff(pool: PgPool) {
+    let app = app(pool.clone());
+    let admin = staff(&app, &pool, "admin@example.com", "platform_super_admin").await;
+    register(&app, "helper@example.com").await;
+
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        "/v1/admin/staff",
+        Some(&admin),
+        Some(json!({ "email": "nobody@example.com", "role": "platform_support" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        "/v1/admin/staff",
+        Some(&admin),
+        Some(json!({ "email": "Helper@Example.com", "role": "platform_support" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(
+        body["data"]
+            .as_array()
+            .expect("staff")
+            .iter()
+            .any(|s| s["email"] == "helper@example.com" && s["role"] == "platform_support")
+    );
+
+    let (_, login) = call(
+        &app,
+        Method::POST,
+        "/v1/auth/login",
+        None,
+        Some(json!({ "email": "helper@example.com", "password": "correct horse battery staple" })),
+    )
+    .await;
+    let helper = login["data"]["token"].as_str().expect("token").to_owned();
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        "/v1/admin/staff",
+        Some(&helper),
+        Some(json!({ "email": "helper@example.com", "role": "platform_super_admin" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "support can't grant roles");
+
+    let ids: Vec<(String, uuid::Uuid)> = sqlx::query_as("SELECT email, id FROM users")
+        .fetch_all(&pool)
+        .await
+        .expect("ids");
+    let id = |e: &str| {
+        ids.iter()
+            .find(|(x, _)| x == e)
+            .map(|(_, i)| *i)
+            .expect("id")
+    };
+    let (status, _) = call(
+        &app,
+        Method::DELETE,
+        &format!(
+            "/v1/admin/staff/{}/platform_super_admin",
+            id("admin@example.com")
+        ),
+        Some(&admin),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "can't remove your own role");
+    // The last super admin can't be removed, whoever asks.
+    let err = kivanta_access::revoke_platform_role(
+        &pool,
+        id("helper@example.com"),
+        id("admin@example.com"),
+        "platform_super_admin",
+    )
+    .await;
+    assert!(matches!(
+        err,
+        Err(kivanta_core::Error::PreconditionFailed(_))
+    ));
+    let (status, _) = call(
+        &app,
+        Method::DELETE,
+        &format!(
+            "/v1/admin/staff/{}/platform_support",
+            id("helper@example.com")
+        ),
+        Some(&admin),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (status, _) = call(&app, Method::GET, "/v1/admin/users", Some(&helper), None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "no longer staff");
+}
+
+#[sqlx::test(migrator = "kivanta_database::MIGRATOR")]
+async fn control_searches_audit_log_and_retries_failed_jobs(pool: PgPool) {
+    let app = app(pool.clone());
+    let admin = staff(&app, &pool, "admin@example.com", "platform_super_admin").await;
+    developer(&app, "a@example.com", "Audit A").await;
+    developer(&app, "b@example.com", "Audit B").await;
+
+    let (status, page) = call(
+        &app,
+        Method::GET,
+        "/v1/admin/audit-logs?action=organization.&limit=1",
+        Some(&admin),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{page}");
+    assert_eq!(page["data"]["entries"].as_array().map(Vec::len), Some(1));
+    assert!(
+        page["data"]["entries"][0]["action"]
+            .as_str()
+            .expect("action")
+            .starts_with("organization.")
+    );
+    assert!(page["data"]["entries"][0]["organization_name"].is_string());
+    let before = page["data"]["next_before"]
+        .as_str()
+        .expect("cursor")
+        .to_owned();
+    let (_, older) = call(
+        &app,
+        Method::GET,
+        &format!(
+            "/v1/admin/audit-logs?action=organization.&limit=1&before={}",
+            before.replace('+', "%2B")
+        ),
+        Some(&admin),
+        None,
+    )
+    .await;
+    assert_ne!(
+        older["data"]["entries"][0]["id"],
+        page["data"]["entries"][0]["id"]
+    );
+
+    sqlx::query("UPDATE outbox_events SET status = 'dead', attempts = 10, last_error = 'smtp timeout' WHERE topic = 'identity.user.registered'")
+        .execute(&pool)
+        .await
+        .expect("kill");
+    let (status, dead) = call(
+        &app,
+        Method::GET,
+        "/v1/admin/system/dead-events",
+        Some(&admin),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let event = dead["data"][0]["id"].as_str().expect("event").to_owned();
+    assert_eq!(dead["data"][0]["last_error"], "smtp timeout");
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &format!("/v1/admin/system/dead-events/{event}/retry"),
+        Some(&admin),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &format!("/v1/admin/system/dead-events/{event}/retry"),
+        Some(&admin),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "already back in the queue");
+    let state: (String, i32) =
+        sqlx::query_as("SELECT status, attempts FROM outbox_events WHERE id = $1::uuid")
+            .bind(&event)
+            .fetch_one(&pool)
+            .await
+            .expect("event");
+    assert_eq!(state, ("pending".to_owned(), 0));
+}

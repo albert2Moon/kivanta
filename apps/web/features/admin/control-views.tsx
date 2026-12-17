@@ -1,0 +1,694 @@
+"use client";
+
+import { ApiRequestError, type Schemas, unwrap } from "@kivanta/api-client";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { ColumnDef } from "@tanstack/react-table";
+import { RotateCcw, UserCog } from "lucide-react";
+import type { Route } from "next";
+import Link from "next/link";
+import { useMemo, useState } from "react";
+import { toast } from "sonner";
+
+import { DataTable } from "@/components/kivanta/data-table";
+import { OptionSelect } from "@/components/kivanta/option-select";
+import { StatusText } from "@/components/kivanta/status-text";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@/components/ui/empty";
+import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Spinner } from "@/components/ui/spinner";
+import { browserApi } from "@/lib/api/browser";
+import { formatDate, formatDateTimeEat, roleLabel } from "@/lib/format";
+
+type ProjectRow = Schemas["ProjectAdminView"];
+type StaffRow = Schemas["StaffMember"];
+type DeadEvent = Schemas["DeadEvent"];
+type AuditEntry = Schemas["AuditSearchEntry"];
+
+async function ensureOk(result: { error?: unknown; response: Response }) {
+  if (!result.response.ok) throw ApiRequestError.from(result.response.status, result.error);
+}
+
+/* ----------------------------------------------------------------- Projects */
+
+export function ProjectsControl({
+  organizationId,
+  canManage,
+}: {
+  organizationId?: string;
+  canManage: boolean;
+}) {
+  const queryClient = useQueryClient();
+  const key = ["admin", "projects", organizationId ?? "all"];
+  const projects = useQuery({
+    queryKey: key,
+    queryFn: async () =>
+      unwrap(
+        await browserApi.GET("/v1/admin/projects", {
+          params: { query: { organization_id: organizationId } },
+        }),
+      ),
+  });
+  const [pending, setPending] = useState<{ project: ProjectRow; enabled: boolean } | null>(null);
+  const toggle = useMutation({
+    mutationFn: async ({ id, enabled }: { id: string; enabled: boolean }) =>
+      unwrap(
+        await browserApi.POST("/v1/admin/projects/{project_id}/live-access", {
+          params: { path: { project_id: id } },
+          body: { enabled },
+        }),
+      ),
+    onSuccess: (p, v) => {
+      toast.success(
+        v.enabled ? `Live access approved for ${p.name}` : `Live access revoked for ${p.name}`,
+      );
+      queryClient.invalidateQueries({ queryKey: ["admin", "projects"] });
+    },
+    onError: (e) => toast.error(e.message),
+  });
+
+  const columns = useMemo<ColumnDef<ProjectRow, unknown>[]>(
+    () => [
+      {
+        accessorKey: "name",
+        header: "Project",
+        cell: ({ row }) => <span className="font-medium">{row.original.name}</span>,
+      },
+      ...(organizationId
+        ? []
+        : [
+            {
+              accessorKey: "organization_name",
+              header: "Organisation",
+              cell: ({ row }: { row: { original: ProjectRow } }) => (
+                <Link
+                  href={`/admin/organizations/${row.original.organization_id}` as Route}
+                  className="hover:text-primary hover:underline"
+                >
+                  {row.original.organization_name}
+                </Link>
+              ),
+            } satisfies ColumnDef<ProjectRow, unknown>,
+          ]),
+      {
+        accessorKey: "organization_verification_status",
+        header: "Organisation",
+        cell: ({ row }) =>
+          row.original.organization_verification_status === "verified"
+            ? "Verified"
+            : "Not verified",
+      },
+      {
+        id: "live",
+        accessorFn: (p) => (p.live_enabled_at ? "on" : "off"),
+        header: "Live access",
+        cell: ({ row }) =>
+          row.original.live_enabled_at ? (
+            <StatusText tone="on">Since {formatDate(row.original.live_enabled_at)}</StatusText>
+          ) : (
+            <StatusText tone="off">Not approved</StatusText>
+          ),
+      },
+      { accessorKey: "sandbox_keys", header: "Test keys", meta: { numeric: true } },
+      { accessorKey: "live_keys", header: "Live keys", meta: { numeric: true } },
+      {
+        id: "actions",
+        enableSorting: false,
+        header: () => <span className="sr-only">Actions</span>,
+        cell: ({ row }) => {
+          if (!canManage) return null;
+          const p = row.original;
+          const eligible = p.organization_verification_status === "verified";
+          return (
+            <div className="text-right">
+              {p.live_enabled_at ? (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="text-destructive"
+                  onClick={() => setPending({ project: p, enabled: false })}
+                >
+                  Revoke live
+                </Button>
+              ) : (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={!eligible}
+                  title={eligible ? undefined : "The organisation must be verified first"}
+                  onClick={() => setPending({ project: p, enabled: true })}
+                >
+                  Approve live
+                </Button>
+              )}
+            </div>
+          );
+        },
+      },
+    ],
+    [organizationId, canManage],
+  );
+
+  if (projects.isPending) return <Skeleton className="h-32" />;
+  if (projects.isError)
+    return (
+      <Alert variant="destructive">
+        <AlertDescription>{projects.error.message}</AlertDescription>
+      </Alert>
+    );
+  return (
+    <>
+      <DataTable
+        columns={columns}
+        data={projects.data}
+        filterPlaceholder={projects.data.length > 10 ? "Search projects" : undefined}
+        pageSize={20}
+        empty={
+          <Empty className="border border-border bg-card">
+            <EmptyHeader>
+              <EmptyTitle>No projects</EmptyTitle>
+            </EmptyHeader>
+          </Empty>
+        }
+      />
+      <AlertDialog open={pending !== null} onOpenChange={(o) => !o && setPending(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {pending?.enabled
+                ? `Approve live access for ${pending.project.name}?`
+                : `Revoke live access for ${pending?.project.name}?`}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {pending?.enabled
+                ? "The organisation can then create live keys for this project. Live payments still depend on provider integrations."
+                : "The project's live keys stop working immediately. Test keys are not affected."}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              variant={pending?.enabled ? "default" : "destructive"}
+              onClick={() => {
+                if (pending) toggle.mutate({ id: pending.project.id, enabled: pending.enabled });
+                setPending(null);
+              }}
+            >
+              {pending?.enabled ? "Approve live access" : "Revoke live access"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
+  );
+}
+
+/* -------------------------------------------------------------------- Staff */
+
+const staffRoles = [
+  {
+    value: "platform_support",
+    label: "Support",
+    description: "Read-only access to Control: organisations, users and the queue.",
+  },
+  {
+    value: "platform_super_admin",
+    label: "Super admin",
+    description: "Full access, including decisions, suspensions and staff roles.",
+  },
+];
+
+export function StaffControl({
+  currentUserId,
+  canManage,
+}: {
+  currentUserId: string;
+  canManage: boolean;
+}) {
+  const queryClient = useQueryClient();
+  const staff = useQuery({
+    queryKey: ["admin", "staff"],
+    queryFn: async () => unwrap(await browserApi.GET("/v1/admin/staff")),
+  });
+  const [grantOpen, setGrantOpen] = useState(false);
+  const [removing, setRemoving] = useState<StaffRow | null>(null);
+  const refresh = () => queryClient.invalidateQueries({ queryKey: ["admin", "staff"] });
+  const revoke = useMutation({
+    mutationFn: async (row: StaffRow) =>
+      ensureOk(
+        await browserApi.DELETE("/v1/admin/staff/{user_id}/{role}", {
+          params: { path: { user_id: row.user_id, role: row.role as "platform_support" } },
+        }),
+      ),
+    onSuccess: () => {
+      toast.success("Role removed");
+      refresh();
+    },
+    onError: (e) => toast.error(e.message),
+  });
+
+  const columns = useMemo<ColumnDef<StaffRow, unknown>[]>(
+    () => [
+      {
+        accessorKey: "full_name",
+        header: "Name",
+        cell: ({ row }) => (
+          <Link
+            href={`/admin/users/${row.original.user_id}` as Route}
+            className="font-medium hover:text-primary hover:underline"
+          >
+            {row.original.full_name}
+          </Link>
+        ),
+      },
+      {
+        accessorKey: "email",
+        header: "Email",
+        cell: ({ row }) => <span className="text-muted-foreground">{row.original.email}</span>,
+      },
+      { accessorKey: "role", header: "Role", cell: ({ row }) => roleLabel(row.original.role) },
+      {
+        accessorKey: "granted_by_name",
+        header: "Granted by",
+        cell: ({ row }) => row.original.granted_by_name ?? "Command line",
+      },
+      {
+        accessorKey: "granted_at",
+        header: "Since",
+        cell: ({ row }) => (
+          <span className="text-muted-foreground">{formatDate(row.original.granted_at)}</span>
+        ),
+      },
+      {
+        id: "actions",
+        enableSorting: false,
+        header: () => <span className="sr-only">Actions</span>,
+        cell: ({ row }) =>
+          canManage && row.original.user_id !== currentUserId ? (
+            <div className="text-right">
+              <Button
+                size="sm"
+                variant="ghost"
+                className="text-destructive"
+                onClick={() => setRemoving(row.original)}
+              >
+                Remove role
+              </Button>
+            </div>
+          ) : null,
+      },
+    ],
+    [canManage, currentUserId],
+  );
+
+  return (
+    <div className="grid gap-4">
+      {canManage ? (
+        <div className="flex justify-end">
+          <Button onClick={() => setGrantOpen(true)}>
+            <UserCog data-icon="inline-start" /> Add staff member
+          </Button>
+        </div>
+      ) : null}
+      {staff.isPending ? (
+        <Skeleton className="h-32" />
+      ) : staff.isError ? null : (
+        <DataTable columns={columns} data={staff.data} />
+      )}
+      <GrantStaffDialog open={grantOpen} onOpenChange={setGrantOpen} onDone={refresh} />
+      <AlertDialog open={removing !== null} onOpenChange={(o) => !o && setRemoving(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              Remove {removing ? roleLabel(removing.role) : ""} from {removing?.full_name}?
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              They lose access to Control the next time they load a page.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              onClick={() => {
+                if (removing) revoke.mutate(removing);
+                setRemoving(null);
+              }}
+            >
+              Remove role
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </div>
+  );
+}
+
+function GrantStaffDialog({
+  open,
+  onOpenChange,
+  onDone,
+}: {
+  open: boolean;
+  onOpenChange: (o: boolean) => void;
+  onDone: () => void;
+}) {
+  const [email, setEmail] = useState("");
+  const [role, setRole] = useState("platform_support");
+  const grant = useMutation({
+    mutationFn: async () =>
+      unwrap(
+        await browserApi.POST("/v1/admin/staff", {
+          body: { email: email.trim(), role: role as "platform_support" },
+        }),
+      ),
+    onSuccess: () => {
+      toast.success(`${email.trim()} is now ${roleLabel(role)}`);
+      setEmail("");
+      onOpenChange(false);
+      onDone();
+    },
+  });
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Add a staff member</DialogTitle>
+          <DialogDescription>They need a Kivanta account already.</DialogDescription>
+        </DialogHeader>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            grant.mutate();
+          }}
+        >
+          <FieldGroup>
+            {grant.isError ? (
+              <Alert variant="destructive">
+                <AlertDescription>{grant.error.message}</AlertDescription>
+              </Alert>
+            ) : null}
+            <Field>
+              <FieldLabel htmlFor="staff-email">Email</FieldLabel>
+              <Input
+                id="staff-email"
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                autoFocus
+              />
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="staff-role">Role</FieldLabel>
+              <OptionSelect
+                id="staff-role"
+                value={role}
+                onValueChange={setRole}
+                options={staffRoles}
+              />
+              <FieldDescription>
+                {staffRoles.find((r) => r.value === role)?.description}
+              </FieldDescription>
+            </Field>
+          </FieldGroup>
+          <DialogFooter className="mt-6">
+            <Button variant="outline" type="button" onClick={() => onOpenChange(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={!email.trim() || grant.isPending}>
+              {grant.isPending ? <Spinner data-icon="inline-start" /> : null}
+              Add staff member
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/* --------------------------------------------------------------- Failed jobs */
+
+export function FailedJobs() {
+  const queryClient = useQueryClient();
+  const jobs = useQuery({
+    queryKey: ["admin", "dead-events"],
+    queryFn: async () => unwrap(await browserApi.GET("/v1/admin/system/dead-events")),
+  });
+  const retry = useMutation({
+    mutationFn: async (id: string) =>
+      ensureOk(
+        await browserApi.POST("/v1/admin/system/dead-events/{event_id}/retry", {
+          params: { path: { event_id: id } },
+        }),
+      ),
+    onSuccess: () => {
+      toast.success("Job queued again");
+      queryClient.invalidateQueries({ queryKey: ["admin", "dead-events"] });
+    },
+    onError: (e) => toast.error(e.message),
+  });
+  const columns = useMemo<ColumnDef<DeadEvent, unknown>[]>(
+    () => [
+      {
+        accessorKey: "topic",
+        header: "Job",
+        cell: ({ row }) => <code className="font-mono text-code">{row.original.topic}</code>,
+      },
+      {
+        accessorKey: "last_error",
+        header: "Last error",
+        cell: ({ row }) => (
+          <span className="line-clamp-2 max-w-md text-muted-foreground">
+            {row.original.last_error ?? "—"}
+          </span>
+        ),
+      },
+      { accessorKey: "attempts", header: "Attempts", meta: { numeric: true } },
+      {
+        accessorKey: "created_at",
+        header: "Created",
+        cell: ({ row }) => (
+          <span className="whitespace-nowrap text-muted-foreground">
+            {formatDateTimeEat(row.original.created_at)}
+          </span>
+        ),
+      },
+      {
+        id: "actions",
+        enableSorting: false,
+        header: () => <span className="sr-only">Actions</span>,
+        cell: ({ row }) => (
+          <div className="text-right">
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={retry.isPending}
+              onClick={() => retry.mutate(row.original.id)}
+            >
+              <RotateCcw data-icon="inline-start" /> Retry
+            </Button>
+          </div>
+        ),
+      },
+    ],
+    [retry],
+  );
+  if (jobs.isPending) return <Skeleton className="h-24" />;
+  if (jobs.isError) return null;
+  return (
+    <DataTable
+      columns={columns}
+      data={jobs.data}
+      empty={
+        <Empty className="border border-border bg-card">
+          <EmptyHeader>
+            <EmptyTitle>No failed jobs</EmptyTitle>
+            <EmptyDescription>
+              Every background job has been delivered or is still being retried.
+            </EmptyDescription>
+          </EmptyHeader>
+        </Empty>
+      }
+    />
+  );
+}
+
+/* ----------------------------------------------------------------- Audit log */
+
+const actionFilters = [
+  { value: "", label: "All actions" },
+  { value: "user.", label: "Accounts and sign-ins" },
+  { value: "organization.", label: "Organisations" },
+  { value: "member.", label: "Members and invitations" },
+  { value: "verification.", label: "Verification" },
+  { value: "project.", label: "Projects" },
+  { value: "api_key.", label: "API keys" },
+  { value: "platform.", label: "Staff roles" },
+  { value: "system.", label: "System" },
+];
+
+const organizationColumn: ColumnDef<AuditEntry, unknown> = {
+  id: "organization",
+  accessorFn: (e) => e.organization_name ?? "",
+  header: "Organisation",
+  cell: ({ row }) =>
+    row.original.organization_id && row.original.organization_name ? (
+      <Link
+        href={`/admin/organizations/${row.original.organization_id}` as Route}
+        className="hover:text-primary hover:underline"
+      >
+        {row.original.organization_name}
+      </Link>
+    ) : (
+      <span className="text-muted-foreground">—</span>
+    ),
+};
+
+export function AuditLogView({ organizationId }: { organizationId?: string }) {
+  const [action, setAction] = useState("");
+  const log = useInfiniteQuery({
+    queryKey: ["admin", "audit", action, organizationId ?? ""],
+    initialPageParam: undefined as string | undefined,
+    queryFn: async ({ pageParam }) =>
+      unwrap(
+        await browserApi.GET("/v1/admin/audit-logs", {
+          params: {
+            query: {
+              action: action || undefined,
+              organization_id: organizationId,
+              before: pageParam,
+              limit: 50,
+            },
+          },
+        }),
+      ),
+    getNextPageParam: (page) => page.next_before ?? undefined,
+  });
+  const entries = log.data?.pages.flatMap((p) => p.entries) ?? [];
+  const columns = useMemo<ColumnDef<AuditEntry, unknown>[]>(
+    () => [
+      {
+        accessorKey: "occurred_at",
+        header: "Time (EAT)",
+        cell: ({ row }) => (
+          <span className="whitespace-nowrap text-muted-foreground">
+            {formatDateTimeEat(row.original.occurred_at).replace(" EAT", "")}
+          </span>
+        ),
+      },
+      {
+        accessorKey: "action",
+        header: "Action",
+        cell: ({ row }) => <code className="font-mono text-code">{row.original.action}</code>,
+      },
+      {
+        id: "actor",
+        accessorFn: (e) => e.actor_name ?? e.actor_type,
+        header: "By",
+        cell: ({ row }) =>
+          row.original.actor_id && row.original.actor_name ? (
+            <Link
+              href={`/admin/users/${row.original.actor_id}` as Route}
+              className="hover:text-primary hover:underline"
+            >
+              {row.original.actor_name}
+            </Link>
+          ) : (
+            <span className="text-muted-foreground">{roleLabel(row.original.actor_type)}</span>
+          ),
+      },
+      ...(organizationId ? [] : [organizationColumn]),
+      {
+        accessorKey: "ip_address",
+        header: "IP",
+        cell: ({ row }) => (
+          <span className="amount text-muted-foreground">{row.original.ip_address ?? "—"}</span>
+        ),
+      },
+    ],
+    [organizationId],
+  );
+  return (
+    <div className="grid gap-4">
+      <div className="w-64">
+        <OptionSelect
+          value={action}
+          onValueChange={setAction}
+          options={actionFilters}
+          placeholder="All actions"
+        />
+      </div>
+      {log.isPending ? (
+        <Skeleton className="h-64" />
+      ) : log.isError ? (
+        <Alert variant="destructive">
+          <AlertDescription>{log.error.message}</AlertDescription>
+        </Alert>
+      ) : (
+        <>
+          <DataTable
+            columns={columns}
+            data={entries}
+            pageSize={entries.length || 1}
+            empty={
+              <Empty className="border border-border bg-card">
+                <EmptyHeader>
+                  <EmptyMedia variant="icon">
+                    <RotateCcw />
+                  </EmptyMedia>
+                  <EmptyTitle>No matching entries</EmptyTitle>
+                </EmptyHeader>
+              </Empty>
+            }
+          />
+          {log.hasNextPage ? (
+            <div className="flex justify-center">
+              <Button
+                variant="outline"
+                onClick={() => log.fetchNextPage()}
+                disabled={log.isFetchingNextPage}
+              >
+                {log.isFetchingNextPage ? <Spinner data-icon="inline-start" /> : null}
+                Load older entries
+              </Button>
+            </div>
+          ) : entries.length > 0 ? (
+            <p className="text-center text-caption text-muted-foreground">
+              That&apos;s everything.
+            </p>
+          ) : null}
+        </>
+      )}
+      <Badge variant="outline" className="sr-only">
+        {entries.length} entries
+      </Badge>
+    </div>
+  );
+}

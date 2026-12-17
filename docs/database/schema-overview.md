@@ -17,6 +17,7 @@ PostgreSQL 15+ (developed on 17). All timestamps are `timestamptz` and sessions 
 | `20261217000009_organization_invitations.sql` | `verification_documents` | Document metadata and SHA-256 per verification; file in object storage under an app-generated key; replaced documents are superseded, never deleted; PDF/JPEG/PNG ≤ 10 MB |
 | `organization_invitations` |
 | `20261218000010_verification_documents.sql` | `verification_documents`; one verification record per organisation |
+| `20261218000011_suspensions.sql` | Suspension timestamp and reason on `organizations` and `users`; audit and failed-job indexes |
 
 ## Tables
 

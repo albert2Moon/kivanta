@@ -129,7 +129,37 @@ pub fn build_router(state: AppState) -> Router {
         .route("/credentials/introspect", get(credentials::introspect))
         .route("/admin/organizations", get(admin::organizations))
         .route("/admin/users", get(admin::users))
-        .route("/admin/system/outbox", get(admin::outbox));
+        .route("/admin/system/outbox", get(admin::outbox))
+        .route(
+            "/admin/organizations/{organization_id}",
+            get(admin::organization_detail),
+        )
+        .route(
+            "/admin/organizations/{organization_id}/suspension",
+            post(admin::organization_suspension),
+        )
+        .route("/admin/users/{user_id}", get(admin::user_detail))
+        .route(
+            "/admin/users/{user_id}/suspension",
+            post(admin::user_suspension),
+        )
+        .route(
+            "/admin/users/{user_id}/sessions/revoke",
+            post(admin::user_revoke_sessions),
+        )
+        .route("/admin/projects", get(admin::projects))
+        .route(
+            "/admin/projects/{project_id}/live-access",
+            post(admin::project_live_access),
+        )
+        .route("/admin/staff", get(admin::staff).post(admin::grant_staff))
+        .route("/admin/staff/{user_id}/{role}", delete(admin::revoke_staff))
+        .route("/admin/audit-logs", get(admin::audit_logs))
+        .route("/admin/system/dead-events", get(admin::dead_events))
+        .route(
+            "/admin/system/dead-events/{event_id}/retry",
+            post(admin::retry_event),
+        );
 
     let request_id = HeaderName::from_static(REQUEST_ID);
     let middleware = ServiceBuilder::new()

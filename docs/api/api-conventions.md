@@ -63,6 +63,17 @@
 | GET | `/v1/admin/verifications`, `/v1/admin/verifications/{id}` | session + `platform.organizations.read` |
 | GET | `/v1/admin/verifications/{id}/documents/{document_id}` | session + `platform.verification.review` (audited) |
 | POST | `/v1/admin/verifications/{id}/decision` | session + `platform.verification.review` |
+| GET | `/v1/admin/organizations/{id}` | session + `platform.organizations.read` |
+| POST | `/v1/admin/organizations/{id}/suspension` | session + `platform.organizations.manage` |
+| GET | `/v1/admin/users/{id}` | session + `platform.users.read` |
+| POST | `/v1/admin/users/{id}/suspension`, `/v1/admin/users/{id}/sessions/revoke` | session + `platform.users.manage` |
+| GET | `/v1/admin/projects` | session + `platform.organizations.read` |
+| POST | `/v1/admin/projects/{id}/live-access` | session + `platform.organizations.manage` |
+| GET | `/v1/admin/staff` | session + `platform.users.read` |
+| POST, DELETE | `/v1/admin/staff`, `/v1/admin/staff/{user_id}/{role}` | session + `platform.system.manage` |
+| GET | `/v1/admin/audit-logs` | session + `platform.audit.read` (filters: `action` prefix, `organization_id`, `actor_id`, `target_id`; paged with `before`) |
+| GET | `/v1/admin/system/dead-events` | session + `platform.system.manage` |
+| POST | `/v1/admin/system/dead-events/{id}/retry` | session + `platform.system.manage` |
 | GET, POST | `/v1/projects` | session + permission |
 | GET | `/v1/projects/{id}` | session + permission |
 | GET, POST | `/v1/projects/{id}/api-keys` | session + permission |

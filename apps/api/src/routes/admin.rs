@@ -7,9 +7,22 @@ use kivanta_identity::User;
 use kivanta_organizations::OrganizationAdminView;
 use kivanta_outbox::OutboxStats;
 
+use axum::http::StatusCode;
+use kivanta_access::{StaffMember, StaffRole};
+use kivanta_audit::{AuditEvent, AuditPage, AuditSearch, actions};
+use kivanta_core::Error;
+use kivanta_organizations::admin::{
+    self as org_admin, OrganizationDetail, SuspensionInput, UserDetail,
+};
+use kivanta_outbox::DeadEvent;
+use kivanta_projects::admin::{self as project_admin, LiveAccessInput, ProjectAdminView};
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use uuid::Uuid;
+
 use crate::{
     error::{ApiResult, ErrorBody},
-    extract::{CurrentUser, Json, Query},
+    extract::{CurrentUser, Json, Path, Query},
     routes::{Data, PageQuery},
     state::AppState,
 };
@@ -66,4 +79,256 @@ pub async fn outbox(
     )
     .await?;
     Ok(Data::new(kivanta_outbox::stats(&state.db).await?))
+}
+
+/* ------------------------------------------------------------- Control tools */
+
+async fn platform(
+    state: &AppState,
+    current: &CurrentUser,
+    permission: PlatformPermission,
+) -> ApiResult<()> {
+    kivanta_access::require_platform_permission(&state.db, current.user.id, permission).await?;
+    Ok(())
+}
+
+#[utoipa::path(get, operation_id = "admin_organization_detail", path = "/v1/admin/organizations/{organization_id}", tag = "admin",
+    security(("session" = [])), params(("organization_id" = Uuid, Path)),
+    responses((status = 200, body = Data<OrganizationDetail>), (status = 404, body = ErrorBody)))]
+pub async fn organization_detail(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<Data<OrganizationDetail>>> {
+    platform(&state, &current, PlatformPermission::OrganizationsRead).await?;
+    Ok(Data::new(
+        org_admin::organization_detail(&state.db, id).await?,
+    ))
+}
+
+/// Suspend (reason required) or reactivate an organisation. While suspended its
+/// members lose access and its API keys stop working.
+#[utoipa::path(post, operation_id = "admin_organization_suspension", path = "/v1/admin/organizations/{organization_id}/suspension", tag = "admin",
+    security(("session" = [])), params(("organization_id" = Uuid, Path)), request_body = SuspensionInput,
+    responses((status = 200, body = Data<OrganizationDetail>), (status = 409, body = ErrorBody), (status = 422, body = ErrorBody), (status = 403, body = ErrorBody)))]
+pub async fn organization_suspension(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path(id): Path<Uuid>,
+    Json(input): Json<SuspensionInput>,
+) -> ApiResult<Json<Data<OrganizationDetail>>> {
+    platform(&state, &current, PlatformPermission::OrganizationsManage).await?;
+    Ok(Data::new(
+        org_admin::set_organization_suspension(&state.db, current.user.id, id, input, &current.ctx)
+            .await?,
+    ))
+}
+
+#[utoipa::path(get, operation_id = "admin_user_detail", path = "/v1/admin/users/{user_id}", tag = "admin",
+    security(("session" = [])), params(("user_id" = Uuid, Path)),
+    responses((status = 200, body = Data<UserDetail>), (status = 404, body = ErrorBody)))]
+pub async fn user_detail(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<Data<UserDetail>>> {
+    platform(&state, &current, PlatformPermission::UsersRead).await?;
+    Ok(Data::new(org_admin::user_detail(&state.db, id).await?))
+}
+
+/// Suspend (reason required; signs them out everywhere) or restore a user.
+#[utoipa::path(post, operation_id = "admin_user_suspension", path = "/v1/admin/users/{user_id}/suspension", tag = "admin",
+    security(("session" = [])), params(("user_id" = Uuid, Path)), request_body = SuspensionInput,
+    responses((status = 200, body = Data<UserDetail>), (status = 409, body = ErrorBody), (status = 422, body = ErrorBody), (status = 403, body = ErrorBody)))]
+pub async fn user_suspension(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path(id): Path<Uuid>,
+    Json(input): Json<SuspensionInput>,
+) -> ApiResult<Json<Data<UserDetail>>> {
+    platform(&state, &current, PlatformPermission::UsersManage).await?;
+    Ok(Data::new(
+        org_admin::set_user_suspension(&state.db, current.user.id, id, input, &current.ctx).await?,
+    ))
+}
+
+#[derive(Serialize, utoipa::ToSchema)]
+pub struct SessionsEnded {
+    pub ended: u64,
+}
+
+/// Sign a user out of every device.
+#[utoipa::path(post, operation_id = "admin_user_revoke_sessions", path = "/v1/admin/users/{user_id}/sessions/revoke", tag = "admin",
+    security(("session" = [])), params(("user_id" = Uuid, Path)),
+    responses((status = 200, body = Data<SessionsEnded>), (status = 403, body = ErrorBody), (status = 404, body = ErrorBody)))]
+pub async fn user_revoke_sessions(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<Data<SessionsEnded>>> {
+    platform(&state, &current, PlatformPermission::UsersManage).await?;
+    let ended =
+        org_admin::revoke_user_sessions(&state.db, current.user.id, id, &current.ctx).await?;
+    Ok(Data::new(SessionsEnded { ended }))
+}
+
+#[derive(Debug, Deserialize, utoipa::IntoParams)]
+pub struct ProjectsQuery {
+    pub organization_id: Option<Uuid>,
+}
+
+#[utoipa::path(get, operation_id = "admin_projects", path = "/v1/admin/projects", tag = "admin",
+    security(("session" = [])), params(ProjectsQuery),
+    responses((status = 200, body = Data<Vec<ProjectAdminView>>), (status = 404, body = ErrorBody)))]
+pub async fn projects(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Query(query): Query<ProjectsQuery>,
+) -> ApiResult<Json<Data<Vec<ProjectAdminView>>>> {
+    platform(&state, &current, PlatformPermission::OrganizationsRead).await?;
+    Ok(Data::new(
+        project_admin::list(&state.db, query.organization_id).await?,
+    ))
+}
+
+/// Approve or revoke live access for a project. Approval needs a verified
+/// organisation; revoking stops the project's live keys immediately.
+#[utoipa::path(post, operation_id = "admin_project_live_access", path = "/v1/admin/projects/{project_id}/live-access", tag = "admin",
+    security(("session" = [])), params(("project_id" = Uuid, Path)), request_body = LiveAccessInput,
+    responses((status = 200, body = Data<ProjectAdminView>), (status = 409, body = ErrorBody), (status = 403, body = ErrorBody), (status = 404, body = ErrorBody)))]
+pub async fn project_live_access(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path(id): Path<Uuid>,
+    Json(input): Json<LiveAccessInput>,
+) -> ApiResult<Json<Data<ProjectAdminView>>> {
+    platform(&state, &current, PlatformPermission::OrganizationsManage).await?;
+    Ok(Data::new(
+        project_admin::set_live_access(&state.db, current.user.id, id, input, &current.ctx).await?,
+    ))
+}
+
+#[utoipa::path(get, operation_id = "admin_staff", path = "/v1/admin/staff", tag = "admin",
+    security(("session" = [])),
+    responses((status = 200, body = Data<Vec<StaffMember>>), (status = 404, body = ErrorBody)))]
+pub async fn staff(
+    State(state): State<AppState>,
+    current: CurrentUser,
+) -> ApiResult<Json<Data<Vec<StaffMember>>>> {
+    platform(&state, &current, PlatformPermission::UsersRead).await?;
+    Ok(Data::new(kivanta_access::list_staff(&state.db).await?))
+}
+
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+pub struct GrantStaffInput {
+    /// Email of an existing Kivanta account.
+    pub email: String,
+    pub role: StaffRole,
+}
+
+/// Give an existing account a platform role.
+#[utoipa::path(post, operation_id = "admin_grant_staff", path = "/v1/admin/staff", tag = "admin",
+    security(("session" = [])), request_body = GrantStaffInput,
+    responses((status = 200, body = Data<Vec<StaffMember>>), (status = 404, body = ErrorBody), (status = 403, body = ErrorBody)))]
+pub async fn grant_staff(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Json(input): Json<GrantStaffInput>,
+) -> ApiResult<Json<Data<Vec<StaffMember>>>> {
+    platform(&state, &current, PlatformPermission::SystemManage).await?;
+    let email = kivanta_core::validation::normalize_email(&input.email);
+    let user_id: Uuid = sqlx::query_scalar("SELECT id FROM users WHERE email = $1")
+        .bind(&email)
+        .fetch_optional(&state.db)
+        .await?
+        .ok_or(Error::NotFound("account with that email"))?;
+    kivanta_access::grant_platform_role(
+        &state.db,
+        user_id,
+        input.role.as_str(),
+        Some(current.user.id),
+    )
+    .await?;
+    kivanta_audit::record(
+        &state.db,
+        &AuditEvent::by_user(current.user.id, actions::PLATFORM_ROLE_GRANTED)
+            .target("user", user_id)
+            .context(&current.ctx)
+            .metadata(json!({ "role": input.role })),
+    )
+    .await?;
+    Ok(Data::new(kivanta_access::list_staff(&state.db).await?))
+}
+
+/// Remove a platform role. You can't remove your own, or the last super admin.
+#[utoipa::path(delete, operation_id = "admin_revoke_staff", path = "/v1/admin/staff/{user_id}/{role}", tag = "admin",
+    security(("session" = [])), params(("user_id" = Uuid, Path), ("role" = inline(StaffRole), Path)),
+    responses((status = 204), (status = 409, body = ErrorBody), (status = 404, body = ErrorBody), (status = 403, body = ErrorBody)))]
+pub async fn revoke_staff(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path((user_id, role)): Path<(Uuid, StaffRole)>,
+) -> ApiResult<StatusCode> {
+    platform(&state, &current, PlatformPermission::SystemManage).await?;
+    kivanta_access::revoke_platform_role(&state.db, current.user.id, user_id, role.as_str())
+        .await?;
+    kivanta_audit::record(
+        &state.db,
+        &AuditEvent::by_user(current.user.id, actions::PLATFORM_ROLE_REVOKED)
+            .target("user", user_id)
+            .context(&current.ctx)
+            .metadata(json!({ "role": role })),
+    )
+    .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Platform-wide audit log, newest first.
+#[utoipa::path(get, operation_id = "admin_audit_logs", path = "/v1/admin/audit-logs", tag = "admin",
+    security(("session" = [])), params(AuditSearch),
+    responses((status = 200, body = Data<AuditPage>), (status = 404, body = ErrorBody), (status = 403, body = ErrorBody)))]
+pub async fn audit_logs(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Query(filter): Query<AuditSearch>,
+) -> ApiResult<Json<Data<AuditPage>>> {
+    platform(&state, &current, PlatformPermission::AuditRead).await?;
+    Ok(Data::new(kivanta_audit::search(&state.db, &filter).await?))
+}
+
+/// Background jobs that exhausted their retries.
+#[utoipa::path(get, operation_id = "admin_dead_events", path = "/v1/admin/system/dead-events", tag = "admin",
+    security(("session" = [])),
+    responses((status = 200, body = Data<Vec<DeadEvent>>), (status = 404, body = ErrorBody), (status = 403, body = ErrorBody)))]
+pub async fn dead_events(
+    State(state): State<AppState>,
+    current: CurrentUser,
+) -> ApiResult<Json<Data<Vec<DeadEvent>>>> {
+    platform(&state, &current, PlatformPermission::SystemManage).await?;
+    Ok(Data::new(
+        kivanta_outbox::dead_events(&state.db, 100).await?,
+    ))
+}
+
+/// Put a failed job back in the queue with a fresh set of attempts.
+#[utoipa::path(post, operation_id = "admin_retry_event", path = "/v1/admin/system/dead-events/{event_id}/retry", tag = "admin",
+    security(("session" = [])), params(("event_id" = Uuid, Path)),
+    responses((status = 204), (status = 404, body = ErrorBody), (status = 403, body = ErrorBody)))]
+pub async fn retry_event(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path(id): Path<Uuid>,
+) -> ApiResult<StatusCode> {
+    platform(&state, &current, PlatformPermission::SystemManage).await?;
+    if !kivanta_outbox::retry(&state.db, id).await? {
+        return Err(Error::NotFound("failed job").into());
+    }
+    kivanta_audit::record(
+        &state.db,
+        &AuditEvent::by_user(current.user.id, actions::SYSTEM_EVENT_RETRIED)
+            .target("outbox_event", id)
+            .context(&current.ctx),
+    )
+    .await?;
+    Ok(StatusCode::NO_CONTENT)
 }

@@ -2,6 +2,8 @@
 
 import type { Schemas, User } from "@kivanta/api-client";
 import type { ColumnDef } from "@tanstack/react-table";
+import type { Route } from "next";
+import Link from "next/link";
 
 import { DataTable } from "@/components/kivanta/data-table";
 import { StateLabel } from "@/components/kivanta/status-text";
@@ -14,7 +16,14 @@ const userColumns: ColumnDef<User, unknown>[] = [
   {
     accessorKey: "full_name",
     header: "Name",
-    cell: ({ row }) => <span className="font-medium">{row.original.full_name}</span>,
+    cell: ({ row }) => (
+      <Link
+        href={`/admin/users/${row.original.id}` as Route}
+        className="font-medium hover:text-primary hover:underline"
+      >
+        {row.original.full_name}
+      </Link>
+    ),
   },
   {
     accessorKey: "email",
@@ -58,7 +67,14 @@ const orgColumns: ColumnDef<OrgRow, unknown>[] = [
     id: "name",
     accessorFn: (r) => r.organization.name,
     header: "Name",
-    cell: ({ row }) => <span className="font-medium">{row.original.organization.name}</span>,
+    cell: ({ row }) => (
+      <Link
+        href={`/admin/organizations/${row.original.organization.id}` as Route}
+        className="font-medium hover:text-primary hover:underline"
+      >
+        {row.original.organization.name}
+      </Link>
+    ),
   },
   {
     id: "kind",

@@ -8,7 +8,7 @@
 
 use chrono::{DateTime, Utc};
 use kivanta_core::{RequestContext, Result, text_enum};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
 
@@ -47,6 +47,16 @@ pub mod actions {
     pub const VERIFICATION_SUBMITTED: &str = "verification.submitted";
     pub const VERIFICATION_APPROVED: &str = "verification.approved";
     pub const VERIFICATION_REJECTED: &str = "verification.rejected";
+    pub const ORGANIZATION_SUSPENDED: &str = "organization.suspended";
+    pub const ORGANIZATION_REACTIVATED: &str = "organization.reactivated";
+    pub const USER_SUSPENDED: &str = "user.suspended";
+    pub const USER_RESTORED: &str = "user.restored";
+    pub const USER_SESSIONS_REVOKED: &str = "user.sessions_revoked";
+    pub const PROJECT_LIVE_ENABLED: &str = "project.live_enabled";
+    pub const PROJECT_LIVE_DISABLED: &str = "project.live_disabled";
+    pub const PLATFORM_ROLE_GRANTED: &str = "platform.role_granted";
+    pub const PLATFORM_ROLE_REVOKED: &str = "platform.role_revoked";
+    pub const SYSTEM_EVENT_RETRIED: &str = "system.event_retried";
 }
 
 #[derive(Debug, Clone)]
@@ -182,4 +192,92 @@ fn truncate(s: &str, max_chars: usize) -> &str {
         Some((idx, _)) => &s[..idx],
         None => s,
     }
+}
+
+/// Filters for the platform-wide audit search. All optional; results are newest
+/// first and paged with `before` (the `occurred_at` of the last entry seen).
+#[derive(Debug, Clone, Default, Deserialize, utoipa::IntoParams)]
+pub struct AuditSearch {
+    /// Matches actions that start with this text, e.g. `verification.` or `user.login`.
+    pub action: Option<String>,
+    pub organization_id: Option<Uuid>,
+    pub actor_id: Option<Uuid>,
+    pub target_id: Option<Uuid>,
+    pub before: Option<DateTime<Utc>>,
+    /// 1–100, default 50.
+    pub limit: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize, sqlx::FromRow, utoipa::ToSchema)]
+pub struct AuditSearchEntry {
+    pub id: Uuid,
+    pub occurred_at: DateTime<Utc>,
+    pub actor_type: ActorType,
+    pub actor_id: Option<Uuid>,
+    pub actor_name: Option<String>,
+    pub actor_email: Option<String>,
+    pub organization_id: Option<Uuid>,
+    pub organization_name: Option<String>,
+    pub action: String,
+    pub target_type: Option<String>,
+    pub target_id: Option<Uuid>,
+    pub request_id: Option<String>,
+    pub ip_address: Option<String>,
+    pub metadata: Value,
+}
+
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+pub struct AuditPage {
+    pub entries: Vec<AuditSearchEntry>,
+    /// Pass as `before` to load older entries; null when there are no more.
+    pub next_before: Option<DateTime<Utc>>,
+}
+
+/// Platform-wide search. Callers must hold `platform.audit.read`.
+pub async fn search(pool: &sqlx::PgPool, filter: &AuditSearch) -> Result<AuditPage> {
+    let limit = filter.limit.unwrap_or(50).clamp(1, 100);
+    let action = filter
+        .action
+        .as_deref()
+        .map(str::trim)
+        .filter(|a| !a.is_empty())
+        .map(|a| {
+            a.chars()
+                .filter(|c| c.is_ascii_lowercase() || *c == '_' || *c == '.')
+                .collect::<String>()
+        });
+    let entries = sqlx::query_as::<_, AuditSearchEntry>(
+        "SELECT a.id, a.occurred_at, a.actor_type, a.actor_id, u.full_name AS actor_name, u.email AS actor_email,
+                a.organization_id, o.name AS organization_name, a.action, a.target_type, a.target_id,
+                a.request_id, regexp_replace(host(a.ip_address), '^::ffff:', '') AS ip_address, a.metadata
+           FROM audit_logs a
+      LEFT JOIN users u ON a.actor_type = 'user' AND u.id = a.actor_id
+      LEFT JOIN organizations o ON o.id = a.organization_id
+          WHERE ($1::text IS NULL OR a.action LIKE $1 || '%')
+            AND ($2::uuid IS NULL OR a.organization_id = $2)
+            AND ($3::uuid IS NULL OR a.actor_id = $3)
+            AND ($4::uuid IS NULL OR a.target_id = $4)
+            AND ($5::timestamptz IS NULL OR a.occurred_at < $5)
+          ORDER BY a.occurred_at DESC
+          LIMIT $6",
+    )
+    .bind(action)
+    .bind(filter.organization_id)
+    .bind(filter.actor_id)
+    .bind(filter.target_id)
+    .bind(filter.before)
+    .bind(limit + 1)
+    .fetch_all(pool)
+    .await?;
+    let has_more = entries.len() as i64 > limit;
+    let entries: Vec<_> = entries.into_iter().take(limit as usize).collect();
+    let next_before = if has_more {
+        entries.last().map(|e| e.occurred_at)
+    } else {
+        None
+    };
+    Ok(AuditPage {
+        entries,
+        next_before,
+    })
 }

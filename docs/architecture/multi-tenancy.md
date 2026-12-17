@@ -40,6 +40,19 @@ users ──< platform_role_assignments (platform staff only)
 - Members with `members.manage` can change roles or remove members, except the owner's membership and their own. Removal takes effect immediately, because every permission check requires an active membership.
 - Every step is audited: `member.invited`, `member.invitation_resent`, `member.invitation_revoked`, `member.joined`, `member.role_changed` and `member.removed`.
 
+## Control (platform staff)
+
+| Role | Can do |
+|---|---|
+| `platform_support` | Read everything in Control: organisations, users, projects, staff, verification queue, audit log |
+| `platform_super_admin` | Additionally: open verification documents and decide, suspend and restore organisations and users, sign users out everywhere, approve or revoke live access, grant and remove staff roles, retry failed jobs |
+
+- **Suspending an organisation** (reason required) blocks its members and API keys immediately, because every check requires an active organisation. Reactivating restores both.
+- **Suspending a user** (reason required) ends all their sessions and blocks sign-in. You can't suspend yourself.
+- **Live access** for a project can only be approved for a verified organisation. Revoking it stops that project's live keys immediately; test keys are unaffected.
+- **Staff roles** are granted to existing accounts by email. Nobody can remove their own role, and the last super admin can't be removed.
+- Every action is audited (`organization.suspended`/`reactivated`, `user.suspended`/`restored`/`sessions_revoked`, `project.live_enabled`/`live_disabled`, `platform.role_granted`/`revoked`, `system.event_retried`).
+
 ## Verification review
 
 - Organisations (owner/admin, `verification.submit`) upload documents while the verification is not started or was rejected, then submit. Documents are locked while under review or approved.

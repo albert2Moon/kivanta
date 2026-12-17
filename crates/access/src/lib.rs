@@ -223,7 +223,92 @@ pub async fn grant_platform_role(
     .bind(granted_by)
     .execute(pool)
     .await?;
-    let _ = result;
+    if result.rows_affected() == 0 {
+        let exists: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM roles WHERE key = $1 AND scope = 'platform')",
+        )
+        .bind(role_key)
+        .fetch_one(pool)
+        .await?;
+        if !exists {
+            return Err(Error::validation("role", "isn't a platform role"));
+        }
+    }
+    Ok(())
+}
+
+text_enum! {
+    /// Platform roles that can be granted to staff.
+    pub enum StaffRole {
+        SuperAdmin => "platform_super_admin",
+        Support => "platform_support",
+    }
+}
+
+/// A platform staff role assignment.
+#[derive(Debug, Clone, Serialize, sqlx::FromRow, utoipa::ToSchema)]
+pub struct StaffMember {
+    pub user_id: Uuid,
+    pub full_name: String,
+    pub email: String,
+    pub role: String,
+    pub granted_at: chrono::DateTime<chrono::Utc>,
+    pub granted_by_name: Option<String>,
+}
+
+pub async fn list_staff(pool: &PgPool) -> Result<Vec<StaffMember>> {
+    Ok(sqlx::query_as::<_, StaffMember>(
+        "SELECT u.id AS user_id, u.full_name, u.email, r.key AS role, a.created_at AS granted_at,
+                g.full_name AS granted_by_name
+           FROM platform_role_assignments a
+           JOIN users u ON u.id = a.user_id
+           JOIN roles r ON r.id = a.role_id
+      LEFT JOIN users g ON g.id = a.granted_by
+          ORDER BY a.created_at",
+    )
+    .fetch_all(pool)
+    .await?)
+}
+
+/// Removes a platform role. Refuses to remove your own roles or the last super admin.
+pub async fn revoke_platform_role(
+    pool: &PgPool,
+    actor_id: Uuid,
+    user_id: Uuid,
+    role_key: &str,
+) -> Result<()> {
+    if actor_id == user_id {
+        return Err(Error::PreconditionFailed(
+            "you can't remove your own staff role".into(),
+        ));
+    }
+    let mut tx = pool.begin().await?;
+    if role_key == roles::PLATFORM_SUPER_ADMIN {
+        // Lock the super admin assignments so two concurrent revokes can't both pass.
+        let admins: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT a.user_id FROM platform_role_assignments a JOIN roles r ON r.id = a.role_id
+              WHERE r.key = 'platform_super_admin' FOR UPDATE OF a",
+        )
+        .fetch_all(&mut *tx)
+        .await?;
+        if admins.len() <= 1 && admins.contains(&user_id) {
+            return Err(Error::PreconditionFailed(
+                "Kivanta needs at least one super admin".into(),
+            ));
+        }
+    }
+    let removed = sqlx::query(
+        "DELETE FROM platform_role_assignments a USING roles r
+          WHERE r.id = a.role_id AND a.user_id = $1 AND r.key = $2 AND r.scope = 'platform'",
+    )
+    .bind(user_id)
+    .bind(role_key)
+    .execute(&mut *tx)
+    .await?;
+    if removed.rows_affected() == 0 {
+        return Err(Error::NotFound("staff role"));
+    }
+    tx.commit().await?;
     Ok(())
 }
 

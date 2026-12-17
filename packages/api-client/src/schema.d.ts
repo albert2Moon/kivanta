@@ -38,6 +38,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/audit-logs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Platform-wide audit log, newest first. */
+        get: operations["admin_audit_logs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/organizations": {
         parameters: {
             query?: never;
@@ -48,6 +65,146 @@ export interface paths {
         get: operations["admin_organizations"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/organizations/{organization_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["admin_organization_detail"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/organizations/{organization_id}/suspension": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Suspend (reason required) or reactivate an organisation. While suspended its
+         *     members lose access and its API keys stop working.
+         */
+        post: operations["admin_organization_suspension"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/projects": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["admin_projects"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/projects/{project_id}/live-access": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve or revoke live access for a project. Approval needs a verified
+         *     organisation; revoking stops the project's live keys immediately.
+         */
+        post: operations["admin_project_live_access"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/staff": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["admin_staff"];
+        put?: never;
+        /** Give an existing account a platform role. */
+        post: operations["admin_grant_staff"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/staff/{user_id}/{role}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove a platform role. You can't remove your own, or the last super admin. */
+        delete: operations["admin_revoke_staff"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/system/dead-events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Background jobs that exhausted their retries. */
+        get: operations["admin_dead_events"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/system/dead-events/{event_id}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Put a failed job back in the queue with a fresh set of attempts. */
+        post: operations["admin_retry_event"];
         delete?: never;
         options?: never;
         head?: never;
@@ -81,6 +238,56 @@ export interface paths {
         get: operations["admin_users"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/users/{user_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["admin_user_detail"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/users/{user_id}/sessions/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Sign a user out of every device. */
+        post: operations["admin_user_revoke_sessions"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/users/{user_id}/suspension": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Suspend (reason required; signs them out everywhere) or restore a user. */
+        post: operations["admin_user_suspension"];
         delete?: never;
         options?: never;
         head?: never;
@@ -721,6 +928,35 @@ export interface components {
             target_id?: string | null;
             target_type?: string | null;
         };
+        AuditPage: {
+            entries: components["schemas"]["AuditSearchEntry"][];
+            /**
+             * Format: date-time
+             * @description Pass as `before` to load older entries; null when there are no more.
+             */
+            next_before?: string | null;
+        };
+        AuditSearchEntry: {
+            action: string;
+            actor_email?: string | null;
+            /** Format: uuid */
+            actor_id?: string | null;
+            actor_name?: string | null;
+            actor_type: components["schemas"]["ActorType"];
+            /** Format: uuid */
+            id: string;
+            ip_address?: string | null;
+            metadata: unknown;
+            /** Format: date-time */
+            occurred_at: string;
+            /** Format: uuid */
+            organization_id?: string | null;
+            organization_name?: string | null;
+            request_id?: string | null;
+            /** Format: uuid */
+            target_id?: string | null;
+            target_type?: string | null;
+        };
         /**
          * @description A newly issued session. The token is returned once; clients must store it in
          *     an HttpOnly cookie (the web app does this server-side) and never in JS storage.
@@ -795,6 +1031,17 @@ export interface components {
                 /** Format: uuid */
                 project_id: string;
                 scopes: string[];
+            };
+        };
+        /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
+        Data_AuditPage: {
+            data: {
+                entries: components["schemas"]["AuditSearchEntry"][];
+                /**
+                 * Format: date-time
+                 * @description Pass as `before` to load older entries; null when there are no more.
+                 */
+                next_before?: string | null;
             };
         };
         /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
@@ -930,6 +1177,25 @@ export interface components {
             };
         };
         /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
+        Data_OrganizationDetail: {
+            data: {
+                created_by_email: string;
+                created_by_name: string;
+                /** @description Includes invited and removed members. */
+                members: components["schemas"]["Member"][];
+                organization: components["schemas"]["Organization"];
+                /** Format: date-time */
+                suspended_at?: string | null;
+                suspension_reason?: string | null;
+                /**
+                 * Format: uuid
+                 * @description Latest verification record, if one exists.
+                 */
+                verification_id?: string | null;
+                verification_review_status?: string | null;
+            };
+        };
+        /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
         Data_OutboxStats: {
             data: {
                 /** Format: int64 */
@@ -963,6 +1229,36 @@ export interface components {
             };
         };
         /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
+        Data_ProjectAdminView: {
+            data: {
+                /** Format: date-time */
+                created_at: string;
+                /** Format: uuid */
+                id: string;
+                /** Format: date-time */
+                live_enabled_at?: string | null;
+                /** Format: int64 */
+                live_keys: number;
+                name: string;
+                /** Format: uuid */
+                organization_id: string;
+                organization_name: string;
+                /** @description The organisation's verification status (`verified` is required for live access). */
+                organization_verification_status: string;
+                /** Format: int64 */
+                sandbox_keys: number;
+                slug: string;
+                status: components["schemas"]["ProjectStatus"];
+            };
+        };
+        /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
+        Data_SessionsEnded: {
+            data: {
+                /** Format: int64 */
+                ended: number;
+            };
+        };
+        /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
         Data_User: {
             /** @description A user account. Never includes the password hash. */
             data: {
@@ -978,6 +1274,19 @@ export interface components {
                 last_login_at?: string | null;
                 phone?: string | null;
                 status: components["schemas"]["UserStatus"];
+            };
+        };
+        /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
+        Data_UserDetail: {
+            data: {
+                /** Format: int64 */
+                active_sessions: number;
+                memberships: components["schemas"]["UserMembership"][];
+                platform_roles: string[];
+                /** Format: date-time */
+                suspended_at?: string | null;
+                suspension_reason?: string | null;
+                user: components["schemas"]["User"];
             };
         };
         /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
@@ -1020,6 +1329,26 @@ export interface components {
                 /** Format: uuid */
                 target_id?: string | null;
                 target_type?: string | null;
+            }[];
+        };
+        /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
+        Data_Vec_DeadEvent: {
+            data: {
+                /** Format: uuid */
+                aggregate_id: string;
+                aggregate_type: string;
+                /** Format: int32 */
+                attempts: number;
+                /** Format: date-time */
+                available_at: string;
+                /** Format: date-time */
+                created_at: string;
+                /** Format: uuid */
+                id: string;
+                last_error?: string | null;
+                /** Format: uuid */
+                organization_id?: string | null;
+                topic: string;
             }[];
         };
         /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
@@ -1090,6 +1419,42 @@ export interface components {
                 organization_id: string;
                 slug: string;
                 status: components["schemas"]["ProjectStatus"];
+            }[];
+        };
+        /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
+        Data_Vec_ProjectAdminView: {
+            data: {
+                /** Format: date-time */
+                created_at: string;
+                /** Format: uuid */
+                id: string;
+                /** Format: date-time */
+                live_enabled_at?: string | null;
+                /** Format: int64 */
+                live_keys: number;
+                name: string;
+                /** Format: uuid */
+                organization_id: string;
+                organization_name: string;
+                /** @description The organisation's verification status (`verified` is required for live access). */
+                organization_verification_status: string;
+                /** Format: int64 */
+                sandbox_keys: number;
+                slug: string;
+                status: components["schemas"]["ProjectStatus"];
+            }[];
+        };
+        /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
+        Data_Vec_StaffMember: {
+            data: {
+                email: string;
+                full_name: string;
+                /** Format: date-time */
+                granted_at: string;
+                granted_by_name?: string | null;
+                role: string;
+                /** Format: uuid */
+                user_id: string;
             }[];
         };
         /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
@@ -1204,6 +1569,24 @@ export interface components {
                 submitted_by_name?: string | null;
             };
         };
+        /** @description An event that exhausted its retries. */
+        DeadEvent: {
+            /** Format: uuid */
+            aggregate_id: string;
+            aggregate_type: string;
+            /** Format: int32 */
+            attempts: number;
+            /** Format: date-time */
+            available_at: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: uuid */
+            id: string;
+            last_error?: string | null;
+            /** Format: uuid */
+            organization_id?: string | null;
+            topic: string;
+        };
         /** @enum {string} */
         Decision: "approve" | "reject";
         DecisionInput: {
@@ -1236,6 +1619,11 @@ export interface components {
             /** @description Dotted path of the offending field, e.g. `email` or `data.business_name`. */
             field: string;
             message: string;
+        };
+        GrantStaffInput: {
+            /** @description Email of an existing Kivanta account. */
+            email: string;
+            role: components["schemas"]["StaffRole"];
         };
         HealthResponse: {
             service: string;
@@ -1272,6 +1660,9 @@ export interface components {
         };
         /** @enum {string} */
         InvitationState: "pending" | "accepted" | "revoked" | "expired";
+        LiveAccessInput: {
+            enabled: boolean;
+        };
         LoginInput: {
             email: string;
             /** Format: password */
@@ -1347,6 +1738,22 @@ export interface components {
             /** Format: int64 */
             project_count: number;
         };
+        OrganizationDetail: {
+            created_by_email: string;
+            created_by_name: string;
+            /** @description Includes invited and removed members. */
+            members: components["schemas"]["Member"][];
+            organization: components["schemas"]["Organization"];
+            /** Format: date-time */
+            suspended_at?: string | null;
+            suspension_reason?: string | null;
+            /**
+             * Format: uuid
+             * @description Latest verification record, if one exists.
+             */
+            verification_id?: string | null;
+            verification_review_status?: string | null;
+        };
         /** @enum {string} */
         OrganizationKind: "developer" | "business";
         /** @description An organization together with the caller's role in it. */
@@ -1396,6 +1803,26 @@ export interface components {
             slug: string;
             status: components["schemas"]["ProjectStatus"];
         };
+        ProjectAdminView: {
+            /** Format: date-time */
+            created_at: string;
+            /** Format: uuid */
+            id: string;
+            /** Format: date-time */
+            live_enabled_at?: string | null;
+            /** Format: int64 */
+            live_keys: number;
+            name: string;
+            /** Format: uuid */
+            organization_id: string;
+            organization_name: string;
+            /** @description The organisation's verification status (`verified` is required for live access). */
+            organization_verification_status: string;
+            /** Format: int64 */
+            sandbox_keys: number;
+            slug: string;
+            status: components["schemas"]["ProjectStatus"];
+        };
         /** @enum {string} */
         ProjectStatus: "active" | "archived";
         ReadinessChecks: {
@@ -1422,6 +1849,29 @@ export interface components {
                 [key: string]: string;
             };
         };
+        SessionsEnded: {
+            /** Format: int64 */
+            ended: number;
+        };
+        /** @description A platform staff role assignment. */
+        StaffMember: {
+            email: string;
+            full_name: string;
+            /** Format: date-time */
+            granted_at: string;
+            granted_by_name?: string | null;
+            role: string;
+            /** Format: uuid */
+            user_id: string;
+        };
+        /** @enum {string} */
+        StaffRole: "platform_super_admin" | "platform_support";
+        SuspensionInput: {
+            /** @description Required when suspending. Kept on record and in the audit log. */
+            reason?: string | null;
+            /** @description True to suspend, false to reactivate/restore. */
+            suspended: boolean;
+        };
         TokenInput: {
             token: string;
         };
@@ -1439,6 +1889,24 @@ export interface components {
             last_login_at?: string | null;
             phone?: string | null;
             status: components["schemas"]["UserStatus"];
+        };
+        UserDetail: {
+            /** Format: int64 */
+            active_sessions: number;
+            memberships: components["schemas"]["UserMembership"][];
+            platform_roles: string[];
+            /** Format: date-time */
+            suspended_at?: string | null;
+            suspension_reason?: string | null;
+            user: components["schemas"]["User"];
+        };
+        UserMembership: {
+            /** Format: uuid */
+            organization_id: string;
+            organization_kind: components["schemas"]["OrganizationKind"];
+            organization_name: string;
+            role: string;
+            status: string;
         };
         /** @enum {string} */
         UserStatus: "active" | "suspended" | "disabled";
@@ -1563,6 +2031,50 @@ export interface operations {
             };
         };
     };
+    admin_audit_logs: {
+        parameters: {
+            query?: {
+                /** @description Matches actions that start with this text, e.g. `verification.` or `user.login`. */
+                action?: string | null;
+                organization_id?: string | null;
+                actor_id?: string | null;
+                target_id?: string | null;
+                before?: string | null;
+                /** @description 1–100, default 50. */
+                limit?: number | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_AuditPage"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     admin_organizations: {
         parameters: {
             query?: {
@@ -1582,6 +2094,342 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Data_Vec_OrganizationAdminView"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_organization_detail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organization_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_OrganizationDetail"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_organization_suspension: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organization_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SuspensionInput"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_OrganizationDetail"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_projects: {
+        parameters: {
+            query?: {
+                organization_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_Vec_ProjectAdminView"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_project_live_access: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LiveAccessInput"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_ProjectAdminView"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_staff: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_Vec_StaffMember"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_grant_staff: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GrantStaffInput"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_Vec_StaffMember"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_revoke_staff: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: string;
+                role: "platform_super_admin" | "platform_support";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_dead_events: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_Vec_DeadEvent"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_retry_event: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                event_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
             404: {
@@ -1643,6 +2491,121 @@ export interface operations {
                 };
             };
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_user_detail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_UserDetail"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_user_revoke_sessions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_SessionsEnded"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_user_suspension: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SuspensionInput"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_UserDetail"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

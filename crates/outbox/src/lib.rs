@@ -195,6 +195,43 @@ pub async fn stats(pool: &PgPool) -> Result<OutboxStats> {
     Ok(stats)
 }
 
+/// An event that exhausted its retries.
+#[derive(Debug, Clone, Serialize, sqlx::FromRow, utoipa::ToSchema)]
+pub struct DeadEvent {
+    pub id: Uuid,
+    pub topic: String,
+    pub aggregate_type: String,
+    pub aggregate_id: Uuid,
+    pub organization_id: Option<Uuid>,
+    pub attempts: i32,
+    pub last_error: Option<String>,
+    pub created_at: DateTime<Utc>,
+    pub available_at: DateTime<Utc>,
+}
+
+pub async fn dead_events(pool: &PgPool, limit: i64) -> Result<Vec<DeadEvent>> {
+    Ok(sqlx::query_as::<_, DeadEvent>(
+        "SELECT id, topic, aggregate_type, aggregate_id, organization_id, attempts, last_error, created_at, available_at
+           FROM outbox_events WHERE status = 'dead' ORDER BY created_at DESC LIMIT $1",
+    )
+    .bind(limit.clamp(1, 200))
+    .fetch_all(pool)
+    .await?)
+}
+
+/// Puts a dead event back in the queue with a fresh set of attempts.
+/// Returns false when the event isn't dead (already retried or unknown).
+pub async fn retry(pool: &PgPool, id: Uuid) -> Result<bool> {
+    let result = sqlx::query(
+        "UPDATE outbox_events SET status = 'pending', attempts = 0, available_at = now(), last_error = NULL
+          WHERE id = $1 AND status = 'dead'",
+    )
+    .bind(id)
+    .execute(pool)
+    .await?;
+    Ok(result.rows_affected() == 1)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

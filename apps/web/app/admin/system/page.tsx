@@ -1,6 +1,7 @@
 import { KpiRow } from "@/components/kivanta/kpi-row";
 import { PageHeader } from "@/components/kivanta/page-header";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { FailedJobs } from "@/features/admin/control-views";
 import { adminOutboxStats } from "@/features/admin/data";
 
 export default async function AdminSystemPage() {
@@ -19,6 +20,15 @@ export default async function AdminSystemPage() {
           { label: "Dead (needs attention)", value: outbox.dead },
         ]}
       />
+      <section className="grid gap-3">
+        <div>
+          <h2 className="text-heading">Failed jobs</h2>
+          <p className="text-ui text-muted-foreground">
+            Jobs that exhausted their retries. Fix the cause first, then retry.
+          </p>
+        </div>
+        <FailedJobs />
+      </section>
       <Card>
         <CardHeader>
           <CardTitle>How background processing works</CardTitle>

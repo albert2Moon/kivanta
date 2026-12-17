@@ -215,6 +215,7 @@ pub async fn authenticate(pool: &PgPool, presented: &str) -> Result<Option<ApiKe
             AND c.revoked_at IS NULL
             AND (c.expires_at IS NULL OR c.expires_at > now())
             AND p.status = 'active' AND o.status = 'active' AND o.deleted_at IS NULL
+            AND (c.environment = 'sandbox' OR p.live_enabled_at IS NOT NULL)
         RETURNING c.id AS credential_id, c.project_id, c.organization_id, c.environment, c.scopes",
     )
     .bind(token::hash(presented))

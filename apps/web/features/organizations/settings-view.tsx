@@ -1,6 +1,7 @@
 import { type MembershipSummary, unwrap } from "@kivanta/api-client";
 
 import { PageHeader } from "@/components/kivanta/page-header";
+import { sentenceCase } from "@/components/kivanta/status-text";
 import { TestDataLabel } from "@/components/kivanta/test-mode";
 import {
   Card,
@@ -82,7 +83,11 @@ export async function OrganizationSettings({
                 value={<code className="font-mono text-code">{org.id}</code>}
               />
               {profile.map(([k, v]) => (
-                <Detail key={k} label={profileLabels[k] ?? k} value={String(v)} />
+                <Detail
+                  key={k}
+                  label={profileLabels[k] ?? k}
+                  value={k === "registration_type" ? sentenceCase(String(v)) : String(v)}
+                />
               ))}
             </dl>
           </CardContent>

@@ -5,6 +5,7 @@
 //! Every function takes a [`MembershipAccess`]; the organization scope comes from
 //! it, never from client input.
 
+pub mod admin;
 pub mod api_keys;
 
 use chrono::{DateTime, Utc};

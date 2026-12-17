@@ -3,6 +3,7 @@
 //! APIs) or a `business` organization (uses no-code tools); a user may belong to
 //! several organizations with a different role in each.
 
+pub mod admin;
 pub mod invitations;
 pub mod members;
 pub mod onboarding;
@@ -56,7 +57,7 @@ pub struct Organization {
     pub created_at: DateTime<Utc>,
 }
 
-const ORG_COLUMNS: &str = "o.id, o.name, o.slug, o.kind, o.country_code, o.status, o.verification_status, o.profile, o.created_at";
+pub(crate) const ORG_COLUMNS: &str = "o.id, o.name, o.slug, o.kind, o.country_code, o.status, o.verification_status, o.profile, o.created_at";
 
 /// An organization together with the caller's role in it.
 #[derive(Debug, Clone, Serialize, sqlx::FromRow, utoipa::ToSchema)]
