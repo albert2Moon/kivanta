@@ -2381,3 +2381,295 @@ async fn control_searches_audit_log_and_retries_failed_jobs(pool: PgPool) {
             .expect("event");
     assert_eq!(state, ("pending".to_owned(), 0));
 }
+
+#[sqlx::test(migrator = "kivanta_database::MIGRATOR")]
+async fn business_profile_editing(pool: PgPool) {
+    let app = app(pool.clone());
+    let (owner, org) = business(&app, "shop@example.com", "Mama Nalongo Shop").await;
+    let uri = format!("/v1/organizations/{org}");
+
+    let (status, body) = call(&app, Method::PATCH, &uri, Some(&owner), Some(json!({ "business_email": "Orders@Nalongo.example", "address": "Plot 9, Kikuubo Lane" }))).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        body["data"]["profile"]["business_email"],
+        "orders@nalongo.example"
+    );
+    assert_eq!(body["data"]["profile"]["address"], "Plot 9, Kikuubo Lane");
+    assert_eq!(
+        body["data"]["profile"]["category"], "Retail",
+        "untouched fields are kept"
+    );
+    let (status, _) = call(
+        &app,
+        Method::PATCH,
+        &uri,
+        Some(&owner),
+        Some(json!({ "business_email": "nope" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let (status, _) = call(&app, Method::PATCH, &uri, Some(&owner), Some(json!({}))).await;
+    assert_eq!(
+        status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "nothing to change"
+    );
+    let (status, body) = call(
+        &app,
+        Method::PATCH,
+        &uri,
+        Some(&owner),
+        Some(json!({ "name": "Nalongo Traders" })),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "legal details editable before verification: {body}"
+    );
+
+    sqlx::query("UPDATE organizations SET verification_status = 'pending' WHERE id = $1::uuid")
+        .bind(&org)
+        .execute(&pool)
+        .await
+        .expect("pending");
+    let (status, body) = call(
+        &app,
+        Method::PATCH,
+        &uri,
+        Some(&owner),
+        Some(json!({ "name": "Another Name" })),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::CONFLICT,
+        "locked during verification: {body}"
+    );
+    let (status, _) = call(
+        &app,
+        Method::PATCH,
+        &uri,
+        Some(&owner),
+        Some(json!({ "registration_type": "partnership" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    let (status, _) = call(
+        &app,
+        Method::PATCH,
+        &uri,
+        Some(&owner),
+        Some(json!({ "business_phone": "+256 772 000 111" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "contact details stay editable");
+
+    let (_, viewer_link) = invite(
+        &app,
+        &pool,
+        &owner,
+        &org,
+        "viewer@example.com",
+        "org_viewer",
+    )
+    .await;
+    let viewer = register(&app, "viewer@example.com").await;
+    call(
+        &app,
+        Method::POST,
+        "/v1/invitations/accept",
+        Some(&viewer),
+        Some(json!({ "token": viewer_link })),
+    )
+    .await;
+    let (status, _) = call(
+        &app,
+        Method::PATCH,
+        &uri,
+        Some(&viewer),
+        Some(json!({ "address": "x street" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+
+    let fields: Value = sqlx::query_scalar("SELECT metadata->'fields' FROM audit_logs WHERE action = 'organization.updated' ORDER BY occurred_at LIMIT 1")
+        .fetch_one(&pool)
+        .await
+        .expect("audit");
+    assert_eq!(fields, json!(["address", "business_email"]));
+
+    let (dev, dev_org, _) = developer(&app, "dev@example.com", "Dev Org").await;
+    let (status, _) = call(
+        &app,
+        Method::PATCH,
+        &format!("/v1/organizations/{dev_org}"),
+        Some(&dev),
+        Some(json!({ "category": "Retail" })),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "business-only fields"
+    );
+    let (status, body) = call(
+        &app,
+        Method::PATCH,
+        &format!("/v1/organizations/{dev_org}"),
+        Some(&dev),
+        Some(json!({ "use_case": "School fees" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["data"]["profile"]["use_case"], "School fees");
+}
+
+#[sqlx::test(migrator = "kivanta_database::MIGRATOR")]
+async fn business_branches(pool: PgPool) {
+    let app = app(pool.clone());
+    let (owner, org) = business(&app, "shop@example.com", "Shop").await;
+    let (other, other_org) = business(&app, "other@example.com", "Other Shop").await;
+    let uri = format!("/v1/organizations/{org}/branches");
+
+    let (status, body) = call(&app, Method::POST, &uri, Some(&owner), Some(json!({ "name": "Kikuubo", "location": "Kikuubo Lane, Kampala", "phone": "+256 772 418 093" }))).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let branch = body["data"]["id"].as_str().expect("id").to_owned();
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &uri,
+        Some(&owner),
+        Some(json!({ "name": "kikuubo", "location": "Elsewhere" })),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::CONFLICT,
+        "active names are unique, case-insensitively"
+    );
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &uri,
+        Some(&owner),
+        Some(json!({ "name": "X", "location": "" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    call(
+        &app,
+        Method::POST,
+        &uri,
+        Some(&owner),
+        Some(json!({ "name": "Ntinda", "location": "Ntinda Road" })),
+    )
+    .await;
+
+    let (status, body) = call(
+        &app,
+        Method::PATCH,
+        &format!("{uri}/{branch}"),
+        Some(&owner),
+        Some(json!({ "name": "Kikuubo Main", "location": "Kikuubo Lane, Kampala" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["data"]["name"], "Kikuubo Main");
+    assert!(
+        body["data"]["phone"].is_null(),
+        "phone cleared when omitted"
+    );
+
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        &format!("{uri}/{branch}/status"),
+        Some(&owner),
+        Some(json!({ "status": "archived" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["data"]["status"], "archived");
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &uri,
+        Some(&owner),
+        Some(json!({ "name": "Kikuubo Main", "location": "New site" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "archived names can be reused");
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &format!("{uri}/{branch}/status"),
+        Some(&owner),
+        Some(json!({ "status": "active" })),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::CONFLICT,
+        "restoring would duplicate an active name"
+    );
+    let (_, list) = call(&app, Method::GET, &uri, Some(&owner), None).await;
+    assert_eq!(list["data"].as_array().map(Vec::len), Some(3));
+
+    // Tenancy and roles.
+    let (status, _) = call(&app, Method::GET, &uri, Some(&other), None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) = call(
+        &app,
+        Method::PATCH,
+        &format!("/v1/organizations/{other_org}/branches/{branch}"),
+        Some(&other),
+        Some(json!({ "name": "Steal", "location": "x x" })),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::NOT_FOUND,
+        "a branch can't be edited through another business"
+    );
+    let (_, link) = invite(
+        &app,
+        &pool,
+        &owner,
+        &org,
+        "viewer@example.com",
+        "org_viewer",
+    )
+    .await;
+    let viewer = register(&app, "viewer@example.com").await;
+    call(
+        &app,
+        Method::POST,
+        "/v1/invitations/accept",
+        Some(&viewer),
+        Some(json!({ "token": link })),
+    )
+    .await;
+    let (status, _) = call(&app, Method::GET, &uri, Some(&viewer), None).await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &uri,
+        Some(&viewer),
+        Some(json!({ "name": "Nope", "location": "Nowhere" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+
+    let (dev, dev_org, _) = developer(&app, "dev@example.com", "Dev Org").await;
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &format!("/v1/organizations/{dev_org}/branches"),
+        Some(&dev),
+        Some(json!({ "name": "HQ", "location": "Kampala" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "branches are for businesses");
+}

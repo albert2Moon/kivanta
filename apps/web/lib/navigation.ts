@@ -12,6 +12,7 @@ import {
   KeyRound,
   LayoutDashboard,
   Link2,
+  MapPin,
   QrCode,
   Receipt,
   ScrollText,
@@ -256,6 +257,14 @@ export const navigation: Record<NavSection, NavItem[]> = {
       status: "available",
       permission: "organization.read",
       summary: "Verify your business so it can receive payments.",
+    },
+    {
+      href: "/dashboard/business/branches",
+      label: "Branches",
+      icon: MapPin,
+      status: "available",
+      permission: "organization.read",
+      summary: "Shops, outlets and offices where you take payments.",
     },
     {
       href: "/dashboard/business/team",

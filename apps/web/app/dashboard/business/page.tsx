@@ -1,3 +1,4 @@
+import { unwrap } from "@kivanta/api-client";
 import { ShieldCheck } from "lucide-react";
 import { redirect } from "next/navigation";
 
@@ -7,7 +8,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { GettingStarted } from "@/features/organizations/getting-started";
 import { VerificationBadge } from "@/features/organizations/status";
-import { getActiveMembership, getSession } from "@/lib/api/server";
+import { getActiveMembership, getSession, serverApi } from "@/lib/api/server";
 
 export default async function BusinessOverview() {
   const session = await getSession();
@@ -15,6 +16,14 @@ export default async function BusinessOverview() {
   const membership = await getActiveMembership(session, "business");
   if (!membership) redirect("/onboarding");
   const org = membership.organization;
+  const api = await serverApi();
+  const branches = await api
+    .GET("/v1/organizations/{organization_id}/branches", {
+      params: { path: { organization_id: org.id } },
+    })
+    .then(unwrap)
+    .catch(() => null);
+  const hasBranch = Boolean(branches?.some((b) => b.status === "active"));
 
   return (
     <div className="grid gap-6">
@@ -50,6 +59,12 @@ export default async function BusinessOverview() {
             description: "Use the link we emailed you.",
             done: Boolean(session.user.email_verified_at),
             action: { label: "Confirm email", href: "/auth/verify-email" },
+          },
+          {
+            title: "Add your first branch",
+            description: "List the shops or outlets where you take payments.",
+            done: hasBranch,
+            action: { label: "Add branch", href: "/dashboard/business/branches" },
           },
           {
             title: "Check your team",

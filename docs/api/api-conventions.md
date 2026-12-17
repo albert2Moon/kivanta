@@ -50,6 +50,10 @@
 | GET, PUT | `/v1/onboarding` | session |
 | POST | `/v1/onboarding/complete` | session |
 | GET | `/v1/organizations`, `/v1/organizations/{id}`, `/members`, `/audit-logs` | session + permission |
+| PATCH | `/v1/organizations/{id}` | session + `organization.update` (name, registration type and country lock while verification is pending or verified: 409) |
+| GET, POST | `/v1/organizations/{id}/branches` | session + `organization.read` / `organization.update` (business only) |
+| PATCH | `/v1/organizations/{id}/branches/{branch_id}` | session + `organization.update` |
+| POST | `/v1/organizations/{id}/branches/{branch_id}/status` | session + `organization.update` (archive or restore) |
 | GET, POST | `/v1/organizations/{id}/invitations` | session + `members.read` / `members.manage` |
 | POST | `/v1/organizations/{id}/invitations/{invitation_id}/resend` | session + `members.manage` |
 | DELETE | `/v1/organizations/{id}/invitations/{invitation_id}` | session + `members.manage` |

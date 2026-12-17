@@ -8,8 +8,10 @@ use axum::http::StatusCode;
 use kivanta_access::MembershipAccess;
 use kivanta_core::Error;
 use kivanta_organizations::{
+    branches::{self, Branch, BranchInput, BranchStatusInput},
     invitations::{self, CreateInvitationInput, Invitation},
     members::{self, ChangeRoleInput},
+    profile::{self, UpdateProfileInput},
 };
 
 use crate::{
@@ -207,4 +209,113 @@ pub async fn remove_member(
         manage_access(&state, &current, organization_id, Permission::MembersManage).await?;
     members::remove(&state.db, &access, user_id, &current.ctx).await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Update the organisation's profile. Legal details lock during and after verification.
+#[utoipa::path(patch, operation_id = "organizations_update_profile", path = "/v1/organizations/{organization_id}", tag = "organizations",
+    security(("session" = [])), params(("organization_id" = Uuid, Path)), request_body = UpdateProfileInput,
+    responses(
+        (status = 200, body = Data<Organization>),
+        (status = 409, body = ErrorBody, description = "Legal details are locked by verification"),
+        (status = 422, body = ErrorBody), (status = 403, body = ErrorBody), (status = 404, body = ErrorBody),
+    ))]
+pub async fn update_profile(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path(organization_id): Path<Uuid>,
+    Json(input): Json<UpdateProfileInput>,
+) -> ApiResult<Json<Data<Organization>>> {
+    let access = manage_access(
+        &state,
+        &current,
+        organization_id,
+        Permission::OrganizationUpdate,
+    )
+    .await?;
+    Ok(Data::new(
+        profile::update(&state.db, &access, input, &current.ctx).await?,
+    ))
+}
+
+#[utoipa::path(get, operation_id = "organizations_list_branches", path = "/v1/organizations/{organization_id}/branches", tag = "organizations",
+    security(("session" = [])), params(("organization_id" = Uuid, Path)),
+    responses((status = 200, body = Data<Vec<Branch>>), (status = 404, body = ErrorBody)))]
+pub async fn list_branches(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path(organization_id): Path<Uuid>,
+) -> ApiResult<Json<Data<Vec<Branch>>>> {
+    let access = manage_access(
+        &state,
+        &current,
+        organization_id,
+        Permission::OrganizationRead,
+    )
+    .await?;
+    Ok(Data::new(branches::list(&state.db, &access).await?))
+}
+
+#[utoipa::path(post, operation_id = "organizations_create_branch", path = "/v1/organizations/{organization_id}/branches", tag = "organizations",
+    security(("session" = [])), params(("organization_id" = Uuid, Path)), request_body = BranchInput,
+    responses((status = 201, body = Data<Branch>), (status = 409, body = ErrorBody), (status = 422, body = ErrorBody), (status = 403, body = ErrorBody)))]
+pub async fn create_branch(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path(organization_id): Path<Uuid>,
+    Json(input): Json<BranchInput>,
+) -> ApiResult<(StatusCode, Json<Data<Branch>>)> {
+    let access = manage_access(
+        &state,
+        &current,
+        organization_id,
+        Permission::OrganizationUpdate,
+    )
+    .await?;
+    Ok((
+        StatusCode::CREATED,
+        Data::new(branches::create(&state.db, &access, input, &current.ctx).await?),
+    ))
+}
+
+#[utoipa::path(patch, operation_id = "organizations_update_branch", path = "/v1/organizations/{organization_id}/branches/{branch_id}", tag = "organizations",
+    security(("session" = [])), params(("organization_id" = Uuid, Path), ("branch_id" = Uuid, Path)), request_body = BranchInput,
+    responses((status = 200, body = Data<Branch>), (status = 409, body = ErrorBody), (status = 422, body = ErrorBody), (status = 404, body = ErrorBody)))]
+pub async fn update_branch(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path((organization_id, branch_id)): Path<(Uuid, Uuid)>,
+    Json(input): Json<BranchInput>,
+) -> ApiResult<Json<Data<Branch>>> {
+    let access = manage_access(
+        &state,
+        &current,
+        organization_id,
+        Permission::OrganizationUpdate,
+    )
+    .await?;
+    Ok(Data::new(
+        branches::update(&state.db, &access, branch_id, input, &current.ctx).await?,
+    ))
+}
+
+/// Archive or restore a branch.
+#[utoipa::path(post, operation_id = "organizations_set_branch_status", path = "/v1/organizations/{organization_id}/branches/{branch_id}/status", tag = "organizations",
+    security(("session" = [])), params(("organization_id" = Uuid, Path), ("branch_id" = Uuid, Path)), request_body = BranchStatusInput,
+    responses((status = 200, body = Data<Branch>), (status = 409, body = ErrorBody), (status = 404, body = ErrorBody)))]
+pub async fn set_branch_status(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path((organization_id, branch_id)): Path<(Uuid, Uuid)>,
+    Json(input): Json<BranchStatusInput>,
+) -> ApiResult<Json<Data<Branch>>> {
+    let access = manage_access(
+        &state,
+        &current,
+        organization_id,
+        Permission::OrganizationUpdate,
+    )
+    .await?;
+    Ok(Data::new(
+        branches::set_status(&state.db, &access, branch_id, input, &current.ctx).await?,
+    ))
 }

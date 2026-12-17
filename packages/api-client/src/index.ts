@@ -29,6 +29,9 @@ export type Verification = Schemas["Verification"];
 export type DocumentRequirement = Schemas["DocumentRequirement"];
 export type VerificationQueueItem = Schemas["VerificationQueueItem"];
 export type VerificationReview = Schemas["VerificationReview"];
+export type Branch = Schemas["Branch"];
+export type BranchStatus = Schemas["BranchStatus"];
+export type UpdateProfileInput = Schemas["UpdateProfileInput"];
 
 export function createKivantaClient(options: ClientOptions) {
   return createClient<paths>(options);

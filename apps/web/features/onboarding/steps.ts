@@ -32,7 +32,7 @@ export interface StepDef {
 
 const countryOptions = countries.map((c) => ({ value: c.code, label: c.name }));
 
-const registrationTypes = [
+export const registrationTypes = [
   { value: "sole_proprietorship", label: "Sole proprietorship" },
   { value: "partnership", label: "Partnership" },
   { value: "limited_company", label: "Limited company" },
@@ -40,7 +40,7 @@ const registrationTypes = [
   { value: "other", label: "Other" },
 ] as const;
 
-const categories = [
+export const categories = [
   "Retail",
   "Food and hospitality",
   "Professional services",

@@ -18,6 +18,7 @@ PostgreSQL 15+ (developed on 17). All timestamps are `timestamptz` and sessions 
 | `organization_invitations` |
 | `20261218000010_verification_documents.sql` | `verification_documents`; one verification record per organisation |
 | `20261218000011_suspensions.sql` | Suspension timestamp and reason on `organizations` and `users`; audit and failed-job indexes |
+| `20261218000012_branches.sql` | `branches` for business organisations (shops, outlets) |
 
 ## Tables
 
@@ -33,6 +34,7 @@ PostgreSQL 15+ (developed on 17). All timestamps are `timestamptz` and sessions 
 | `organization_members` | PK `(organization_id, user_id)`; role must be organization-scoped |
 | `platform_role_assignments` | Role must be platform-scoped |
 | `organization_invitations` | Email + role per organisation; hash-only link token set by the worker; `pending`/`accepted`/`revoked` (expired is derived from `expires_at`); one pending invitation per address (partial unique index); owner role refused by trigger |
+| `branches` | Per organisation; `active`/`archived` with an `archived_at` pair `CHECK`; active names unique per organisation, case-insensitively (partial unique index); archived, never deleted |
 | `projects` | Unique `(organization_id, slug)`; `live_enabled_at` gates live keys |
 | `api_credentials` | `(project_id, organization_id)` → `projects (id, organization_id)` composite FK; hashed secret; revocation pair constraint |
 | `onboarding_records` | Draft JSON (flat, non-sensitive); one `in_progress` per user (partial unique index); completion consistency `CHECK` |

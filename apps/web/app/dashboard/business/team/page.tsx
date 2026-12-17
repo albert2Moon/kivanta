@@ -12,10 +12,7 @@ export default async function BusinessTeamPage() {
   if (!membership) redirect("/onboarding");
   return (
     <>
-      <PageHeader
-        title="Team"
-        description="Invite staff and choose what each person can do. Branches come next."
-      />
+      <PageHeader title="Team" description="Invite staff and choose what each person can do." />
       {membership.permissions.includes("members.read") ? (
         <MembersPanel currentUserId={session.user.id} density="comfortable" />
       ) : (

@@ -4,9 +4,11 @@
 //! several organizations with a different role in each.
 
 pub mod admin;
+pub mod branches;
 pub mod invitations;
 pub mod members;
 pub mod onboarding;
+pub mod profile;
 pub mod verification;
 
 use chrono::{DateTime, Utc};

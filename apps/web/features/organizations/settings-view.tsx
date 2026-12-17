@@ -11,6 +11,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { ProfileForm } from "@/features/organizations/profile-form";
 import { VerificationBadge } from "@/features/organizations/status";
 import { AuditTable } from "@/features/organizations/tables";
 import { serverApi } from "@/lib/api/server";
@@ -58,7 +59,11 @@ export async function OrganizationSettings({
       <PageHeader
         title={title}
         label={isBusiness ? undefined : <TestDataLabel />}
-        description={`${noun} details are read-only for now. Editing comes next.`}
+        description={
+          can("organization.update")
+            ? `Your ${noun.toLowerCase()} profile and the audit log.`
+            : `Your role can view these details but not change them.`
+        }
       />
       <div className="grid gap-8">
         <Card>
@@ -69,26 +74,41 @@ export async function OrganizationSettings({
             </CardAction>
           </CardHeader>
           <CardContent>
-            <dl className="grid gap-x-8 gap-y-4 sm:grid-cols-2 lg:grid-cols-3">
-              <Detail label="Name" value={org.name} />
+            {can("organization.update") ? (
+              <ProfileForm organization={org} />
+            ) : (
+              <dl className="grid gap-x-8 gap-y-4 sm:grid-cols-2 lg:grid-cols-3">
+                <Detail label="Name" value={org.name} />
+                <Detail
+                  label="Country"
+                  value={
+                    countries.find((c) => c.code === org.country_code)?.name ?? org.country_code
+                  }
+                />
+                {profile.map(([k, v]) => (
+                  <Detail
+                    key={k}
+                    label={profileLabels[k] ?? k}
+                    value={k === "registration_type" ? sentenceCase(String(v)) : String(v)}
+                  />
+                ))}
+              </dl>
+            )}
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader>
+            <CardTitle>Account</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <dl className="grid gap-x-8 gap-y-4 sm:grid-cols-2 lg:grid-cols-4">
               <Detail label="Type" value={isBusiness ? "Business" : "Developer"} />
-              <Detail
-                label="Country"
-                value={countries.find((c) => c.code === org.country_code)?.name ?? org.country_code}
-              />
               <Detail label="Your role" value={roleLabel(membership.role)} />
               <Detail label="Created" value={formatDate(org.created_at)} />
               <Detail
                 label={`${noun} ID`}
                 value={<code className="font-mono text-code">{org.id}</code>}
               />
-              {profile.map(([k, v]) => (
-                <Detail
-                  key={k}
-                  label={profileLabels[k] ?? k}
-                  value={k === "registration_type" ? sentenceCase(String(v)) : String(v)}
-                />
-              ))}
             </dl>
           </CardContent>
         </Card>

@@ -57,6 +57,11 @@ pub mod actions {
     pub const PLATFORM_ROLE_GRANTED: &str = "platform.role_granted";
     pub const PLATFORM_ROLE_REVOKED: &str = "platform.role_revoked";
     pub const SYSTEM_EVENT_RETRIED: &str = "system.event_retried";
+    pub const ORGANIZATION_UPDATED: &str = "organization.updated";
+    pub const BRANCH_CREATED: &str = "branch.created";
+    pub const BRANCH_UPDATED: &str = "branch.updated";
+    pub const BRANCH_ARCHIVED: &str = "branch.archived";
+    pub const BRANCH_RESTORED: &str = "branch.restored";
 }
 
 #[derive(Debug, Clone)]

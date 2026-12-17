@@ -59,7 +59,10 @@ pub fn build_router(state: AppState) -> Router {
         .route("/onboarding", get(onboarding::get).put(onboarding::save))
         .route("/onboarding/complete", post(onboarding::complete))
         .route("/organizations", get(organizations::list))
-        .route("/organizations/{organization_id}", get(organizations::get))
+        .route(
+            "/organizations/{organization_id}",
+            get(organizations::get).patch(organizations::update_profile),
+        )
         .route(
             "/organizations/{organization_id}/members",
             get(organizations::members),
@@ -79,6 +82,18 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/organizations/{organization_id}/invitations/{invitation_id}/resend",
             post(organizations::resend_invitation),
+        )
+        .route(
+            "/organizations/{organization_id}/branches",
+            get(organizations::list_branches).post(organizations::create_branch),
+        )
+        .route(
+            "/organizations/{organization_id}/branches/{branch_id}",
+            patch(organizations::update_branch),
+        )
+        .route(
+            "/organizations/{organization_id}/branches/{branch_id}/status",
+            post(organizations::set_branch_status),
         )
         .route("/invitations/preview", post(invitations::preview))
         .route("/invitations/accept", post(invitations::accept))

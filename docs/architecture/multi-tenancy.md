@@ -62,6 +62,11 @@ users ──< platform_role_assignments (platform staff only)
 
 Permissions are seeded in migration `20261217000007` and mirrored by Rust enums in `crates/access`; a test fails if they drift.
 
+## Business profile and branches
+
+- `PATCH /v1/organizations/{id}` changes only the fields sent. Contact details can change at any time; the legal details Kivanta verifies (name, registration type, country) are refused with 409 while verification is pending or after it is approved, so a verified record can't drift from the documents reviewed. Each change is audited as `organization.updated` with the changed field names (not values).
+- Branches belong to one business organisation. Every query filters by the organisation in the URL *and* the caller's membership, so a branch ID from another organisation returns 404. Branches are archived rather than deleted, because payments and QR codes will reference them.
+
 ## Why not Postgres row-level security (yet)?
 
 All access goes through the Rust API with a single database role, so RLS would duplicate the service-layer checks. If direct database access is ever granted to other services or to Supabase client libraries, add RLS policies keyed on organization id as defence in depth.
