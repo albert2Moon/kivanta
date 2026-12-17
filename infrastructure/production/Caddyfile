@@ -1,0 +1,33 @@
+# TLS certificates are issued and renewed automatically by Caddy.
+# Caddy does not trust incoming X-Forwarded-For, so the API sees the real client IP.
+{
+	email {$ACME_EMAIL}
+}
+
+(common) {
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		-Server
+	}
+	log {
+		output stdout
+		format json
+	}
+}
+
+{$WEB_DOMAIN} {
+	import common
+	reverse_proxy web:3000
+}
+
+# Public API for developers' servers (API keys). Verification uploads are 10 MB max.
+{$API_DOMAIN} {
+	import common
+	request_body {
+		max_size 12MB
+	}
+	reverse_proxy api:4000
+}

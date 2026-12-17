@@ -7,8 +7,8 @@ _Last updated: 2026-12-18._
 
 ## Current stage
 
-**Stage 4: small gaps and production readiness (not started).**
-Stages 0 to 3 are done; Stage 5 (payments) stays blocked on provider sandbox access.
+**Stage 4 is done in the repository; the first production server is not set up yet.**
+Next is Stage 5 (payments), which stays blocked on provider sandbox access.
 
 Work goes **one workspace at a time**: finish one before touching the next.
 Do not start payment features (Stage 5) until a provider sandbox is available.
@@ -19,7 +19,7 @@ Do not start payment features (Stage 5) until a provider sandbox is available.
 | 1 | Control (super admin) workspace: admin tools | Done |
 | 2 | Business workspace: everything that doesn't need payments | Done |
 | 3 | Developer workspace: everything that doesn't need payments | Done |
-| 4 | Small gaps and production readiness | **Next** |
+| 4 | Small gaps and production readiness | Done (server setup pending) |
 | 5 | Payments (MTN MoMo, then Airtel Money) and everything built on them | Blocked on provider sandbox access |
 
 ## Rules that apply at every stage
@@ -73,7 +73,7 @@ Scope confirmed with the owner on 2026-12-18.
 - Quick start page: authenticate with a test key and call `/v1/credentials/introspect`.
 - Still **Coming soon** (needs payments): Webhooks, Transactions, Request logs, Notifications, Credits, Usage, Billing.
 
-## Next: Stage 4, small gaps and production readiness
+### Stage 4: small gaps and production readiness
 
 Small gaps, done 2026-12-18:
 
@@ -82,9 +82,15 @@ Small gaps, done 2026-12-18:
 - API keys page: keys of an archived project read "Paused".
 - `scripts/check.sh` runs one command per line, so any failing step stops it.
 
-Still to do, **needs decisions from the owner**:
+Production readiness, done 2026-12-18 (owner chose a single VPS with Docker, and any SMTP provider):
 
-- Production: hosting, a real email provider, secrets management, backups and monitoring.
+- `infrastructure/production/`: Compose stack with Caddy (automatic TLS, the only published ports), API, worker, web, Postgres, a migration job, log rotation.
+- Secrets in one root-only env file outside the repository (`/etc/kivanta/kivanta.env`).
+- Nightly database and document backups with retention; restore tested locally.
+- `health-check.sh` for cron alerts, plus an external uptime monitor.
+- Runbook: [deployment](../infrastructure/deployment/README.md), [monitoring](../infrastructure/monitoring/README.md).
+
+Left for the owner on the server itself: buy the VPS and domains, choose the SMTP provider and set SPF/DKIM/DMARC, choose an off-site backup destination and an uptime monitor, and do a first restore drill.
 
 ## Stage 5: payments (blocked)
 
