@@ -1,0 +1,94 @@
+# Kivanta roadmap and current stage
+
+**Read this first.** It says which stage the project is in, what is done, and
+what to work on next. Update it in the same commit as any milestone.
+
+_Last updated: 2026-12-18._
+
+## Current stage
+
+**Stage 3 of the workspace plan: developer workspace (not started).**
+Its scope must be confirmed with the project owner before work begins.
+
+Work goes **one workspace at a time**: finish one before touching the next.
+Do not start payment features (Stage 5) until a provider sandbox is available.
+
+| Stage | Scope | Status |
+|---|---|---|
+| 0 | Infrastructure foundation | Done |
+| 1 | Control (super admin) workspace: admin tools | Done |
+| 2 | Business workspace: everything that doesn't need payments | Done |
+| 3 | Developer workspace: everything that doesn't need payments | **Next** |
+| 4 | Small gaps and production readiness | Not started |
+| 5 | Payments (MTN MoMo, then Airtel Money) and everything built on them | Blocked on provider sandbox access |
+
+## Rules that apply at every stage
+
+- Follow [`CLAUDE.md`](../CLAUDE.md) and the [design system](design/kivanta-design-system.md).
+- Branches: only `main` and `dev`. Commit to `dev`; never create other branches.
+- The Rust API is the only authority for business rules and access; the web app never decides access.
+- No fake data and no fake payment success. Anything not built is shown as **Coming soon** (`status: "planned"` in `apps/web/lib/navigation.ts`).
+- Money is integer minor units. No wallets or custody of funds.
+- Run `./scripts/check.sh` before committing.
+- When a milestone lands, update this file, the README status line and the relevant docs in `docs/`.
+
+## Done
+
+### Stage 0: foundation (`106dca8` to `3112fb1`)
+
+- Monorepo: Rust API (Axum, SQLx, Utoipa), Rust worker, Next.js web app, Postgres, Docker Compose, CI.
+- Rust crates: `core`, `config`, `database`, `observability`, `identity`, `access`, `organizations`, `projects`, `audit`, `outbox`, `payments` (state machine only), `providers` (adapter trait only), `webhooks` (signing only), `notifications` (email), `storage`.
+- Accounts: register, log in and out, sessions, email confirmation, password reset (emails sent by the worker over SMTP; Mailpit locally).
+- Onboarding for developer and business accounts.
+- Organisations, roles and permissions, audit log, outbox with retries and failed jobs.
+- Projects and API keys (`kv_test_` / `kv_live_`; live keys only work once Control enables live access).
+- OpenAPI spec and the generated TypeScript client (`packages/api-client`).
+- UI built on shadcn components and the design tokens (UI pass 2).
+
+### Shared across workspaces (`4e99c74`, `2d1cb99`)
+
+- Team: invitations by email, role changes, member removal.
+- Verification: document upload (10 MB max), submission, reviewed by Kivanta staff; never approved automatically.
+
+### Stage 1: Control workspace (`ef7b27a`)
+
+- Overview, Organisations (detail and suspension), Verification review queue and decisions, Users (detail, suspension, sign out everywhere), Staff, Projects (live access on and off), Audit log (search and paging), System (failed jobs and retry).
+- Still **Coming soon** (needs payments): Providers, Transactions, Webhooks, Notifications, Credits, Billing, Risk.
+
+### Stage 2: Business workspace (`efe796d`)
+
+- Home with a getting-started checklist.
+- Settings: profile editing. Contact details can change any time; name, registration type and country lock while verification is pending or verified.
+- Branches: add, edit, archive and restore. Active names are unique per business; branches are archived, never deleted.
+- Verification and Team pages.
+- Still **Coming soon** (needs payments): Request a payment, Transactions, Payment links, QR codes, Invoices, Notifications, SMS and email bundles, Reports.
+
+## Next: Stage 3, developer workspace
+
+Exists already: Overview, Projects, API keys, Team, Verification, Settings (with profile editing).
+
+Proposed scope, **to be confirmed with the owner before starting**:
+
+- An Overview with a getting-started checklist (confirm email, create a project, create a test key, verify).
+- Project settings and detail polish.
+- API key management polish (clear test and live labels, rotation guidance).
+- An in-app quick-start guide for the API.
+- Webhooks, Transactions, Request logs, Notifications, Credits, Usage and Billing stay **Coming soon**.
+
+## Stage 4: small gaps and production readiness
+
+- Business Home: the "Check your team" step never shows as done; decide the rule (for example, a second member exists).
+- Audit log targets read "Organization"; the UI elsewhere says "Organisation".
+- Production: hosting, a real email provider, secrets management, backups and monitoring.
+
+## Stage 5: payments (blocked)
+
+Blocked until MTN MoMo sandbox access exists (Airtel Money later). Then, in order:
+
+1. Provider adapters for MTN MoMo and Airtel Money behind the existing `providers` trait, plus the payment state machine in `payments`.
+2. Payments API for developers, with webhook delivery and logs.
+3. Business features: request a payment, transactions, payment links, QR codes per branch, invoices, reports.
+4. Notifications, and SMS and email credit bundles (needs an SMS provider and pricing).
+5. Control: providers, transactions, webhooks, notifications, credits, billing, risk.
+
+A payment is only marked successful when the provider confirms it.

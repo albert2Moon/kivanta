@@ -4,7 +4,7 @@
 
 Kivanta (working name) is building a platform for Uganda first, then other African markets. It will connect developers and businesses to mobile money (MTN Mobile Money and Airtel Money Uganda first) and offer payment APIs, hosted checkout, payment links, QR payments, invoicing, and email/SMS notifications.
 
-> **Status: infrastructure phase.** Accounts, email confirmation, password reset, organizations, team invitations and roles, verification review (KYC/KYB documents), the Control admin workspace (organisations, users, projects and live access, staff, audit log, failed jobs), onboarding, projects, API keys, audit logging and background processing work end to end. No payment provider is integrated and no payment can be made; the UI labels every planned capability as such.
+> **Status: infrastructure phase.** Accounts, email confirmation, password reset, organizations, team invitations and roles, verification review (KYC/KYB documents), the Control admin workspace (organisations, users, projects and live access, staff, audit log, failed jobs), business profile editing and branches, onboarding, projects, API keys, audit logging and background processing work end to end. No payment provider is integrated and no payment can be made; the UI labels every planned capability as such. See [docs/roadmap.md](docs/roadmap.md) for the current stage and what comes next.
 
 Kivanta is infrastructure, not a custodian: it never holds customer funds or operates wallets.
 
@@ -93,6 +93,7 @@ Payment execution is never designed around Vercel serverless functions or open b
 
 ## Documentation
 
+- Roadmap and current stage: [roadmap](docs/roadmap.md)
 - Architecture: [system overview](docs/architecture/system-overview.md), [backend](docs/architecture/backend-architecture.md), [frontend](docs/architecture/frontend-architecture.md), [multi-tenancy](docs/architecture/multi-tenancy.md), [security model](docs/architecture/security-model.md)
 - Database: [schema overview](docs/database/schema-overview.md), [migration guidelines](docs/database/migration-guidelines.md)
 - Development: [local setup](docs/development/local-setup.md), [environment variables](docs/development/environment-variables.md), [contribution guide](docs/development/contribution-guide.md)
