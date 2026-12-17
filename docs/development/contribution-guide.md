@@ -2,12 +2,19 @@
 
 ## Branches and commits
 
-- Branch from `main`: `feat/…`, `fix/…`, `chore/…`, `docs/…`.
-- Conventional Commits: `feat(api): add webhook endpoints`, `fix(web): …`. Scopes: `api`, `worker`, `web`, `ui`, `db`, `infra`, `docs`.
-- Keep commits focused; squash-merge pull requests.
-- Never commit secrets or `.env` files.
+The repository has exactly two long-lived branches. Do not create others.
 
-## Before opening a pull request
+| Branch | Contains | Deploys to |
+|---|---|---|
+| `dev` | Work in progress; all day-to-day commits land here | Development / staging |
+| `main` | Production code only | Production |
+
+- Commit to `dev`. Promote to production by merging `dev` into `main` once `dev` is green and reviewed.
+- Never commit directly to `main`; it only receives merges from `dev` (and hotfixes cherry-picked from `dev`).
+- Conventional Commits: `feat(api): add webhook endpoints`, `fix(web): …`. Scopes: `api`, `worker`, `web`, `ui`, `db`, `infra`, `docs`.
+- Keep commits focused and never commit secrets or `.env` files.
+
+## Before pushing to `dev` or merging into `main`
 
 ```bash
 ./scripts/check.sh
