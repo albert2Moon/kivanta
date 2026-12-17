@@ -1,7 +1,8 @@
-//! Provider adapters. Each is a placeholder that documents its integration
-//! points and returns [`crate::ProviderError::NotImplemented`]; none moves money.
-//! Implementing an adapter requires sandbox credentials, certification with the
-//! provider and a security review of callback verification.
+//! Provider adapters.
+//!
+//! - [`mtn`]: MTN MoMo Collection API, tested against the MTN sandbox. Going live
+//!   still needs MTN's production onboarding and commercial approval.
+//! - [`airtel`]: placeholder returning [`crate::ProviderError::NotImplemented`].
 
 pub mod airtel;
 pub mod mtn;

@@ -7,8 +7,8 @@ _Last updated: 2026-12-18._
 
 ## Current stage
 
-**Stage 4 is done in the repository; the first production server is not set up yet.**
-Next is Stage 5 (payments), which stays blocked on provider sandbox access.
+**Stage 5 (payments), step 1: the MTN MoMo adapter.** MTN sandbox access exists; Airtel's does not yet.
+Stage 4 is done in the repository; the first production server is not set up yet.
 
 Work goes **one workspace at a time**: finish one before touching the next.
 Do not start payment features (Stage 5) until a provider sandbox is available.
@@ -20,7 +20,7 @@ Do not start payment features (Stage 5) until a provider sandbox is available.
 | 2 | Business workspace: everything that doesn't need payments | Done |
 | 3 | Developer workspace: everything that doesn't need payments | Done |
 | 4 | Small gaps and production readiness | Done (server setup pending) |
-| 5 | Payments (MTN MoMo, then Airtel Money) and everything built on them | Blocked on provider sandbox access |
+| 5 | Payments (MTN MoMo, then Airtel Money) and everything built on them | **In progress** (MTN); Airtel blocked |
 
 ## Rules that apply at every stage
 
@@ -92,11 +92,12 @@ Production readiness, done 2026-12-18 (owner chose a single VPS with Docker, and
 
 Left for the owner on the server itself: buy the VPS and domains, choose the SMTP provider and set SPF/DKIM/DMARC, choose an off-site backup destination and an uptime monitor, and do a first restore drill.
 
-## Stage 5: payments (blocked)
+## Now: Stage 5, payments
 
-Blocked until MTN MoMo sandbox access exists (Airtel Money later). Then, in order:
+MTN MoMo sandbox access exists since 2026-12-18; Airtel Money is still blocked. In order:
 
 1. Provider adapters for MTN MoMo and Airtel Money behind the existing `providers` trait, plus the payment state machine in `payments`.
+   - **In progress (2026-12-18).** The owner has MTN sandbox access. The MTN adapter (request to pay, status query, token refresh, idempotent retries) is built and tested against a local fake of the API. Callbacks are unsigned, so they only trigger a status query. Still to do: run `cargo test -p kivanta-providers --test mtn_sandbox -- --ignored` against the real sandbox. The state machine already exists. Airtel waits for its own sandbox.
 2. Payments API for developers, with webhook delivery and logs.
 3. Business features: request a payment, transactions, payment links, QR codes per branch, invoices, reports.
 4. Notifications, and SMS and email credit bundles (needs an SMS provider and pricing).

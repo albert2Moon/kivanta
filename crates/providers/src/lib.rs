@@ -3,7 +3,7 @@
 //! ```text
 //! Payment engine (kivanta-payments)
 //!     └── ProviderRouter
-//!           ├── MTN MoMo Uganda adapter      (not yet implemented)
+//!           ├── MTN MoMo Uganda adapter      (sandbox-tested)
 //!           ├── Airtel Money Uganda adapter  (not yet implemented)
 //!           └── future providers
 //! ```
@@ -12,7 +12,7 @@
 //! They must: verify callbacks before trusting them, support status queries for
 //! reconciliation, and never log credentials or full customer numbers.
 //!
-//! No adapter is implemented in this phase and no production credentials exist.
+//! Only the MTN adapter is implemented, and only sandbox credentials exist.
 //! Holding API access does not by itself authorise multi-merchant aggregation;
 //! commercial/regulatory approval is a prerequisite for going live.
 

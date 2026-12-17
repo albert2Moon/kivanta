@@ -35,6 +35,16 @@ Real values are never committed. `.env` files are git-ignored; `.env.example` fi
 | `EMAIL_FROM` | worker | `Kivanta <no-reply@kivanta.localhost>` | Sender. Quote it in `.env` files because of the `<>` |
 | `APP_BASE_URL` | worker | `http://localhost:3000` | Public web URL used in email links; must be https in production |
 
+## MTN MoMo (payments)
+
+| Variable | Used by | Default | Notes |
+|---|---|---|---|
+| `MTN_MOMO_SUBSCRIPTION_KEY` | api, worker | unset (adapter off) | Collection product key (`Ocp-Apim-Subscription-Key`). Secret |
+| `MTN_MOMO_API_USER` / `MTN_MOMO_API_KEY` | api, worker | unset | Sandbox: created by `cargo run -p kivanta-providers --example mtn_sandbox_setup`. Live: issued by MTN. Secret |
+| `MTN_MOMO_TARGET_ENVIRONMENT` | api, worker | `sandbox` | `sandbox`, or the live market such as `mtnuganda` |
+| `MTN_MOMO_BASE_URL` | api, worker | `https://sandbox.momodeveloper.mtn.com` | Live base URL comes from MTN |
+| `MTN_MOMO_CALLBACK_URL` | api, worker | unset | Optional. Callbacks are unsigned and only trigger a status query |
+
 Docker Compose overrides: `POSTGRES_PASSWORD`, `POSTGRES_PORT` (5433), `REDIS_PORT` (6380), `MAILPIT_SMTP_PORT` (1025), `MAILPIT_UI_PORT` (8025), `API_PORT`, `WEB_PORT`.
 
 Email works with any provider that offers SMTP (Resend, Postmark, Amazon SES, Mailgun …); switching providers only changes these variables.

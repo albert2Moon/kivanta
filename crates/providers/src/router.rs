@@ -73,7 +73,7 @@ impl ProviderRouter {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::adapters::mtn::MtnMomoAdapter;
+    use crate::adapters::mtn::{MtnMomoAdapter, MtnMomoConfig};
 
     #[test]
     fn routes_by_prefix_and_reports_unavailable() {
@@ -93,7 +93,14 @@ mod tests {
             router.route(&mtn_number, None),
             Err(RoutingError::ProviderUnavailable(ProviderId::MtnMomoUg))
         ));
-        router.register(Arc::new(MtnMomoAdapter::new()));
+        router.register(Arc::new(MtnMomoAdapter::new(MtnMomoConfig {
+            base_url: "http://127.0.0.1:9".into(),
+            subscription_key: "s".into(),
+            api_user: "u".into(),
+            api_key: "k".into(),
+            target_environment: "sandbox".into(),
+            callback_url: None,
+        })));
         assert!(router.route(&mtn_number, None).is_ok());
         assert!(router.route(&airtel_number, None).is_err());
     }
