@@ -29,6 +29,8 @@ cargo run -p kivanta-worker              # health on :4001
 pnpm install && pnpm dev                 # http://localhost:3000
 ```
 
+**After pulling or changing Rust code, restart the API and worker:** `./scripts/dev-backend.sh` rebuilds both, restarts them in the background (logs in `var/log/`) and applies new migrations. An API process started before an endpoint existed answers every request to it with "route not found".
+
 `docker compose up -d` also starts **Mailpit**, a local mail catcher. Every email the worker sends (email confirmation, password reset) lands in its inbox at http://localhost:8025; nothing is delivered to real addresses.
 
 Ports avoid common local services: Postgres **5433**, Mailpit **1025** (SMTP) and **8025** (inbox), Redis **6380** (optional profile), API **4000**, worker health **4001**, web **3000**.
