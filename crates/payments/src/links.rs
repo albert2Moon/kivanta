@@ -32,6 +32,7 @@ text_enum! {
     pub enum LinkPurpose {
         Link => "link",
         BranchQr => "branch_qr",
+        Invoice => "invoice",
     }
 }
 
@@ -197,6 +198,7 @@ pub async fn list(pool: &PgPool, access: &MembershipAccess) -> Result<Vec<Paymen
     .await?)
 }
 
+/// Invoice links are opened and closed only by their invoice.
 pub async fn set_status(
     pool: &PgPool,
     access: &MembershipAccess,
@@ -207,7 +209,8 @@ pub async fn set_status(
     access.require(Permission::PaymentsCreate)?;
     let link = sqlx::query_as::<_, PaymentLink>(&format!(
         "UPDATE payment_links SET status = $3
-          WHERE id = $1 AND organization_id = $2 AND status <> $3 RETURNING {COLUMNS}"
+          WHERE id = $1 AND organization_id = $2 AND status <> $3 AND purpose <> 'invoice'
+        RETURNING {COLUMNS}"
     ))
     .bind(link_id)
     .bind(access.organization_id)
@@ -237,6 +240,8 @@ pub struct PublicLink {
     pub branch_name: Option<String>,
     /// True until the business is verified: payments go to the provider's sandbox.
     pub test_mode: bool,
+    /// Set when the link belongs to an invoice.
+    pub invoice: Option<crate::invoices::PublicInvoice>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -271,6 +276,7 @@ async fn active_link(pool: &PgPool, slug: &str) -> Result<LinkRow> {
 pub async fn public_get(pool: &PgPool, slug: &str) -> Result<PublicLink> {
     let link = active_link(pool, slug).await?;
     let environment = business_environment(pool, link.organization_id).await?;
+    let invoice = crate::invoices::public_for_link(pool, link.id).await?;
     Ok(PublicLink {
         title: link.title,
         description: link.description,
@@ -279,6 +285,7 @@ pub async fn public_get(pool: &PgPool, slug: &str) -> Result<PublicLink> {
         business_name: link.business_name,
         branch_name: link.branch_name,
         test_mode: environment == Environment::Sandbox,
+        invoice,
     })
 }
 

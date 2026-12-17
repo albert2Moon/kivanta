@@ -9,10 +9,12 @@ use kivanta_core::Error;
 use kivanta_payments::{
     business::{self, PaymentFilter, PaymentSummary, RequestPaymentInput},
     engine::{Payment, PaymentDetail},
+    invoices::{self, CreateInvoiceInput, Invoice},
     links::{
         self, CreateLinkInput, LinkStatusInput, PaymentLink, PublicLink, PublicPayInput,
         PublicPayment,
     },
+    reports::{self, DailyReport, ReportRange},
 };
 use uuid::Uuid;
 
@@ -257,5 +259,142 @@ pub async fn public_status(
 ) -> ApiResult<Json<Data<PublicPayment>>> {
     Ok(Data::new(
         links::public_status(&state.db, &slug, payment_id).await?,
+    ))
+}
+
+#[utoipa::path(get, operation_id = "business_list_invoices", path = "/v1/organizations/{organization_id}/invoices", tag = "business-payments",
+    security(("session" = [])), params(("organization_id" = Uuid, Path)),
+    responses((status = 200, body = Data<Vec<Invoice>>), (status = 404, body = ErrorBody)))]
+pub async fn list_invoices(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path(organization_id): Path<Uuid>,
+) -> ApiResult<Json<Data<Vec<Invoice>>>> {
+    let access = access(
+        &state,
+        &current,
+        organization_id,
+        Permission::TransactionsRead,
+    )
+    .await?;
+    Ok(Data::new(invoices::list(&state.db, &access).await?))
+}
+
+#[utoipa::path(post, operation_id = "business_create_invoice", path = "/v1/organizations/{organization_id}/invoices", tag = "business-payments",
+    security(("session" = [])), params(("organization_id" = Uuid, Path)), request_body = CreateInvoiceInput,
+    responses((status = 201, body = Data<Invoice>), (status = 409, body = ErrorBody), (status = 422, body = ErrorBody)))]
+pub async fn create_invoice(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path(organization_id): Path<Uuid>,
+    Json(input): Json<CreateInvoiceInput>,
+) -> ApiResult<(StatusCode, Json<Data<Invoice>>)> {
+    let access = access(
+        &state,
+        &current,
+        organization_id,
+        Permission::PaymentsCreate,
+    )
+    .await?;
+    Ok((
+        StatusCode::CREATED,
+        Data::new(invoices::create(&state.db, &access, input, &current.ctx).await?),
+    ))
+}
+
+#[utoipa::path(get, operation_id = "business_get_invoice", path = "/v1/organizations/{organization_id}/invoices/{invoice_id}", tag = "business-payments",
+    security(("session" = [])), params(("organization_id" = Uuid, Path), ("invoice_id" = Uuid, Path)),
+    responses((status = 200, body = Data<Invoice>), (status = 404, body = ErrorBody)))]
+pub async fn get_invoice(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path((organization_id, invoice_id)): Path<(Uuid, Uuid)>,
+) -> ApiResult<Json<Data<Invoice>>> {
+    let access = access(
+        &state,
+        &current,
+        organization_id,
+        Permission::TransactionsRead,
+    )
+    .await?;
+    Ok(Data::new(
+        invoices::get(&state.db, &access, invoice_id).await?,
+    ))
+}
+
+/// Void an open invoice; its payment link stops working.
+#[utoipa::path(post, operation_id = "business_void_invoice", path = "/v1/organizations/{organization_id}/invoices/{invoice_id}/void", tag = "business-payments",
+    security(("session" = [])), params(("organization_id" = Uuid, Path), ("invoice_id" = Uuid, Path)),
+    responses((status = 200, body = Data<Invoice>), (status = 409, body = ErrorBody)))]
+pub async fn void_invoice(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path((organization_id, invoice_id)): Path<(Uuid, Uuid)>,
+) -> ApiResult<Json<Data<Invoice>>> {
+    let access = access(
+        &state,
+        &current,
+        organization_id,
+        Permission::PaymentsCreate,
+    )
+    .await?;
+    Ok(Data::new(
+        invoices::void(&state.db, &access, invoice_id, &current.ctx).await?,
+    ))
+}
+
+#[utoipa::path(get, operation_id = "business_daily_report", path = "/v1/organizations/{organization_id}/reports/daily", tag = "business-payments",
+    security(("session" = [])), params(("organization_id" = Uuid, Path), ReportRange),
+    responses((status = 200, body = Data<DailyReport>), (status = 422, body = ErrorBody)))]
+pub async fn daily_report(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path(organization_id): Path<Uuid>,
+    Query(range): Query<ReportRange>,
+) -> ApiResult<Json<Data<DailyReport>>> {
+    let access = access(
+        &state,
+        &current,
+        organization_id,
+        Permission::TransactionsRead,
+    )
+    .await?;
+    Ok(Data::new(reports::daily(&state.db, &access, &range).await?))
+}
+
+/// Payments in the range as CSV (payer numbers masked).
+#[utoipa::path(get, operation_id = "business_transactions_csv", path = "/v1/organizations/{organization_id}/reports/transactions.csv", tag = "business-payments",
+    security(("session" = [])), params(("organization_id" = Uuid, Path), ReportRange),
+    responses((status = 200, content_type = "text/csv", body = String), (status = 422, body = ErrorBody)))]
+pub async fn transactions_csv(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path(organization_id): Path<Uuid>,
+    Query(range): Query<ReportRange>,
+) -> ApiResult<([(axum::http::HeaderName, String); 3], String)> {
+    let access = access(
+        &state,
+        &current,
+        organization_id,
+        Permission::TransactionsRead,
+    )
+    .await?;
+    let csv = reports::transactions_csv(&state.db, &access, &range).await?;
+    Ok((
+        [
+            (
+                axum::http::header::CONTENT_TYPE,
+                "text/csv; charset=utf-8".to_owned(),
+            ),
+            (
+                axum::http::header::CONTENT_DISPOSITION,
+                format!(
+                    "attachment; filename=\"kivanta-transactions-{}-to-{}.csv\"",
+                    range.from, range.to
+                ),
+            ),
+            (axum::http::header::CACHE_CONTROL, "no-store".to_owned()),
+        ],
+        csv,
     ))
 }

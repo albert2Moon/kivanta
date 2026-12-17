@@ -7,7 +7,7 @@ _Last updated: 2026-12-18._
 
 ## Current stage
 
-**Stage 5 (payments): step 3 in progress. Request a payment, transactions, payment links and QR codes are done; invoices and reports are next.** MTN sandbox access exists; Airtel's does not yet.
+**Stage 5 (payments): steps 1 to 3 done for MTN; next is step 4, notifications and SMS/email bundles (needs an SMS provider and pricing).** MTN sandbox access exists; Airtel's does not yet.
 Stage 4 is done in the repository; the first production server is not set up yet.
 
 Work goes **one workspace at a time**: finish one before touching the next.
@@ -103,7 +103,7 @@ MTN MoMo sandbox access exists since 2026-12-18; Airtel Money is still blocked. 
    - Not yet: request logs, webhook secret rotation, encrypting webhook secrets at rest, live MTN credentials.
 3. Business features: request a payment, transactions, payment links, QR codes per branch, invoices, reports.
    - **Done (2026-12-19):** request a payment from the dashboard; Transactions with branch and status filters and KPIs (collected today, 7-day success rate, awaiting approval); payment links (fixed or customer-entered amount) with a public checkout at `/pay/<slug>`; one open-amount QR code per branch. A business works in test mode (MTN sandbox) until verified, then live. Dashboard requests and link changes are audited.
-   - **Next:** invoices, then reports.
+   - **Done (2026-12-19):** invoices (numbered per business, line items, due date, own payment link and QR, WhatsApp share, void), marked paid in the same transaction as the provider-confirmed payment; reports with daily totals in Kampala time and a CSV export (payers masked, spreadsheet formulas defused).
 4. Notifications, and SMS and email credit bundles (needs an SMS provider and pricing).
 5. Control: providers, transactions, webhooks, notifications, credits, billing, risk.
 

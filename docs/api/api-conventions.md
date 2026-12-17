@@ -91,6 +91,11 @@
 | GET, POST | `/v1/organizations/{id}/payment-links` | session + `transactions.read` / `payments.create` |
 | POST | `/v1/organizations/{id}/payment-links/{link_id}/status` | session + `payments.create` |
 | POST | `/v1/organizations/{id}/branches/{branch_id}/qr-link` | session + `payments.create` (one per branch, created on first use) |
+| GET, POST | `/v1/organizations/{id}/invoices` | session + `transactions.read` / `payments.create` (numbered per business) |
+| GET | `/v1/organizations/{id}/invoices/{invoice_id}` | session + `transactions.read` |
+| POST | `/v1/organizations/{id}/invoices/{invoice_id}/void` | session + `payments.create` (open invoices only) |
+| GET | `/v1/organizations/{id}/reports/daily?from&to` | session + `transactions.read` (Kampala dates, at most 366 days) |
+| GET | `/v1/organizations/{id}/reports/transactions.csv?from&to` | session + `transactions.read` (payers masked, formulas defused) |
 | GET | `/v1/public/payment-links/{slug}` | none (active links of active businesses only) |
 | POST | `/v1/public/payment-links/{slug}/payments` | none; rate-limited per IP; `idempotency_key` in the body |
 | GET | `/v1/public/payment-links/{slug}/payments/{payment_id}` | none; only payments made through that link |

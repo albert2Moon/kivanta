@@ -172,6 +172,26 @@ pub fn build_router(state: AppState) -> Router {
             post(business_payments::branch_qr),
         )
         .route(
+            "/organizations/{organization_id}/invoices",
+            get(business_payments::list_invoices).post(business_payments::create_invoice),
+        )
+        .route(
+            "/organizations/{organization_id}/invoices/{invoice_id}",
+            get(business_payments::get_invoice),
+        )
+        .route(
+            "/organizations/{organization_id}/invoices/{invoice_id}/void",
+            post(business_payments::void_invoice),
+        )
+        .route(
+            "/organizations/{organization_id}/reports/daily",
+            get(business_payments::daily_report),
+        )
+        .route(
+            "/organizations/{organization_id}/reports/transactions.csv",
+            get(business_payments::transactions_csv),
+        )
+        .route(
             "/public/payment-links/{slug}",
             get(business_payments::public_link),
         )

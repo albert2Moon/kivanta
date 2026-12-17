@@ -495,6 +495,11 @@ async fn transition(
     if terminal_or_late {
         deliveries::enqueue_for_payment(&mut tx, &updated).await?;
     }
+    if to == PaymentStatus::Succeeded
+        && let Some(link_id) = updated.payment_link_id
+    {
+        crate::invoices::settle(&mut tx, link_id, updated.id).await?;
+    }
     tx.commit().await?;
     tracing::info!(payment_id = %row.id, from = %row.status, to = %to, "payment status changed");
     Ok(Some(updated))

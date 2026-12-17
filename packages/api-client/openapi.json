@@ -2750,6 +2750,227 @@
         ]
       }
     },
+    "/v1/organizations/{organization_id}/invoices": {
+      "get": {
+        "tags": [
+          "business-payments"
+        ],
+        "operationId": "business_list_invoices",
+        "parameters": [
+          {
+            "name": "organization_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_Vec_Invoice"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "business-payments"
+        ],
+        "operationId": "business_create_invoice",
+        "parameters": [
+          {
+            "name": "organization_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateInvoiceInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_Invoice"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/v1/organizations/{organization_id}/invoices/{invoice_id}": {
+      "get": {
+        "tags": [
+          "business-payments"
+        ],
+        "operationId": "business_get_invoice",
+        "parameters": [
+          {
+            "name": "organization_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "invoice_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_Invoice"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/v1/organizations/{organization_id}/invoices/{invoice_id}/void": {
+      "post": {
+        "tags": [
+          "business-payments"
+        ],
+        "summary": "Void an open invoice; its payment link stops working.",
+        "operationId": "business_void_invoice",
+        "parameters": [
+          {
+            "name": "organization_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "invoice_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_Invoice"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/v1/organizations/{organization_id}/members": {
       "get": {
         "tags": [
@@ -3386,6 +3607,139 @@
             }
           },
           "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/v1/organizations/{organization_id}/reports/daily": {
+      "get": {
+        "tags": [
+          "business-payments"
+        ],
+        "operationId": "business_daily_report",
+        "parameters": [
+          {
+            "name": "organization_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "description": "First day, inclusive (Kampala date).",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "description": "Last day, inclusive (Kampala date).",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_DailyReport"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/v1/organizations/{organization_id}/reports/transactions.csv": {
+      "get": {
+        "tags": [
+          "business-payments"
+        ],
+        "summary": "Payments in the range as CSV (payer numbers masked).",
+        "operationId": "business_transactions_csv",
+        "parameters": [
+          {
+            "name": "organization_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "description": "First day, inclusive (Kampala date).",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "description": "Last day, inclusive (Kampala date).",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
             "description": "",
             "content": {
               "application/json": {
@@ -5379,6 +5733,56 @@
           }
         }
       },
+      "CreateInvoiceInput": {
+        "type": "object",
+        "required": [
+          "customer_name",
+          "items"
+        ],
+        "properties": {
+          "branch_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "customer_email": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "customer_name": {
+            "type": "string"
+          },
+          "customer_phone": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "due_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InvoiceItem"
+            }
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
       "CreateLinkInput": {
         "type": "object",
         "required": [
@@ -5514,6 +5918,59 @@
           "RWF",
           "USD"
         ]
+      },
+      "DailyReport": {
+        "type": "object",
+        "required": [
+          "environment",
+          "days"
+        ],
+        "properties": {
+          "days": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DailyTotal"
+            },
+            "description": "Every day of the range, including days without payments."
+          },
+          "environment": {
+            "$ref": "#/components/schemas/Environment",
+            "description": "Test (sandbox) until the business is verified."
+          }
+        }
+      },
+      "DailyTotal": {
+        "type": "object",
+        "required": [
+          "date",
+          "succeeded_count",
+          "collected_minor",
+          "failed_count",
+          "expired_count"
+        ],
+        "properties": {
+          "collected_minor": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Sum of succeeded payments, UGX."
+          },
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "expired_count": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "failed_count": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "succeeded_count": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
       },
       "Data_AcceptedInvitation": {
         "type": "object",
@@ -5817,6 +6274,35 @@
           }
         }
       },
+      "Data_DailyReport": {
+        "type": "object",
+        "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "environment",
+              "days"
+            ],
+            "properties": {
+              "days": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/DailyTotal"
+                },
+                "description": "Every day of the range, including days without payments."
+              },
+              "environment": {
+                "$ref": "#/components/schemas/Environment",
+                "description": "Test (sandbox) until the business is verified."
+              }
+            }
+          }
+        }
+      },
       "Data_Invitation": {
         "type": "object",
         "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
@@ -5913,6 +6399,114 @@
               },
               "state": {
                 "$ref": "#/components/schemas/InvitationState"
+              }
+            }
+          }
+        }
+      },
+      "Data_Invoice": {
+        "type": "object",
+        "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "id",
+              "number",
+              "customer_name",
+              "items",
+              "total_minor",
+              "currency",
+              "status",
+              "link_slug",
+              "created_at"
+            ],
+            "properties": {
+              "branch_id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid"
+              },
+              "created_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "currency": {
+                "type": "string"
+              },
+              "customer_email": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "customer_name": {
+                "type": "string"
+              },
+              "customer_phone": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Masked, e.g. `256*******456`."
+              },
+              "due_date": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date"
+              },
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "items": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/InvoiceItem"
+                }
+              },
+              "link_slug": {
+                "type": "string",
+                "description": "Public checkout slug: `/pay/<slug>`."
+              },
+              "note": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "number": {
+                "type": "integer",
+                "format": "int32",
+                "description": "Shown as `INV-0001`."
+              },
+              "paid_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              },
+              "paid_payment_id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid"
+              },
+              "status": {
+                "$ref": "#/components/schemas/InvoiceStatus"
+              },
+              "total_minor": {
+                "type": "integer",
+                "format": "int64"
               }
             }
           }
@@ -6715,6 +7309,17 @@
                   "null"
                 ]
               },
+              "invoice": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/PublicInvoice",
+                    "description": "Set when the link belongs to an invoice."
+                  }
+                ]
+              },
               "test_mode": {
                 "type": "boolean",
                 "description": "True until the business is verified: payments go to the provider's sandbox."
@@ -7287,6 +7892,117 @@
                 },
                 "state": {
                   "$ref": "#/components/schemas/InvitationState"
+                }
+              }
+            }
+          }
+        }
+      },
+      "Data_Vec_Invoice": {
+        "type": "object",
+        "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "number",
+                "customer_name",
+                "items",
+                "total_minor",
+                "currency",
+                "status",
+                "link_slug",
+                "created_at"
+              ],
+              "properties": {
+                "branch_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid"
+                },
+                "created_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "currency": {
+                  "type": "string"
+                },
+                "customer_email": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "customer_name": {
+                  "type": "string"
+                },
+                "customer_phone": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Masked, e.g. `256*******456`."
+                },
+                "due_date": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date"
+                },
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/InvoiceItem"
+                  }
+                },
+                "link_slug": {
+                  "type": "string",
+                  "description": "Public checkout slug: `/pay/<slug>`."
+                },
+                "note": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "number": {
+                  "type": "integer",
+                  "format": "int32",
+                  "description": "Shown as `INV-0001`."
+                },
+                "paid_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                },
+                "paid_payment_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid"
+                },
+                "status": {
+                  "$ref": "#/components/schemas/InvoiceStatus"
+                },
+                "total_minor": {
+                  "type": "integer",
+                  "format": "int64"
                 }
               }
             }
@@ -8630,11 +9346,141 @@
           "expired"
         ]
       },
+      "Invoice": {
+        "type": "object",
+        "required": [
+          "id",
+          "number",
+          "customer_name",
+          "items",
+          "total_minor",
+          "currency",
+          "status",
+          "link_slug",
+          "created_at"
+        ],
+        "properties": {
+          "branch_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "customer_email": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "customer_name": {
+            "type": "string"
+          },
+          "customer_phone": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Masked, e.g. `256*******456`."
+          },
+          "due_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InvoiceItem"
+            }
+          },
+          "link_slug": {
+            "type": "string",
+            "description": "Public checkout slug: `/pay/<slug>`."
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "number": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Shown as `INV-0001`."
+          },
+          "paid_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "paid_payment_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "status": {
+            "$ref": "#/components/schemas/InvoiceStatus"
+          },
+          "total_minor": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "InvoiceItem": {
+        "type": "object",
+        "required": [
+          "description",
+          "quantity",
+          "unit_amount_minor"
+        ],
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "unit_amount_minor": {
+            "type": "integer",
+            "format": "int64",
+            "description": "UGX per unit."
+          }
+        }
+      },
+      "InvoiceStatus": {
+        "type": "string",
+        "enum": [
+          "open",
+          "paid",
+          "void"
+        ]
+      },
       "LinkPurpose": {
         "type": "string",
         "enum": [
           "link",
-          "branch_qr"
+          "branch_qr",
+          "invoice"
         ]
       },
       "LinkStatus": {
@@ -9521,6 +10367,43 @@
           "airtel_money_ug"
         ]
       },
+      "PublicInvoice": {
+        "type": "object",
+        "description": "What the public checkout shows for an invoice.",
+        "required": [
+          "number",
+          "customer_name",
+          "items"
+        ],
+        "properties": {
+          "customer_name": {
+            "type": "string"
+          },
+          "due_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InvoiceItem"
+            }
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "number": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
       "PublicLink": {
         "type": "object",
         "description": "What the checkout page shows. Nothing about other payments or the business's account.",
@@ -9554,6 +10437,17 @@
             "type": [
               "string",
               "null"
+            ]
+          },
+          "invoice": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PublicInvoice",
+                "description": "Set when the link belongs to an invoice."
+              }
             ]
           },
           "test_mode": {

@@ -1,5 +1,9 @@
-import { PlannedFeature } from "@/components/layout/planned-feature";
+import type { Metadata } from "next";
+
+import { ReportsView } from "@/features/business-payments/reports-view";
+
+export const metadata: Metadata = { title: "Reports" };
 
 export default function Page() {
-  return <PlannedFeature href="/dashboard/business/reports" />;
+  return <ReportsView />;
 }

@@ -76,3 +76,5 @@ export type PaymentLink = Schemas["PaymentLink"];
 export type PaymentSummary = Schemas["PaymentSummary"];
 export type PublicLink = Schemas["PublicLink"];
 export type PublicPayment = Schemas["PublicPayment"];
+export type Invoice = Schemas["Invoice"];
+export type DailyReport = Schemas["DailyReport"];

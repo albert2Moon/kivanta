@@ -14,7 +14,9 @@ pub mod business;
 pub mod deliveries;
 pub mod endpoints;
 pub mod engine;
+pub mod invoices;
 pub mod links;
+pub mod reports;
 
 use kivanta_core::text_enum;
 use kivanta_providers::ProviderId;

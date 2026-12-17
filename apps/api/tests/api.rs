@@ -3414,3 +3414,225 @@ async fn business_payments_links_and_qr(pool: PgPool) {
     let (status, _) = call(&app, Method::POST, &qr, Some(&other), None).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
+
+#[sqlx::test(migrator = "kivanta_database::MIGRATOR")]
+async fn invoices_and_reports(pool: PgPool) {
+    let fake = std::sync::Arc::new(FakeProvider::default());
+    let providers = fake_providers(&fake);
+    let app = app_with(pool.clone(), fake_providers(&fake));
+    let (owner, org) = business(&app, "shop@example.com", "Shop").await;
+    let (other, _) = business(&app, "other@example.com", "Other").await;
+    let invoices = format!("/v1/organizations/{org}/invoices");
+
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &invoices,
+        Some(&owner),
+        Some(json!({ "customer_name": "A", "items": [] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        &invoices,
+        Some(&owner),
+        Some(json!({
+            "customer_name": "Nakato Grace",
+            "customer_phone": "0772 123 456",
+            "items": [
+                { "description": "Cement", "quantity": 2, "unit_amount_minor": 35000 },
+                { "description": "Delivery", "quantity": 1, "unit_amount_minor": 10000 }
+            ],
+            "due_date": "2027-01-15"
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    assert_eq!(body["data"]["number"], 1);
+    assert_eq!(body["data"]["total_minor"], 80000);
+    assert_eq!(body["data"]["customer_phone"], "256*******456");
+    let invoice = body["data"]["id"].as_str().expect("id").to_owned();
+    let slug = body["data"]["link_slug"].as_str().expect("slug").to_owned();
+    let (_, body) = call(&app, Method::POST, &invoices, Some(&owner), Some(json!({ "customer_name": "Second", "items": [{ "description": "X", "quantity": 1, "unit_amount_minor": 500 }] }))).await;
+    assert_eq!(body["data"]["number"], 2, "numbered per business");
+    let second = body["data"]["id"].as_str().expect("id").to_owned();
+    let second_slug = body["data"]["link_slug"].as_str().expect("slug").to_owned();
+    let (status, _) = call(
+        &app,
+        Method::GET,
+        &format!("{invoices}/{invoice}"),
+        Some(&other),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    // The checkout shows the invoice; the amount is the invoice total.
+    let (_, body) = call(
+        &app,
+        Method::GET,
+        &format!("/v1/public/payment-links/{slug}"),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(body["data"]["invoice"]["number"], 1);
+    assert_eq!(body["data"]["amount_minor"], 80000);
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        &format!("/v1/public/payment-links/{slug}/payments"),
+        None,
+        Some(json!({ "phone": "0772123456", "idempotency_key": "k" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let payment = body["data"]["id"].as_str().expect("id").to_owned();
+
+    // Confirmed by the provider: the invoice is paid and its link closes.
+    fake.outcomes.lock().expect("lock").insert(
+        payment.clone(),
+        kivanta_providers::ProviderOutcome::Successful {
+            provider_reference: "FT-INV".into(),
+        },
+    );
+    sqlx::query("UPDATE payments SET next_check_at = now()")
+        .execute(&pool)
+        .await
+        .expect("due");
+    kivanta_payments::engine::reconcile_due(&pool, &providers, 10)
+        .await
+        .expect("reconcile");
+    let (_, body) = call(
+        &app,
+        Method::GET,
+        &format!("{invoices}/{invoice}"),
+        Some(&owner),
+        None,
+    )
+    .await;
+    assert_eq!(body["data"]["status"], "paid", "{body}");
+    assert_eq!(body["data"]["paid_payment_id"], payment.as_str());
+    let (status, _) = call(
+        &app,
+        Method::GET,
+        &format!("/v1/public/payment-links/{slug}"),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::NOT_FOUND,
+        "paid invoices can't be paid again"
+    );
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &format!("{invoices}/{invoice}/void"),
+        Some(&owner),
+        None,
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::CONFLICT,
+        "paid invoices can't be voided"
+    );
+
+    // Voiding closes the link; invoice links can't be re-enabled as plain links.
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        &format!("{invoices}/{second}/void"),
+        Some(&owner),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["data"]["status"], "void");
+    let (status, _) = call(
+        &app,
+        Method::GET,
+        &format!("/v1/public/payment-links/{second_slug}"),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let link_id: uuid::Uuid =
+        sqlx::query_scalar("SELECT payment_link_id FROM invoices WHERE id = $1::uuid")
+            .bind(&second)
+            .fetch_one(&pool)
+            .await
+            .expect("link");
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &format!("/v1/organizations/{org}/payment-links/{link_id}/status"),
+        Some(&owner),
+        Some(json!({ "status": "active" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    // Reports: daily totals and CSV.
+    let today: String =
+        sqlx::query_scalar("SELECT ((now() AT TIME ZONE 'Africa/Kampala')::date)::text")
+            .fetch_one(&pool)
+            .await
+            .expect("today");
+    let (status, body) = call(
+        &app,
+        Method::GET,
+        &format!("/v1/organizations/{org}/reports/daily?from={today}&to={today}"),
+        Some(&owner),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["days"][0]["collected_minor"], 80000);
+    assert_eq!(body["data"]["days"][0]["succeeded_count"], 1);
+    let (status, _) = call(
+        &app,
+        Method::GET,
+        &format!("/v1/organizations/{org}/reports/daily?from=2026-01-01&to=2027-12-31"),
+        Some(&owner),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "at most a year");
+
+    let req = Request::builder()
+        .uri(format!(
+            "/v1/organizations/{org}/reports/transactions.csv?from={today}&to={today}"
+        ))
+        .header("authorization", format!("Bearer {owner}"))
+        .body(Body::empty())
+        .expect("request");
+    let res = app.clone().oneshot(req).await.expect("response");
+    assert_eq!(res.status(), StatusCode::OK);
+    assert!(
+        res.headers()["content-disposition"]
+            .to_str()
+            .expect("header")
+            .contains("attachment")
+    );
+    let csv = String::from_utf8(
+        res.into_body()
+            .collect()
+            .await
+            .expect("body")
+            .to_bytes()
+            .to_vec(),
+    )
+    .expect("utf8");
+    assert!(csv.starts_with("created_at,payment_id"));
+    assert!(
+        csv.contains("\"256*******456\"") && !csv.contains("256772123456"),
+        "payers are masked"
+    );
+    assert!(csv.contains("\"succeeded\""));
+}

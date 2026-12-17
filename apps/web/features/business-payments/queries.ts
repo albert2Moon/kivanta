@@ -157,3 +157,62 @@ export function useBranches(organizationId: string) {
 export function linkUrl(slug: string) {
   return `${window.location.origin}/pay/${slug}`;
 }
+
+export function useInvoices(organizationId: string) {
+  return useQuery({
+    queryKey: ["organizations", organizationId, "invoices"],
+    refetchInterval: 15_000,
+    queryFn: async () =>
+      unwrap(
+        await browserApi.GET("/v1/organizations/{organization_id}/invoices", org(organizationId)),
+      ),
+  });
+}
+
+export function useInvoiceMutations(organizationId: string) {
+  const queryClient = useQueryClient();
+  const refresh = () =>
+    queryClient.invalidateQueries({ queryKey: ["organizations", organizationId, "invoices"] });
+  return {
+    create: useMutation({
+      mutationFn: async (body: {
+        customer_name: string;
+        customer_phone?: string;
+        customer_email?: string;
+        items: { description: string; quantity: number; unit_amount_minor: number }[];
+        due_date?: string;
+        note?: string;
+      }) =>
+        unwrap(
+          await browserApi.POST("/v1/organizations/{organization_id}/invoices", {
+            ...org(organizationId),
+            body,
+          }),
+        ),
+      onSuccess: refresh,
+    }),
+    void: useMutation({
+      mutationFn: async (invoiceId: string) =>
+        unwrap(
+          await browserApi.POST("/v1/organizations/{organization_id}/invoices/{invoice_id}/void", {
+            params: { path: { organization_id: organizationId, invoice_id: invoiceId } },
+          }),
+        ),
+      onSuccess: refresh,
+    }),
+  };
+}
+
+export function useDailyReport(organizationId: string, from: string, to: string) {
+  return useQuery({
+    queryKey: ["organizations", organizationId, "reports", "daily", from, to],
+    queryFn: async () =>
+      unwrap(
+        await browserApi.GET("/v1/organizations/{organization_id}/reports/daily", {
+          params: { path: { organization_id: organizationId }, query: { from, to } },
+        }),
+      ),
+  });
+}
+
+export const invoiceNumber = (n: number) => `INV-${String(n).padStart(4, "0")}`;

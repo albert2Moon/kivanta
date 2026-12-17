@@ -14,6 +14,7 @@ import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { badgeStatus } from "@/features/payments/transactions-view";
 import { browserApi } from "@/lib/api/browser";
+import { formatDate } from "@/lib/format";
 
 const message: Record<string, string> = {
   created: "Sending the request to your phone…",
@@ -92,6 +93,27 @@ export function Checkout({ slug, link }: { slug: string; link: PublicLink }) {
         {link.description ? <CardDescription>{link.description}</CardDescription> : null}
       </CardHeader>
       <CardContent className="grid gap-6">
+        {link.invoice ? (
+          <table className="w-full text-ui">
+            <caption className="mb-2 text-left text-caption text-muted-foreground">
+              For {link.invoice.customer_name}
+              {link.invoice.due_date ? ` · due ${formatDate(link.invoice.due_date)}` : ""}
+            </caption>
+            <tbody>
+              {link.invoice.items.map((item, i) => (
+                <tr key={i} className="border-t border-border">
+                  <td className="py-2">
+                    {item.description}
+                    {item.quantity > 1 ? ` × ${item.quantity}` : ""}
+                  </td>
+                  <td className="py-2 text-right">
+                    <Amount value={item.quantity * item.unit_amount_minor} />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        ) : null}
         {link.amount_minor != null ? (
           <Amount value={link.amount_minor} currency={link.currency} size="display" />
         ) : null}

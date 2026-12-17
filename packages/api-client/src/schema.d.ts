@@ -763,6 +763,55 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/organizations/{organization_id}/invoices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["business_list_invoices"];
+        put?: never;
+        post: operations["business_create_invoice"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/organizations/{organization_id}/invoices/{invoice_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["business_get_invoice"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/organizations/{organization_id}/invoices/{invoice_id}/void": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Void an open invoice; its payment link stops working. */
+        post: operations["business_void_invoice"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/organizations/{organization_id}/members": {
         parameters: {
             query?: never;
@@ -874,6 +923,39 @@ export interface paths {
             cookie?: never;
         };
         get: operations["business_get_payment"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/organizations/{organization_id}/reports/daily": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["business_daily_report"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/organizations/{organization_id}/reports/transactions.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Payments in the range as CSV (payer numbers masked). */
+        get: operations["business_transactions_csv"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1367,6 +1449,17 @@ export interface components {
             email: string;
             role: components["schemas"]["AssignableRole"];
         };
+        CreateInvoiceInput: {
+            /** Format: uuid */
+            branch_id?: string | null;
+            customer_email?: string | null;
+            customer_name: string;
+            customer_phone?: string | null;
+            /** Format: date */
+            due_date?: string | null;
+            items: components["schemas"]["InvoiceItem"][];
+            note?: string | null;
+        };
         CreateLinkInput: {
             /**
              * Format: int64
@@ -1413,6 +1506,27 @@ export interface components {
          * @enum {string}
          */
         Currency: "UGX" | "KES" | "TZS" | "RWF" | "USD";
+        DailyReport: {
+            /** @description Every day of the range, including days without payments. */
+            days: components["schemas"]["DailyTotal"][];
+            /** @description Test (sandbox) until the business is verified. */
+            environment: components["schemas"]["Environment"];
+        };
+        DailyTotal: {
+            /**
+             * Format: int64
+             * @description Sum of succeeded payments, UGX.
+             */
+            collected_minor: number;
+            /** Format: date */
+            date: string;
+            /** Format: int64 */
+            expired_count: number;
+            /** Format: int64 */
+            failed_count: number;
+            /** Format: int64 */
+            succeeded_count: number;
+        };
         /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
         Data_AcceptedInvitation: {
             data: {
@@ -1513,6 +1627,15 @@ export interface components {
             };
         };
         /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
+        Data_DailyReport: {
+            data: {
+                /** @description Every day of the range, including days without payments. */
+                days: components["schemas"]["DailyTotal"][];
+                /** @description Test (sandbox) until the business is verified. */
+                environment: components["schemas"]["Environment"];
+            };
+        };
+        /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
         Data_Invitation: {
             data: {
                 /** Format: date-time */
@@ -1544,6 +1667,40 @@ export interface components {
                 organization_name: string;
                 role: components["schemas"]["AssignableRole"];
                 state: components["schemas"]["InvitationState"];
+            };
+        };
+        /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
+        Data_Invoice: {
+            data: {
+                /** Format: uuid */
+                branch_id?: string | null;
+                /** Format: date-time */
+                created_at: string;
+                currency: string;
+                customer_email?: string | null;
+                customer_name: string;
+                /** @description Masked, e.g. `256*******456`. */
+                customer_phone?: string | null;
+                /** Format: date */
+                due_date?: string | null;
+                /** Format: uuid */
+                id: string;
+                items: components["schemas"]["InvoiceItem"][];
+                /** @description Public checkout slug: `/pay/<slug>`. */
+                link_slug: string;
+                note?: string | null;
+                /**
+                 * Format: int32
+                 * @description Shown as `INV-0001`.
+                 */
+                number: number;
+                /** Format: date-time */
+                paid_at?: string | null;
+                /** Format: uuid */
+                paid_payment_id?: string | null;
+                status: components["schemas"]["InvoiceStatus"];
+                /** Format: int64 */
+                total_minor: number;
             };
         };
         /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
@@ -1793,6 +1950,7 @@ export interface components {
                 business_name: string;
                 currency: string;
                 description?: string | null;
+                invoice?: null | components["schemas"]["PublicInvoice"];
                 /** @description True until the business is verified: payments go to the provider's sandbox. */
                 test_mode: boolean;
                 title: string;
@@ -1964,6 +2122,40 @@ export interface components {
                  */
                 sent_at?: string | null;
                 state: components["schemas"]["InvitationState"];
+            }[];
+        };
+        /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
+        Data_Vec_Invoice: {
+            data: {
+                /** Format: uuid */
+                branch_id?: string | null;
+                /** Format: date-time */
+                created_at: string;
+                currency: string;
+                customer_email?: string | null;
+                customer_name: string;
+                /** @description Masked, e.g. `256*******456`. */
+                customer_phone?: string | null;
+                /** Format: date */
+                due_date?: string | null;
+                /** Format: uuid */
+                id: string;
+                items: components["schemas"]["InvoiceItem"][];
+                /** @description Public checkout slug: `/pay/<slug>`. */
+                link_slug: string;
+                note?: string | null;
+                /**
+                 * Format: int32
+                 * @description Shown as `INV-0001`.
+                 */
+                number: number;
+                /** Format: date-time */
+                paid_at?: string | null;
+                /** Format: uuid */
+                paid_payment_id?: string | null;
+                status: components["schemas"]["InvoiceStatus"];
+                /** Format: int64 */
+                total_minor: number;
             }[];
         };
         /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
@@ -2366,8 +2558,51 @@ export interface components {
         };
         /** @enum {string} */
         InvitationState: "pending" | "accepted" | "revoked" | "expired";
+        Invoice: {
+            /** Format: uuid */
+            branch_id?: string | null;
+            /** Format: date-time */
+            created_at: string;
+            currency: string;
+            customer_email?: string | null;
+            customer_name: string;
+            /** @description Masked, e.g. `256*******456`. */
+            customer_phone?: string | null;
+            /** Format: date */
+            due_date?: string | null;
+            /** Format: uuid */
+            id: string;
+            items: components["schemas"]["InvoiceItem"][];
+            /** @description Public checkout slug: `/pay/<slug>`. */
+            link_slug: string;
+            note?: string | null;
+            /**
+             * Format: int32
+             * @description Shown as `INV-0001`.
+             */
+            number: number;
+            /** Format: date-time */
+            paid_at?: string | null;
+            /** Format: uuid */
+            paid_payment_id?: string | null;
+            status: components["schemas"]["InvoiceStatus"];
+            /** Format: int64 */
+            total_minor: number;
+        };
+        InvoiceItem: {
+            description: string;
+            /** Format: int64 */
+            quantity: number;
+            /**
+             * Format: int64
+             * @description UGX per unit.
+             */
+            unit_amount_minor: number;
+        };
         /** @enum {string} */
-        LinkPurpose: "link" | "branch_qr";
+        InvoiceStatus: "open" | "paid" | "void";
+        /** @enum {string} */
+        LinkPurpose: "link" | "branch_qr" | "invoice";
         /** @enum {string} */
         LinkStatus: "active" | "disabled";
         LinkStatusInput: {
@@ -2635,6 +2870,16 @@ export interface components {
         };
         /** @enum {string} */
         ProviderId: "mtn_momo_ug" | "airtel_money_ug";
+        /** @description What the public checkout shows for an invoice. */
+        PublicInvoice: {
+            customer_name: string;
+            /** Format: date */
+            due_date?: string | null;
+            items: components["schemas"]["InvoiceItem"][];
+            note?: string | null;
+            /** Format: int32 */
+            number: number;
+        };
         /** @description What the checkout page shows. Nothing about other payments or the business's account. */
         PublicLink: {
             /** Format: int64 */
@@ -2643,6 +2888,7 @@ export interface components {
             business_name: string;
             currency: string;
             description?: string | null;
+            invoice?: null | components["schemas"]["PublicInvoice"];
             /** @description True until the business is verified: payments go to the provider's sandbox. */
             test_mode: boolean;
             title: string;
@@ -4672,6 +4918,136 @@ export interface operations {
             };
         };
     };
+    business_list_invoices: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organization_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_Vec_Invoice"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    business_create_invoice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organization_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateInvoiceInput"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_Invoice"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    business_get_invoice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organization_id: string;
+                invoice_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_Invoice"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    business_void_invoice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organization_id: string;
+                invoice_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_Invoice"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     organizations_members: {
         parameters: {
             query?: never;
@@ -5040,6 +5416,74 @@ export interface operations {
                 };
             };
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    business_daily_report: {
+        parameters: {
+            query: {
+                /** @description First day, inclusive (Kampala date). */
+                from: string;
+                /** @description Last day, inclusive (Kampala date). */
+                to: string;
+            };
+            header?: never;
+            path: {
+                organization_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_DailyReport"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    business_transactions_csv: {
+        parameters: {
+            query: {
+                /** @description First day, inclusive (Kampala date). */
+                from: string;
+                /** @description Last day, inclusive (Kampala date). */
+                to: string;
+            };
+            header?: never;
+            path: {
+                organization_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
+                };
+            };
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
