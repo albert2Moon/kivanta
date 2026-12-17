@@ -57,6 +57,8 @@ use crate::routes;
         routes::projects::list,
         routes::projects::create,
         routes::projects::get,
+        routes::projects::update,
+        routes::projects::set_status,
         routes::projects::list_api_keys,
         routes::projects::create_api_key,
         routes::projects::revoke_api_key,

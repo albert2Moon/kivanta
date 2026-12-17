@@ -22,6 +22,6 @@ describe("domain components", () => {
 
   it("marks sandbox credentials as test data", () => {
     render(<EnvironmentBadge environment="sandbox" />);
-    expect(screen.getByText("Test data")).toBeInTheDocument();
+    expect(screen.getByText("Test")).toBeInTheDocument();
   });
 });

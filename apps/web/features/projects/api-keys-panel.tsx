@@ -2,7 +2,7 @@
 
 import type { ApiKey, CreatedApiKey } from "@kivanta/api-client";
 import type { ColumnDef } from "@tanstack/react-table";
-import { Copy, KeyRound, Plus } from "lucide-react";
+import { Copy, KeyRound, Plus, RefreshCw } from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
@@ -19,7 +19,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -55,11 +55,13 @@ import { formatDateTime } from "@/lib/format";
 export function ApiKeysPanel({
   projectId,
   liveEnabled,
+  archived = false,
 }: {
   projectId: string;
   liveEnabled: boolean;
+  archived?: boolean;
 }) {
-  const canManage = useCan("api_keys.manage");
+  const canManage = useCan("api_keys.manage") && !archived;
   const keys = useApiKeys(projectId);
   const [createOpen, setCreateOpen] = useState(false);
   const [created, setCreated] = useState<CreatedApiKey | null>(null);
@@ -133,6 +135,9 @@ export function ApiKeysPanel({
           <h2 className="text-heading">API keys</h2>
           <p className="text-ui text-muted-foreground">
             Secret keys for server-to-server requests. Never put them in a browser or mobile app.
+            Test keys start with <code className="font-mono text-code">kv_test_</code> and never
+            move real money; live keys start with{" "}
+            <code className="font-mono text-code">kv_live_</code>.
           </p>
         </div>
         {keys.data && keys.data.length > 0 ? createButton : null}
@@ -154,7 +159,11 @@ export function ApiKeysPanel({
                   <KeyRound />
                 </EmptyMedia>
                 <EmptyTitle>No API keys</EmptyTitle>
-                <EmptyDescription>Create a test key to start integrating.</EmptyDescription>
+                <EmptyDescription>
+                  {archived
+                    ? "Restore the project to create keys."
+                    : "Create a test key to start integrating."}
+                </EmptyDescription>
               </EmptyHeader>
               {createButton ? <EmptyContent>{createButton}</EmptyContent> : null}
             </Empty>
@@ -162,6 +171,7 @@ export function ApiKeysPanel({
         />
       )}
 
+      <RotationGuidance />
       <CreateKeyDialog
         open={createOpen}
         onOpenChange={setCreateOpen}
@@ -301,6 +311,24 @@ function CreateKeyDialog({
         </form>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/** How to replace a key without downtime. Kivanta never rotates keys for you. */
+export function RotationGuidance() {
+  return (
+    <Alert>
+      <RefreshCw />
+      <AlertTitle>Rotating a key</AlertTitle>
+      <AlertDescription>
+        <ol className="list-decimal pl-4">
+          <li>Create a new key in the same environment.</li>
+          <li>Deploy it to your servers in place of the old one.</li>
+          <li>Wait until the old key&apos;s “Last used” time stops changing.</li>
+          <li>Revoke the old key. Revoke straight away if a key may have leaked.</li>
+        </ol>
+      </AlertDescription>
+    </Alert>
   );
 }
 

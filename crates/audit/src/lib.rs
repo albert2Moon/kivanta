@@ -62,6 +62,9 @@ pub mod actions {
     pub const BRANCH_UPDATED: &str = "branch.updated";
     pub const BRANCH_ARCHIVED: &str = "branch.archived";
     pub const BRANCH_RESTORED: &str = "branch.restored";
+    pub const PROJECT_UPDATED: &str = "project.updated";
+    pub const PROJECT_ARCHIVED: &str = "project.archived";
+    pub const PROJECT_RESTORED: &str = "project.restored";
 }
 
 #[derive(Debug, Clone)]

@@ -73,3 +73,31 @@ export function useRevokeApiKey(projectId: string) {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: projectKeys.apiKeys(projectId) }),
   });
 }
+
+export function useUpdateProject(projectId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: { name: string; description?: string }) =>
+      unwrap(
+        await browserApi.PATCH("/v1/projects/{project_id}", {
+          params: { path: { project_id: projectId } },
+          body: input,
+        }),
+      ),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["projects"] }),
+  });
+}
+
+export function useSetProjectStatus(projectId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (status: "active" | "archived") =>
+      unwrap(
+        await browserApi.POST("/v1/projects/{project_id}/status", {
+          params: { path: { project_id: projectId } },
+          body: { status },
+        }),
+      ),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["projects"] }),
+  });
+}

@@ -2673,3 +2673,134 @@ async fn business_branches(pool: PgPool) {
     .await;
     assert_eq!(status, StatusCode::CONFLICT, "branches are for businesses");
 }
+
+#[sqlx::test(migrator = "kivanta_database::MIGRATOR")]
+async fn project_settings_and_archiving(pool: PgPool) {
+    let app = app(pool.clone());
+    let (owner, _org, project) = developer(&app, "dev@example.com", "Acme").await;
+    let (other, _, _) = developer(&app, "other@example.com", "Other").await;
+    let uri = format!("/v1/projects/{project}");
+
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        &format!("{uri}/api-keys"),
+        Some(&owner),
+        Some(json!({ "name": "Server", "environment": "sandbox" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let secret = body["data"]["secret"].as_str().expect("secret").to_owned();
+
+    let (status, body) = call(
+        &app,
+        Method::PATCH,
+        &uri,
+        Some(&owner),
+        Some(json!({ "name": "Mezora App", "description": "  School fees  " })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["name"], "Mezora App");
+    assert_eq!(body["data"]["description"], "School fees");
+    assert_eq!(body["data"]["slug"], "mezora", "slug never changes");
+
+    let (status, _) = call(
+        &app,
+        Method::PATCH,
+        &uri,
+        Some(&owner),
+        Some(json!({ "name": "X" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let (status, _) = call(
+        &app,
+        Method::PATCH,
+        &uri,
+        Some(&other),
+        Some(json!({ "name": "Stolen" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "other tenants see nothing");
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &format!("{uri}/status"),
+        Some(&other),
+        Some(json!({ "status": "archived" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        &format!("{uri}/status"),
+        Some(&owner),
+        Some(json!({ "status": "archived" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["status"], "archived");
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &format!("{uri}/status"),
+        Some(&owner),
+        Some(json!({ "status": "archived" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "already archived");
+    let (status, _) = call(
+        &app,
+        Method::GET,
+        "/v1/credentials/introspect",
+        Some(&secret),
+        None,
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::UNAUTHORIZED,
+        "keys of archived projects stop working"
+    );
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &format!("{uri}/api-keys"),
+        Some(&owner),
+        Some(json!({ "name": "New", "environment": "sandbox" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "no new keys while archived");
+
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &format!("{uri}/status"),
+        Some(&owner),
+        Some(json!({ "status": "active" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _) = call(
+        &app,
+        Method::GET,
+        "/v1/credentials/introspect",
+        Some(&secret),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "restoring brings keys back");
+
+    let actions: Vec<String> =
+        sqlx::query_scalar("SELECT action FROM audit_logs WHERE target_id = $1::uuid")
+            .bind(&project)
+            .fetch_all(&pool)
+            .await
+            .expect("audit");
+    for a in ["project.updated", "project.archived", "project.restored"] {
+        assert!(actions.iter().any(|x| x == a), "{a} audited: {actions:?}");
+    }
+}

@@ -161,6 +161,89 @@ pub async fn get(pool: &PgPool, access: &MembershipAccess, project_id: Uuid) -> 
     .ok_or(Error::NotFound("project"))
 }
 
+#[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
+pub struct ProjectStatusInput {
+    pub status: ProjectStatus,
+}
+
+/// Renames a project or changes its description. The slug never changes, so
+/// anything that already refers to it keeps working.
+pub async fn update(
+    pool: &PgPool,
+    access: &MembershipAccess,
+    project_id: Uuid,
+    input: CreateProjectInput,
+    ctx: &RequestContext,
+) -> Result<Project> {
+    access.require(Permission::ProjectsManage)?;
+    validate_project_input(&input)?;
+    let description = input
+        .description
+        .as_deref()
+        .map(str::trim)
+        .filter(|d| !d.is_empty());
+    let mut tx = pool.begin().await?;
+    let project = sqlx::query_as::<_, Project>(&format!(
+        "UPDATE projects SET name = $3, description = $4
+          WHERE id = $1 AND organization_id = $2 RETURNING {PROJECT_COLUMNS}"
+    ))
+    .bind(project_id)
+    .bind(access.organization_id)
+    .bind(input.name.trim())
+    .bind(description)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(Error::NotFound("project"))?;
+    kivanta_audit::record(
+        &mut *tx,
+        &AuditEvent::by_user(access.user_id, actions::PROJECT_UPDATED)
+            .organization(access.organization_id)
+            .target("project", project.id)
+            .context(ctx)
+            .metadata(json!({ "name": project.name })),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(project)
+}
+
+/// Archives or restores a project. While archived, its keys stop authenticating
+/// and no new keys can be created; restoring brings unrevoked keys back.
+pub async fn set_status(
+    pool: &PgPool,
+    access: &MembershipAccess,
+    project_id: Uuid,
+    input: ProjectStatusInput,
+    ctx: &RequestContext,
+) -> Result<Project> {
+    access.require(Permission::ProjectsManage)?;
+    let mut tx = pool.begin().await?;
+    let project = sqlx::query_as::<_, Project>(&format!(
+        "UPDATE projects SET status = $3
+          WHERE id = $1 AND organization_id = $2 AND status <> $3 RETURNING {PROJECT_COLUMNS}"
+    ))
+    .bind(project_id)
+    .bind(access.organization_id)
+    .bind(input.status)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(Error::NotFound("project"))?;
+    let action = match input.status {
+        ProjectStatus::Archived => actions::PROJECT_ARCHIVED,
+        ProjectStatus::Active => actions::PROJECT_RESTORED,
+    };
+    kivanta_audit::record(
+        &mut *tx,
+        &AuditEvent::by_user(access.user_id, action)
+            .organization(access.organization_id)
+            .target("project", project.id)
+            .context(ctx),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(project)
+}
+
 /// Looks up which organization owns a project, so the caller can authorise
 /// membership of that organization before doing anything else.
 pub async fn owning_organization(pool: &PgPool, project_id: Uuid) -> Result<Option<Uuid>> {

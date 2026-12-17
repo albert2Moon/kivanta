@@ -132,7 +132,11 @@ pub fn build_router(state: AppState) -> Router {
             get(organizations::audit_logs),
         )
         .route("/projects", get(projects::list).post(projects::create))
-        .route("/projects/{project_id}", get(projects::get))
+        .route(
+            "/projects/{project_id}",
+            get(projects::get).patch(projects::update),
+        )
+        .route("/projects/{project_id}/status", post(projects::set_status))
         .route(
             "/projects/{project_id}/api-keys",
             get(projects::list_api_keys).post(projects::create_api_key),

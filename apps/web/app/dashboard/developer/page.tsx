@@ -1,5 +1,6 @@
 import { unwrap } from "@kivanta/api-client";
 import type { Route } from "next";
+import Link from "next/link";
 import { redirect } from "next/navigation";
 
 import { KpiPending } from "@/components/kivanta/kpi-row";
@@ -31,8 +32,11 @@ export default async function DeveloperOverview() {
         ),
       )
     : [];
+  const testKeyUsed = keyLists
+    .flat()
+    .some((k) => k.environment === "sandbox" && Boolean(k.last_used_at));
   const hasTestKey = keyLists.flat().some((k) => !k.revoked_at && k.environment === "sandbox");
-  const firstProject = projects[0];
+  const firstProject = projects.find((p) => p.status === "active");
   const verified = org.verification_status === "verified";
 
   return (
@@ -57,7 +61,7 @@ export default async function DeveloperOverview() {
             { title: "Create your organisation", done: true },
             {
               title: "Create a project",
-              done: projects.length > 0,
+              done: Boolean(firstProject),
               action: { label: "Create project", href: "/dashboard/developer/projects" },
             },
             {
@@ -70,6 +74,12 @@ export default async function DeveloperOverview() {
                   ? `/dashboard/developer/projects/${firstProject.id}`
                   : "/dashboard/developer/projects") as Route,
               },
+            },
+            {
+              title: "Make your first request",
+              description: "Check your test key against the API.",
+              done: testKeyUsed,
+              action: { label: "Open quick start", href: "/dashboard/developer/quickstart" },
             },
             {
               title: "Confirm your email",
@@ -108,12 +118,15 @@ function CodePanelDark() {
         </span>
       </div>
       <pre className="min-w-0 overflow-x-auto font-mono text-code text-graphite-100">
-        <code>{`curl https://api.kivanta.example/v1/credentials/introspect \\
+        <code>{`curl "$KIVANTA_API_URL/v1/credentials/introspect" \\
   -H "Authorization: Bearer $KIVANTA_TEST_KEY"`}</code>
       </pre>
       <p className="mt-auto border-t border-graphite-700 pt-4 text-ui text-graphite-300">
-        It returns the project and environment your key belongs to. Collection endpoints arrive with
-        the first payment integration.
+        It returns the project and environment your key belongs to.{" "}
+        <Link href="/dashboard/developer/quickstart" className="text-graphite-50 underline">
+          Read the quick start
+        </Link>
+        . Collection endpoints arrive with the first payment integration.
       </p>
     </div>
   );

@@ -879,7 +879,8 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        patch?: never;
+        /** Rename a project or change its description. The slug does not change. */
+        patch: operations["projects_update"];
         trace?: never;
     };
     "/v1/projects/{project_id}/api-keys": {
@@ -910,6 +911,23 @@ export interface paths {
         put?: never;
         post?: never;
         delete: operations["projects_revoke_api_key"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/projects/{project_id}/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Archive or restore a project. Keys of an archived project stop working until it is restored. */
+        post: operations["projects_set_status"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -1929,6 +1947,9 @@ export interface components {
         };
         /** @enum {string} */
         ProjectStatus: "active" | "archived";
+        ProjectStatusInput: {
+            status: components["schemas"]["ProjectStatus"];
+        };
         ReadinessChecks: {
             database: string;
             migrations: string;
@@ -1991,6 +2012,10 @@ export interface components {
             representative_name?: string | null;
             /** @description Developer only. */
             use_case?: string | null;
+        };
+        UpdateProjectRequest: {
+            description?: string | null;
+            name: string;
         };
         /** @description A user account. Never includes the password hash. */
         User: {
@@ -4268,6 +4293,55 @@ export interface operations {
             };
         };
     };
+    projects_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateProjectRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_Project"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     projects_list_api_keys: {
         parameters: {
             query?: never;
@@ -4357,6 +4431,47 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Data_ApiKey"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    projects_set_status: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProjectStatusInput"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_Project"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
             404: {

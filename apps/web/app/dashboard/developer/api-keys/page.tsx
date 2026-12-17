@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 
 import { PageHeader } from "@/components/kivanta/page-header";
 import { TestDataLabel } from "@/components/kivanta/test-mode";
+import { RotationGuidance } from "@/features/projects/api-keys-panel";
 import { AllApiKeysTable } from "@/features/projects/tables";
 import { getActiveMembership, getSession, serverApi } from "@/lib/api/server";
 
@@ -40,7 +41,10 @@ export default async function ApiKeysPage() {
         label={<TestDataLabel />}
         description="Every secret key across your projects. Create and revoke keys from each project's page."
       />
-      <AllApiKeysTable keys={keys} />
+      <div className="grid gap-6">
+        <AllApiKeysTable keys={keys} />
+        <RotationGuidance />
+      </div>
     </>
   );
 }

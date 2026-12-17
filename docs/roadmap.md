@@ -7,8 +7,8 @@ _Last updated: 2026-12-18._
 
 ## Current stage
 
-**Stage 3 of the workspace plan: developer workspace (not started).**
-Its scope must be confirmed with the project owner before work begins.
+**Stage 4: small gaps and production readiness (not started).**
+Stages 0 to 3 are done; Stage 5 (payments) stays blocked on provider sandbox access.
 
 Work goes **one workspace at a time**: finish one before touching the next.
 Do not start payment features (Stage 5) until a provider sandbox is available.
@@ -18,8 +18,8 @@ Do not start payment features (Stage 5) until a provider sandbox is available.
 | 0 | Infrastructure foundation | Done |
 | 1 | Control (super admin) workspace: admin tools | Done |
 | 2 | Business workspace: everything that doesn't need payments | Done |
-| 3 | Developer workspace: everything that doesn't need payments | **Next** |
-| 4 | Small gaps and production readiness | Not started |
+| 3 | Developer workspace: everything that doesn't need payments | Done |
+| 4 | Small gaps and production readiness | **Next** |
 | 5 | Payments (MTN MoMo, then Airtel Money) and everything built on them | Blocked on provider sandbox access |
 
 ## Rules that apply at every stage
@@ -63,22 +63,22 @@ Do not start payment features (Stage 5) until a provider sandbox is available.
 - Verification and Team pages.
 - Still **Coming soon** (needs payments): Request a payment, Transactions, Payment links, QR codes, Invoices, Notifications, SMS and email bundles, Reports.
 
-## Next: Stage 3, developer workspace
+### Stage 3: developer workspace
 
-Exists already: Overview, Projects, API keys, Team, Verification, Settings (with profile editing).
+Scope confirmed with the owner on 2026-12-18.
 
-Proposed scope, **to be confirmed with the owner before starting**:
+- Overview checklist: create a project, create a test key, make a first request (done once a test key has been used), confirm email, verify.
+- Projects: rename and describe (`PATCH /v1/projects/{id}`; the slug never changes), archive and restore (`POST /v1/projects/{id}/status`). Archived projects' keys stop authenticating and no new keys can be created; all audited.
+- API keys: "Test" and "Live" labels, key prefixes explained, and step-by-step rotation guidance.
+- Quick start page: authenticate with a test key and call `/v1/credentials/introspect`.
+- Still **Coming soon** (needs payments): Webhooks, Transactions, Request logs, Notifications, Credits, Usage, Billing.
 
-- An Overview with a getting-started checklist (confirm email, create a project, create a test key, verify).
-- Project settings and detail polish.
-- API key management polish (clear test and live labels, rotation guidance).
-- An in-app quick-start guide for the API.
-- Webhooks, Transactions, Request logs, Notifications, Credits, Usage and Billing stay **Coming soon**.
-
-## Stage 4: small gaps and production readiness
+## Next: Stage 4, small gaps and production readiness
 
 - Business Home: the "Check your team" step never shows as done; decide the rule (for example, a second member exists).
 - Audit log targets read "Organization"; the UI elsewhere says "Organisation".
+- API keys page: keys of an archived project still read "Active"; show that they are paused.
+- `scripts/check.sh` prints "All checks passed." even when a web step fails (`set -e` does not stop inside an `&&` chain).
 - Production: hosting, a real email provider, secrets management, backups and monitoring.
 
 ## Stage 5: payments (blocked)

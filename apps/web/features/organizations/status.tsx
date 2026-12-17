@@ -35,5 +35,9 @@ export function VerificationBadge({ status }: { status: string }) {
 
 /** Gold means "not real money": sandbox keys use the test label; live is a neutral outline badge. */
 export function EnvironmentBadge({ environment }: { environment: string }) {
-  return environment === "live" ? <Badge variant="outline">Live</Badge> : <TestDataLabel />;
+  return environment === "live" ? (
+    <Badge variant="outline">Live</Badge>
+  ) : (
+    <TestDataLabel>Test</TestDataLabel>
+  );
 }

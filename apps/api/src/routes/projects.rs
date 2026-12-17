@@ -2,7 +2,7 @@ use axum::{extract::State, http::StatusCode};
 use kivanta_access::{MembershipAccess, Permission};
 use kivanta_core::Error;
 use kivanta_projects::{
-    CreateProjectInput, Project,
+    CreateProjectInput, Project, ProjectStatusInput,
     api_keys::{self, ApiKey, CreateApiKeyInput, CreatedApiKey},
 };
 use serde::Deserialize;
@@ -104,6 +104,54 @@ pub async fn get(
     let access = project_access(&state, &current, project_id, Permission::ProjectsRead).await?;
     Ok(Data::new(
         kivanta_projects::get(&state.db, &access, project_id).await?,
+    ))
+}
+
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+pub struct UpdateProjectRequest {
+    pub name: String,
+    pub description: Option<String>,
+}
+
+/// Rename a project or change its description. The slug does not change.
+#[utoipa::path(patch, operation_id = "projects_update", path = "/v1/projects/{project_id}", tag = "projects", security(("session" = [])),
+    params(("project_id" = Uuid, Path)), request_body = UpdateProjectRequest,
+    responses((status = 200, body = Data<Project>), (status = 403, body = ErrorBody), (status = 404, body = ErrorBody), (status = 422, body = ErrorBody)))]
+pub async fn update(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path(project_id): Path<Uuid>,
+    Json(input): Json<UpdateProjectRequest>,
+) -> ApiResult<Json<Data<Project>>> {
+    let access = project_access(&state, &current, project_id, Permission::ProjectsManage).await?;
+    Ok(Data::new(
+        kivanta_projects::update(
+            &state.db,
+            &access,
+            project_id,
+            CreateProjectInput {
+                name: input.name,
+                description: input.description,
+            },
+            &current.ctx,
+        )
+        .await?,
+    ))
+}
+
+/// Archive or restore a project. Keys of an archived project stop working until it is restored.
+#[utoipa::path(post, operation_id = "projects_set_status", path = "/v1/projects/{project_id}/status", tag = "projects", security(("session" = [])),
+    params(("project_id" = Uuid, Path)), request_body = ProjectStatusInput,
+    responses((status = 200, body = Data<Project>), (status = 403, body = ErrorBody), (status = 404, body = ErrorBody)))]
+pub async fn set_status(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path(project_id): Path<Uuid>,
+    Json(input): Json<ProjectStatusInput>,
+) -> ApiResult<Json<Data<Project>>> {
+    let access = project_access(&state, &current, project_id, Permission::ProjectsManage).await?;
+    Ok(Data::new(
+        kivanta_projects::set_status(&state.db, &access, project_id, input, &current.ctx).await?,
     ))
 }
 

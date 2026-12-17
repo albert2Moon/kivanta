@@ -1,6 +1,7 @@
 import {
   Activity,
   BarChart3,
+  BookOpen,
   Bell,
   Building2,
   Coins,
@@ -49,6 +50,13 @@ export const navigation: Record<NavSection, NavItem[]> = {
       icon: LayoutDashboard,
       status: "available",
       summary: "Your organization at a glance.",
+    },
+    {
+      href: "/dashboard/developer/quickstart",
+      label: "Quick start",
+      icon: BookOpen,
+      status: "available",
+      summary: "Make your first authenticated request.",
     },
     {
       href: "/dashboard/developer/projects",

@@ -80,6 +80,8 @@
 | POST | `/v1/admin/system/dead-events/{id}/retry` | session + `platform.system.manage` |
 | GET, POST | `/v1/projects` | session + permission |
 | GET | `/v1/projects/{id}` | session + permission |
+| PATCH | `/v1/projects/{id}` | session + `projects.manage` (name and description; the slug never changes) |
+| POST | `/v1/projects/{id}/status` | session + `projects.manage` (archive or restore; keys of archived projects stop authenticating) |
 | GET, POST | `/v1/projects/{id}/api-keys` | session + permission |
 | DELETE | `/v1/projects/{id}/api-keys/{key_id}` | session + permission |
 | GET | `/v1/credentials/introspect` | API key |

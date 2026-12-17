@@ -4,10 +4,10 @@ export function TestBand() {
 }
 
 /** "Test data" label shown beside page titles in test mode. Gold is used for nothing else. */
-export function TestDataLabel() {
+export function TestDataLabel({ children = "Test data" }: { children?: React.ReactNode }) {
   return (
     <span className="inline-flex h-5 items-center rounded-md border border-test-border bg-test-soft px-2 text-caption text-test-soft-foreground">
-      Test data
+      {children}
     </span>
   );
 }
