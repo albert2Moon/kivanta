@@ -1,8 +1,9 @@
 import { unwrap } from "@kivanta/api-client";
-import { Callout, PageHeader } from "@kivanta/ui";
 import { redirect } from "next/navigation";
 
-import { MembersTable } from "@/features/organizations/settings-view";
+import { PageHeader } from "@/components/kivanta/page-header";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { MembersTable } from "@/features/organizations/tables";
 import { getActiveMembership, getSession, serverApi } from "@/lib/api/server";
 
 export default async function TeamPage() {
@@ -14,7 +15,11 @@ export default async function TeamPage() {
     return (
       <>
         <PageHeader title="Team" />
-        <Callout tone="neutral">Your role does not include access to the member list.</Callout>
+        <Alert>
+          <AlertDescription>
+            Your role doesn&apos;t include access to the member list.
+          </AlertDescription>
+        </Alert>
       </>
     );
   }
@@ -28,7 +33,7 @@ export default async function TeamPage() {
     <>
       <PageHeader
         title="Team"
-        description="People with access to this business and their roles. Branch management will follow."
+        description="People with access to this business and their roles. Inviting people and branches come next."
       />
       <MembersTable members={members} density="comfortable" />
     </>

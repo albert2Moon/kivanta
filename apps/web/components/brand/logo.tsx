@@ -1,6 +1,6 @@
 import Link from "next/link";
 
-import { cn } from "@kivanta/ui";
+import { cn } from "@/lib/utils";
 
 export function LogoMark({ className }: { className?: string }) {
   return (
@@ -23,7 +23,7 @@ export function Logo({ href = "/", className }: { href?: "/" | "/admin"; classNa
     <Link
       href={href}
       className={cn(
-        "flex items-center gap-2 rounded-md font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        "flex items-center gap-2 rounded-md font-semibold focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
         className,
       )}
     >

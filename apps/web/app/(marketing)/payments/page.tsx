@@ -1,14 +1,13 @@
-import {
-  BadgeCheck,
-  Repeat,
-  RefreshCw,
-  Route as RouteIcon,
-  ShieldCheck,
-  Smartphone,
-} from "lucide-react";
+import { BadgeCheck, FileText, Link2, QrCode, Smartphone, Wallet } from "lucide-react";
 import type { Metadata } from "next";
 
-import { CtaLink, FeatureGrid, PageHero, Section } from "@/components/marketing/blocks";
+import {
+  CtaLink,
+  EarlyAccessNote,
+  FeatureGrid,
+  PageHero,
+  Section,
+} from "@/components/marketing/blocks";
 
 export const metadata: Metadata = { title: "Payments" };
 
@@ -16,58 +15,46 @@ export default function PaymentsPage() {
   return (
     <>
       <PageHero
-        title="Mobile money collections with verified outcomes"
-        description="One API and one dashboard for MTN Mobile Money and Airtel Money in Uganda. Integrations are in development and not yet live."
+        title="Payments your customers can make from their phone"
+        description="MTN Mobile Money and Airtel Money, through payment links, QR codes, invoices and a ready-made payment page."
       >
-        <CtaLink href="/auth/register">Create an account</CtaLink>
+        <CtaLink href="/auth/register">Get early access</CtaLink>
       </PageHero>
-      <Section
-        title="How the payment engine is designed"
-        description="The rules below are encoded in the platform's payment domain today, ahead of the first provider integration."
-      >
+      <div className="mx-auto max-w-6xl px-6 lg:px-8">
+        <EarlyAccessNote />
+      </div>
+      <Section title="Ways to get paid">
         <FeatureGrid
           features={[
             {
-              icon: Smartphone,
-              title: "Collections",
-              description:
-                "Request a payment from a customer's mobile money wallet; the customer approves on their phone.",
-              status: "planned",
+              icon: Link2,
+              title: "Payment links",
+              description: "Send a link and your customer pays in a few taps.",
             },
             {
-              icon: RouteIcon,
-              title: "Provider routing",
-              description:
-                "A provider adapter interface lets MTN, Airtel and future providers be added independently.",
-              status: "planned",
+              icon: QrCode,
+              title: "QR codes",
+              description: "Customers scan at your counter and pay.",
+            },
+            {
+              icon: FileText,
+              title: "Invoices",
+              description: "Bill customers, with a way to pay on every invoice.",
+            },
+            {
+              icon: Wallet,
+              title: "A ready-made payment page",
+              description: "A Kivanta page with your business name, ready to share.",
+            },
+            {
+              icon: Smartphone,
+              title: "Both networks",
+              description: "Your customers can pay with MTN or Airtel.",
             },
             {
               icon: BadgeCheck,
-              title: "Success only when verified",
-              description:
-                "A payment can only move to succeeded with verified provider evidence — never from an unverified callback.",
-              status: "planned",
-            },
-            {
-              icon: Repeat,
-              title: "Idempotency",
-              description:
-                "Retried requests with the same idempotency key never create a second charge.",
-              status: "planned",
-            },
-            {
-              icon: RefreshCw,
-              title: "Reconciliation",
-              description:
-                "Late provider confirmations are detected and applied by scheduled reconciliation.",
-              status: "planned",
-            },
-            {
-              icon: ShieldCheck,
-              title: "Integer money",
-              description:
-                "Amounts are stored in minor currency units as integers — never floating point.",
-              status: "planned",
+              title: "Confirmed payments only",
+              description: "A payment only shows as received once the network confirms it.",
             },
           ]}
         />

@@ -150,19 +150,23 @@ export const navigation: Record<NavSection, NavItem[]> = {
   business: [
     {
       href: "/dashboard/business",
-      label: "Overview",
+      label: "Payments you receive",
       icon: LayoutDashboard,
       status: "available",
       summary: "Your business at a glance.",
     },
     {
       href: "/dashboard/business/payments",
-      label: "Payments",
+      label: "Request a payment",
       icon: Wallet,
       status: "planned",
       permission: "payments.create",
-      summary: "Request mobile money payments from customers.",
-      planned: ["Request payment by phone number", "MTN MoMo and Airtel Money", "Hosted checkout"],
+      summary: "Ask a customer to pay from their phone.",
+      planned: [
+        "Request payment by phone number",
+        "MTN MoMo and Airtel Money",
+        "A ready-made payment page",
+      ],
     },
     {
       href: "/dashboard/business/transactions",
@@ -211,11 +215,11 @@ export const navigation: Record<NavSection, NavItem[]> = {
     },
     {
       href: "/dashboard/business/credits",
-      label: "Credits",
+      label: "SMS and email bundles",
       icon: Coins,
       status: "planned",
       permission: "credits.read",
-      summary: "Email and SMS credits for your business.",
+      summary: "SMS and email bundles for messaging your customers.",
       planned: ["Purchase credit packages", "Usage history"],
     },
     {
@@ -262,7 +266,7 @@ export const navigation: Record<NavSection, NavItem[]> = {
     },
     {
       href: "/admin/organizations",
-      label: "Organizations",
+      label: "Organisations",
       icon: Building2,
       status: "available",
       permission: "platform.organizations.read",
@@ -379,6 +383,13 @@ export function findNavItem(href: string): NavItem | undefined {
     if (item) return item;
   }
   return undefined;
+}
+
+/** Section label for breadcrumbs: the most specific navigation entry matching the path. */
+export function sectionFor(section: NavSection, pathname: string): NavItem | undefined {
+  return [...navigation[section]]
+    .sort((a, b) => b.href.length - a.href.length)
+    .find((item) => pathname === item.href || pathname.startsWith(`${item.href}/`));
 }
 
 /** UI-only filtering; the API independently enforces every permission. */

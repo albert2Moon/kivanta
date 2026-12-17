@@ -12,7 +12,7 @@ Kivanta is infrastructure, not a custodian: it never holds customer funds or ope
 
 | Layer | Stack |
 |---|---|
-| Web | Next.js 16 (App Router), React 19, TypeScript (strict), Tailwind CSS v4, Base UI primitives (shadcn-style), TanStack Query, React Hook Form, Zod, Recharts, Lucide |
+| Web | Next.js 16 (App Router), React 19, TypeScript (strict), Tailwind CSS v4, shadcn/ui on Base UI, TanStack Query and Table, React Hook Form, Zod, Recharts, Lucide |
 | API | Rust, Axum 0.8, Tokio, SQLx (PostgreSQL), Serde, Tracing, Utoipa (OpenAPI 3.1), Argon2id |
 | Worker | Rust: transactional outbox processor, scheduled jobs, notification senders |
 | Data | PostgreSQL 17 (any managed Postgres, e.g. Supabase). Redis is optional and reserved for rate limiting |
@@ -29,7 +29,6 @@ crates/         Domain crates of the modular monolith
   core config database observability identity access organizations
   projects audit outbox payments providers webhooks notifications
 packages/
-  ui/           Shared design-system components
   api-client/   OpenAPI spec + generated TypeScript client
 migrations/     SQL migrations (embedded into the API binary)
 infrastructure/ Dockerfiles (docker/), deployment and monitoring notes

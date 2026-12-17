@@ -1,32 +1,52 @@
 "use client";
 
 import type { ApiKey, CreatedApiKey } from "@kivanta/api-client";
-import {
-  Badge,
-  Button,
-  Callout,
-  Card,
-  CardHeader,
-  ConfirmDialog,
-  DialogContent,
-  DialogRoot,
-  EmptyState,
-  ErrorState,
-  Field,
-  Input,
-  Select,
-  Skeleton,
-  TBody,
-  TD,
-  TH,
-  THead,
-  TR,
-  Table,
-} from "@kivanta/ui";
+import type { ColumnDef } from "@tanstack/react-table";
 import { Copy, KeyRound, Plus } from "lucide-react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
+import { DataTable } from "@/components/kivanta/data-table";
+import { OptionSelect } from "@/components/kivanta/option-select";
+import { StateLabel } from "@/components/kivanta/status-text";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@/components/ui/empty";
+import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupButton,
+  InputGroupInput,
+} from "@/components/ui/input-group";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Spinner } from "@/components/ui/spinner";
 import { useCan } from "@/features/organizations/org-context";
 import { EnvironmentBadge } from "@/features/organizations/status";
 import { useApiKeys, useCreateApiKey, useRevokeApiKey } from "@/features/projects/queries";
@@ -46,77 +66,100 @@ export function ApiKeysPanel({
   const [revoking, setRevoking] = useState<ApiKey | null>(null);
   const revoke = useRevokeApiKey(projectId);
 
+  const columns = useMemo<ColumnDef<ApiKey, unknown>[]>(
+    () => [
+      {
+        accessorKey: "name",
+        header: "Name",
+        cell: ({ row }) => <span className="font-medium">{row.original.name}</span>,
+      },
+      {
+        accessorKey: "key_prefix",
+        header: "Key",
+        cell: ({ row }) => <code className="font-mono text-code">{row.original.key_prefix}…</code>,
+      },
+      {
+        accessorKey: "environment",
+        header: "Environment",
+        cell: ({ row }) => <EnvironmentBadge environment={row.original.environment} />,
+      },
+      {
+        accessorKey: "last_used_at",
+        header: "Last used",
+        cell: ({ row }) => (
+          <span className="text-muted-foreground">
+            {row.original.last_used_at ? formatDateTime(row.original.last_used_at) : "Never"}
+          </span>
+        ),
+      },
+      {
+        id: "status",
+        accessorFn: (k) => (k.revoked_at ? "revoked" : "active"),
+        header: "Status",
+        cell: ({ getValue }) => <StateLabel state={getValue() as string} />,
+      },
+      {
+        id: "actions",
+        header: () => <span className="sr-only">Actions</span>,
+        enableSorting: false,
+        cell: ({ row }) =>
+          canManage && !row.original.revoked_at ? (
+            <div className="text-right">
+              <Button
+                size="sm"
+                variant="ghost"
+                className="text-destructive"
+                onClick={() => setRevoking(row.original)}
+              >
+                Revoke
+              </Button>
+            </div>
+          ) : null,
+      },
+    ],
+    [canManage],
+  );
+
+  const createButton = canManage ? (
+    <Button onClick={() => setCreateOpen(true)}>
+      <Plus data-icon="inline-start" /> Create key
+    </Button>
+  ) : null;
+
   return (
-    <Card>
-      <CardHeader
-        title="API keys"
-        description="Secret keys authenticate server-to-server requests. Never use them in browsers or mobile apps."
-        actions={
-          canManage ? (
-            <Button size="sm" onClick={() => setCreateOpen(true)}>
-              <Plus /> Create key
-            </Button>
-          ) : null
-        }
-      />
-      {keys.isPending ? (
-        <div className="grid gap-2 p-5">
-          <Skeleton className="h-6" />
+    <section className="grid gap-3">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h2 className="text-heading">API keys</h2>
+          <p className="text-ui text-muted-foreground">
+            Secret keys for server-to-server requests. Never put them in a browser or mobile app.
+          </p>
         </div>
+        {keys.data && keys.data.length > 0 ? createButton : null}
+      </div>
+      {keys.isPending ? (
+        <Skeleton className="h-24" />
       ) : keys.isError ? (
-        <ErrorState description={keys.error.message} onRetry={() => keys.refetch()} />
-      ) : keys.data.length === 0 ? (
-        <EmptyState
-          icon={<KeyRound />}
-          title="No API keys"
-          description="Create a sandbox key to start integrating."
-        />
+        <Alert variant="destructive">
+          <AlertDescription>{keys.error.message}</AlertDescription>
+        </Alert>
       ) : (
-        <Table>
-          <THead>
-            <tr>
-              <TH>Name</TH>
-              <TH>Key</TH>
-              <TH>Environment</TH>
-              <TH>Last used</TH>
-              <TH>Created</TH>
-              <TH>
-                <span className="sr-only">Actions</span>
-              </TH>
-            </tr>
-          </THead>
-          <TBody>
-            {keys.data.map((k) => (
-              <TR key={k.id} className={k.revoked_at ? "opacity-60" : undefined}>
-                <TD className="font-medium">{k.name}</TD>
-                <TD>
-                  <code className="font-mono text-caption">{k.key_prefix}…</code>
-                </TD>
-                <TD>
-                  <EnvironmentBadge environment={k.environment} />
-                </TD>
-                <TD className="text-muted-foreground">
-                  {k.last_used_at ? formatDateTime(k.last_used_at) : "Never"}
-                </TD>
-                <TD className="text-muted-foreground">{formatDateTime(k.created_at)}</TD>
-                <TD className="text-right">
-                  {k.revoked_at ? (
-                    <Badge>Revoked</Badge>
-                  ) : canManage ? (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      className="text-destructive"
-                      onClick={() => setRevoking(k)}
-                    >
-                      Revoke
-                    </Button>
-                  ) : null}
-                </TD>
-              </TR>
-            ))}
-          </TBody>
-        </Table>
+        <DataTable
+          columns={columns}
+          data={keys.data}
+          empty={
+            <Empty className="border border-border">
+              <EmptyHeader>
+                <EmptyMedia variant="icon">
+                  <KeyRound />
+                </EmptyMedia>
+                <EmptyTitle>No API keys</EmptyTitle>
+                <EmptyDescription>Create a test key to start integrating.</EmptyDescription>
+              </EmptyHeader>
+              {createButton ? <EmptyContent>{createButton}</EmptyContent> : null}
+            </Empty>
+          }
+        />
       )}
 
       <CreateKeyDialog
@@ -130,25 +173,38 @@ export function ApiKeysPanel({
         }}
       />
       <SecretDialog created={created} onClose={() => setCreated(null)} />
-      <ConfirmDialog
-        open={revoking !== null}
-        onOpenChange={(o) => !o && setRevoking(null)}
-        title="Revoke API key?"
-        description={`“${revoking?.name}” will stop working immediately. This cannot be undone.`}
-        confirmLabel="Revoke key"
-        loading={revoke.isPending}
-        onConfirm={async () => {
-          if (!revoking) return;
-          try {
-            await revoke.mutateAsync(revoking.id);
-            toast.success("API key revoked");
-          } catch (error) {
-            toast.error(error instanceof Error ? error.message : "Could not revoke the key.");
-          }
-          setRevoking(null);
-        }}
-      />
-    </Card>
+      <AlertDialog open={revoking !== null} onOpenChange={(o) => !o && setRevoking(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Revoke this key?</AlertDialogTitle>
+            <AlertDialogDescription>
+              “{revoking?.name}” stops working immediately. This can&apos;t be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              disabled={revoke.isPending}
+              onClick={async () => {
+                if (!revoking) return;
+                try {
+                  await revoke.mutateAsync(revoking.id);
+                  toast.success("Key revoked");
+                } catch (error) {
+                  toast.error(
+                    error instanceof Error ? error.message : "The key couldn't be revoked.",
+                  );
+                }
+                setRevoking(null);
+              }}
+            >
+              Revoke key
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </section>
   );
 }
 
@@ -167,72 +223,88 @@ function CreateKeyDialog({
 }) {
   const create = useCreateApiKey(projectId);
   const [name, setName] = useState("");
-  const [environment, setEnvironment] = useState<"sandbox" | "live">("sandbox");
+  const [environment, setEnvironment] = useState("sandbox");
   const [error, setError] = useState<string | null>(null);
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     if (!name.trim()) return setError("Give the key a name.");
     try {
-      onCreated(await create.mutateAsync({ name: name.trim(), environment }));
+      onCreated(
+        await create.mutateAsync({
+          name: name.trim(),
+          environment: environment as "sandbox" | "live",
+        }),
+      );
       setName("");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not create the key.");
+      setError(err instanceof Error ? err.message : "The key couldn't be created.");
     }
   };
   return (
-    <DialogRoot open={open} onOpenChange={onOpenChange}>
-      <DialogContent title="Create API key">
-        <form onSubmit={submit} noValidate className="grid gap-4">
-          {error ? <Callout tone="destructive">{error}</Callout> : null}
-          <Field
-            label="Name"
-            htmlFor="key-name"
-            hint="Where the key is used, e.g. “Production server”."
-          >
-            <Input
-              id="key-name"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              maxLength={80}
-              autoFocus
-            />
-          </Field>
-          <Field
-            label="Environment"
-            htmlFor="key-env"
-            hint={
-              liveEnabled
-                ? undefined
-                : "Live keys require a verified organization with live access enabled."
-            }
-          >
-            <Select
-              id="key-env"
-              value={environment}
-              onChange={(e) => setEnvironment(e.target.value as "sandbox" | "live")}
-            >
-              <option value="sandbox">Sandbox</option>
-              <option value="live" disabled={!liveEnabled}>
-                Live{liveEnabled ? "" : " (not available)"}
-              </option>
-            </Select>
-          </Field>
-          <div className="mt-2 flex justify-end gap-2">
-            <Button variant="outline" onClick={() => onOpenChange(false)}>
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Create API key</DialogTitle>
+        </DialogHeader>
+        <form onSubmit={submit} noValidate>
+          <FieldGroup>
+            {error ? (
+              <Alert variant="destructive">
+                <AlertDescription>{error}</AlertDescription>
+              </Alert>
+            ) : null}
+            <Field>
+              <FieldLabel htmlFor="key-name">Name</FieldLabel>
+              <Input
+                id="key-name"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                maxLength={80}
+                autoFocus
+              />
+              <FieldDescription>
+                Where the key is used, for example “Production server”.
+              </FieldDescription>
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="key-env">Environment</FieldLabel>
+              <OptionSelect
+                id="key-env"
+                value={environment}
+                onValueChange={setEnvironment}
+                options={[
+                  { value: "sandbox", label: "Test" },
+                  {
+                    value: "live",
+                    label: liveEnabled ? "Live" : "Live (needs verification)",
+                    disabled: !liveEnabled,
+                  },
+                ]}
+              />
+              {liveEnabled ? null : (
+                <FieldDescription>
+                  Live keys need a verified organisation with live access enabled.
+                </FieldDescription>
+              )}
+            </Field>
+          </FieldGroup>
+          <DialogFooter className="mt-6">
+            <Button variant="outline" type="button" onClick={() => onOpenChange(false)}>
               Cancel
             </Button>
-            <Button type="submit" loading={create.isPending}>
+            <Button type="submit" disabled={create.isPending}>
+              {create.isPending ? <Spinner data-icon="inline-start" /> : null}
               Create key
             </Button>
-          </div>
+          </DialogFooter>
         </form>
       </DialogContent>
-    </DialogRoot>
+    </Dialog>
   );
 }
 
-/** Shows the secret exactly once. It is held only in component state and discarded on close. */
+/** Shows the secret exactly once; it lives only in component state and is dropped on close. */
 function SecretDialog({
   created,
   onClose,
@@ -243,27 +315,36 @@ function SecretDialog({
   const copy = async () => {
     if (!created) return;
     await navigator.clipboard.writeText(created.secret);
-    toast.success("Copied to clipboard");
+    toast.success("Key copied");
   };
   return (
-    <DialogRoot open={created !== null} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent
-        title="Copy your secret key"
-        description="This is the only time the full key is shown. Store it in your server's secret manager."
-        footer={<Button onClick={onClose}>I have stored the key</Button>}
-      >
-        <div className="flex items-center gap-2 rounded-md border border-border bg-muted p-2">
-          <code
-            className="min-w-0 flex-1 truncate font-mono text-caption"
+    <Dialog open={created !== null} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Copy your secret key</DialogTitle>
+          <DialogDescription>
+            This is the only time the full key is shown. Store it in your server&apos;s secret
+            manager.
+          </DialogDescription>
+        </DialogHeader>
+        <InputGroup>
+          <InputGroupInput
+            readOnly
+            value={created?.secret ?? ""}
+            className="font-mono text-code"
+            aria-label="Secret key"
             data-testid="api-key-secret"
-          >
-            {created?.secret}
-          </code>
-          <Button size="sm" variant="outline" onClick={copy} aria-label="Copy secret key">
-            <Copy />
-          </Button>
-        </div>
+          />
+          <InputGroupAddon align="inline-end">
+            <InputGroupButton onClick={copy} aria-label="Copy key">
+              <Copy /> Copy key
+            </InputGroupButton>
+          </InputGroupAddon>
+        </InputGroup>
+        <DialogFooter>
+          <Button onClick={onClose}>I&apos;ve stored the key</Button>
+        </DialogFooter>
       </DialogContent>
-    </DialogRoot>
+    </Dialog>
   );
 }

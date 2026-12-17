@@ -1,12 +1,16 @@
 "use client";
 
 import { ApiRequestError, unwrap } from "@kivanta/api-client";
-import { Button, Callout, Card, CardBody, CardHeader, Skeleton } from "@kivanta/ui";
 import { useMutation } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Card, CardAction, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Spinner } from "@/components/ui/spinner";
 import { Stepper } from "@/features/onboarding/stepper";
 import { type AccountType, stepForField, steps } from "@/features/onboarding/steps";
 import { draftData, useOnboarding } from "@/features/onboarding/use-onboarding";
@@ -46,63 +50,60 @@ export function ReviewStep() {
       <div>
         <h1 className="text-title">Review and finish</h1>
         <p className="mt-1 text-ui text-muted-foreground">
-          Finishing creates your {type === "business" ? "business" : "developer organization"}
-          {type === "developer" ? " and your first project" : ""}. Verification stays pending until
-          reviewed.
+          Finishing creates your{" "}
+          {type === "business" ? "business" : "developer organisation and first project"}.
+          Verification stays pending until we review it.
         </p>
       </div>
 
       {complete.isError ? (
-        <Callout
-          tone="destructive"
-          title={
-            fieldErrors.length ? "Some details need attention" : "Setup could not be completed"
-          }
-        >
-          {fieldErrors.length ? (
-            <ul className="mt-1 grid gap-1">
-              {fieldErrors.map((e) => {
-                const owner = stepForField(type, e.field);
-                const label =
-                  owner?.fields.find((f) => `data.${f.name}` === e.field)?.label ?? e.field;
-                return (
-                  <li key={e.field}>
-                    {label}: {e.message}
-                    {owner ? (
-                      <>
-                        {" — "}
-                        <Link
-                          href={owner.href}
-                          className="font-medium text-primary underline-offset-4 hover:underline"
-                        >
-                          edit
-                        </Link>
-                      </>
-                    ) : null}
-                  </li>
-                );
-              })}
-            </ul>
-          ) : (
-            complete.error.message
-          )}
-        </Callout>
+        <Alert variant="destructive">
+          <AlertTitle>
+            {fieldErrors.length ? "Some details need attention" : "Setup couldn't be completed"}
+          </AlertTitle>
+          <AlertDescription>
+            {fieldErrors.length ? (
+              <ul className="mt-1 grid gap-1">
+                {fieldErrors.map((e) => {
+                  const owner = stepForField(type, e.field);
+                  const label =
+                    owner?.fields.find((f) => `data.${f.name}` === e.field)?.label ?? e.field;
+                  return (
+                    <li key={e.field}>
+                      {label}: {e.message}
+                      {owner ? (
+                        <>
+                          {" "}
+                          <Link
+                            href={owner.href}
+                            className="font-medium underline underline-offset-4"
+                          >
+                            Edit
+                          </Link>
+                        </>
+                      ) : null}
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : (
+              complete.error.message
+            )}
+          </AlertDescription>
+        </Alert>
       ) : null}
 
       {dataSteps.map((s) => (
         <Card key={s.key}>
-          <CardHeader
-            title={s.title}
-            actions={
-              <Link
-                href={s.href}
-                className="text-ui font-medium text-primary underline-offset-4 hover:underline"
-              >
+          <CardHeader>
+            <CardTitle>{s.title}</CardTitle>
+            <CardAction>
+              <Button variant="link" render={<Link href={s.href} />} nativeButton={false}>
                 Edit
-              </Link>
-            }
-          />
-          <CardBody>
+              </Button>
+            </CardAction>
+          </CardHeader>
+          <CardContent>
             <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-2">
               {s.fields.map((f) => (
                 <div key={f.name}>
@@ -114,7 +115,7 @@ export function ReviewStep() {
                 </div>
               ))}
             </dl>
-          </CardBody>
+          </CardContent>
         </Card>
       ))}
 
@@ -122,7 +123,8 @@ export function ReviewStep() {
         <Button variant="ghost" onClick={() => router.push("/onboarding/verification")}>
           Back
         </Button>
-        <Button onClick={() => complete.mutate()} loading={complete.isPending}>
+        <Button onClick={() => complete.mutate()} disabled={complete.isPending}>
+          {complete.isPending ? <Spinner data-icon="inline-start" /> : null}
           Finish setup
         </Button>
       </div>

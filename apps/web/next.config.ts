@@ -13,7 +13,7 @@ const nextConfig: NextConfig = {
   // Self-contained server bundle for Docker; Vercel ignores this.
   output: "standalone",
   outputFileTracingRoot: path.join(import.meta.dirname, "../.."),
-  transpilePackages: ["@kivanta/ui", "@kivanta/api-client"],
+  transpilePackages: ["@kivanta/api-client"],
   poweredByHeader: false,
   typedRoutes: true,
   async headers() {

@@ -1,12 +1,12 @@
 import { redirect } from "next/navigation";
 
-import { AppShell } from "@/components/layout/app-shell";
+import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { OrgProvider } from "@/features/organizations/org-context";
 import { type OrganizationKind, getActiveMembership, getSession } from "@/lib/api/server";
 
 /**
- * Server layout for organization dashboards. Validates the session with the API
- * and selects an organization of the right kind; the API still authorizes every
+ * Server layout for organisation dashboards. Validates the session with the API
+ * and selects an organisation of the right kind; the API still authorises every
  * data request independently.
  */
 export async function OrgDashboardLayout({
@@ -27,8 +27,9 @@ export async function OrgDashboardLayout({
 
   return (
     <OrgProvider membership={membership}>
-      <AppShell
+      <DashboardShell
         section={kind}
+        breadcrumbRoot={membership.organization.name}
         permissions={membership.permissions}
         user={session.user}
         organizations={organizations}
@@ -37,7 +38,7 @@ export async function OrgDashboardLayout({
         environment={kind === "developer" ? "test" : undefined}
       >
         {children}
-      </AppShell>
+      </DashboardShell>
     </OrgProvider>
   );
 }

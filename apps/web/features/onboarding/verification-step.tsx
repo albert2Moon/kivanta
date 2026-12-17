@@ -1,11 +1,24 @@
 "use client";
 
-import { Badge, Button, Callout, Card, CardBody, Skeleton } from "@kivanta/ui";
-import { FileCheck2, ShieldCheck } from "lucide-react";
+import { FileCheck2, Info } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
 import { toast } from "sonner";
 
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardAction,
+  CardContent,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { Item, ItemContent, ItemGroup, ItemMedia, ItemTitle } from "@/components/ui/item";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Spinner } from "@/components/ui/spinner";
 import { Stepper } from "@/features/onboarding/stepper";
 import type { AccountType } from "@/features/onboarding/steps";
 import { draftData, useOnboarding, useSaveOnboarding } from "@/features/onboarding/use-onboarding";
@@ -14,12 +27,12 @@ const documents: Record<AccountType, string[]> = {
   business: [
     "Certificate of registration (or business name registration)",
     "Tax Identification Number (TIN)",
-    "National ID or passport of the authorized representative",
+    "National ID or passport of the authorised representative",
     "Proof of business address",
   ],
   developer: [
     "National ID or passport of the account owner",
-    "Company registration documents, if integrating on behalf of a company",
+    "Company registration documents, if you integrate on behalf of a company",
   ],
 };
 
@@ -45,7 +58,7 @@ export function VerificationStep() {
       });
       router.push("/onboarding/complete");
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Could not save your progress.");
+      toast.error(error instanceof Error ? error.message : "Your progress couldn't be saved.");
     }
   };
 
@@ -56,43 +69,48 @@ export function VerificationStep() {
         <h1 className="text-title">Verification</h1>
         <p className="mt-1 text-ui text-muted-foreground">
           {type === "business"
-            ? "Businesses must be verified before they can accept live payments."
-            : "Sandbox access needs no verification. Live API keys require a verified organization."}
+            ? "Your business must be verified before it can receive payments."
+            : "Test mode needs no verification. Live API keys need a verified organisation."}
         </p>
       </div>
       <Card>
-        <CardBody className="grid gap-5">
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2 text-ui font-medium">
-              <ShieldCheck className="size-4 text-muted-foreground" aria-hidden /> Your verification
-              status
-            </div>
-            <Badge tone="neutral">Not started</Badge>
-          </div>
-          <div>
-            <h2 className="text-ui font-medium">Documents we will ask for</h2>
-            <ul className="mt-2 grid gap-1.5 text-ui text-muted-foreground">
-              {documents[type].map((d) => (
-                <li key={d} className="flex gap-2">
-                  <FileCheck2 className="mt-0.5 size-4 shrink-0" aria-hidden /> {d}
-                </li>
-              ))}
-            </ul>
-          </div>
-          <Callout tone="neutral" title="Document upload is not available yet">
-            Verification submissions open before live payments launch. Your account will show its
-            verification status in the dashboard; nothing is approved automatically — every
-            submission is reviewed by the Kivanta team.
-          </Callout>
-          <div className="flex justify-between border-t border-border pt-5">
-            <Button variant="ghost" onClick={() => router.push("/onboarding/organization")}>
-              Back
-            </Button>
-            <Button onClick={proceed} loading={save.isPending}>
-              Continue
-            </Button>
-          </div>
-        </CardBody>
+        <CardHeader>
+          <CardTitle>Documents we&apos;ll ask for</CardTitle>
+          <CardAction>
+            <Badge variant="outline">Not started</Badge>
+          </CardAction>
+        </CardHeader>
+        <CardContent className="grid gap-4">
+          <ItemGroup>
+            {documents[type].map((d) => (
+              <Item key={d} size="sm">
+                <ItemMedia>
+                  <FileCheck2 className="size-4 text-muted-foreground" aria-hidden />
+                </ItemMedia>
+                <ItemContent>
+                  <ItemTitle className="font-normal">{d}</ItemTitle>
+                </ItemContent>
+              </Item>
+            ))}
+          </ItemGroup>
+          <Alert>
+            <Info />
+            <AlertTitle>Uploading documents isn&apos;t available yet</AlertTitle>
+            <AlertDescription>
+              Submissions open before payments launch. Nothing is approved automatically; the
+              Kivanta team reviews every one.
+            </AlertDescription>
+          </Alert>
+        </CardContent>
+        <CardFooter className="justify-between border-t border-border pt-6">
+          <Button variant="ghost" onClick={() => router.push("/onboarding/organization")}>
+            Back
+          </Button>
+          <Button onClick={proceed} disabled={save.isPending}>
+            {save.isPending ? <Spinner data-icon="inline-start" /> : null}
+            Continue
+          </Button>
+        </CardFooter>
       </Card>
     </div>
   );

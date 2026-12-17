@@ -1,10 +1,7 @@
-import { Card, CardBody, CardHeader, PageHeader, StatRow } from "@kivanta/ui";
-
-import {
-  adminOrganizations,
-  adminOutboxStats,
-  adminUsers,
-} from "@/features/organizations/admin-data";
+import { KpiRow } from "@/components/kivanta/kpi-row";
+import { PageHeader } from "@/components/kivanta/page-header";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { adminOrganizations, adminOutboxStats, adminUsers } from "@/features/admin/data";
 import { getSession } from "@/lib/api/server";
 
 export default async function AdminOverview() {
@@ -16,47 +13,41 @@ export default async function AdminOverview() {
     can("platform.system.manage") ? adminOutboxStats() : null,
   ]);
   const capped = (n: number) => (n >= 200 ? "200+" : n);
+  const kpis = [
+    users ? { label: "Users", value: capped(users.length) } : null,
+    orgs
+      ? {
+          label: "Developer organisations",
+          value: capped(orgs.filter((o) => o.organization.kind === "developer").length),
+        }
+      : null,
+    orgs
+      ? {
+          label: "Businesses",
+          value: capped(orgs.filter((o) => o.organization.kind === "business").length),
+        }
+      : null,
+  ].filter((k) => k !== null);
   return (
-    <>
+    <div className="grid gap-6">
       <PageHeader
         title="Platform overview"
-        description="Live figures from the platform database. Payment and provider metrics appear once those systems exist."
+        description="Live figures from the platform database. Payment and provider figures appear once those systems exist."
       />
-      <StatRow
-        items={[
-          {
-            label: "Users",
-            value: users ? capped(users.length) : null,
-            unavailableReason: "Requires platform.users.read",
-          },
-          {
-            label: "Developer orgs",
-            value: orgs
-              ? capped(orgs.filter((o) => o.organization.kind === "developer").length)
-              : null,
-            unavailableReason: "Requires platform.organizations.read",
-          },
-          {
-            label: "Business orgs",
-            value: orgs
-              ? capped(orgs.filter((o) => o.organization.kind === "business").length)
-              : null,
-            unavailableReason: "Requires platform.organizations.read",
-          },
-          { label: "Transactions", value: null, unavailableReason: "Payments are not live yet" },
-        ]}
-      />
-      <Card className="mt-6">
-        <CardHeader
-          title="Background processing"
-          description="Transactional outbox, processed by the worker."
-        />
-        <CardBody>
-          {outbox ? (
+      {kpis.length > 0 ? <KpiRow items={kpis} /> : null}
+      {outbox ? (
+        <Card>
+          <CardHeader>
+            <CardTitle>Background processing</CardTitle>
+            <CardDescription>Events queued by the API and processed by the worker.</CardDescription>
+          </CardHeader>
+          <CardContent>
             <dl className="grid gap-4 sm:grid-cols-4">
               {(["pending", "processing", "completed", "dead"] as const).map((k) => (
                 <div key={k}>
-                  <dt className="text-caption text-muted-foreground capitalize">{k}</dt>
+                  <dt className="text-caption text-muted-foreground">
+                    {k.charAt(0).toUpperCase() + k.slice(1)}
+                  </dt>
                   <dd
                     className={`amount mt-1 text-heading ${k === "dead" && outbox[k] > 0 ? "text-destructive" : ""}`}
                   >
@@ -65,11 +56,9 @@ export default async function AdminOverview() {
                 </div>
               ))}
             </dl>
-          ) : (
-            <p className="text-ui text-muted-foreground">Requires platform.system.manage.</p>
-          )}
-        </CardBody>
-      </Card>
-    </>
+          </CardContent>
+        </Card>
+      ) : null}
+    </div>
   );
 }

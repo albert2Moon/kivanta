@@ -1,32 +1,34 @@
-import { Card, CardBody, CardHeader, PageHeader, StatRow } from "@kivanta/ui";
-
-import { adminOutboxStats } from "@/features/organizations/admin-data";
+import { KpiRow } from "@/components/kivanta/kpi-row";
+import { PageHeader } from "@/components/kivanta/page-header";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { adminOutboxStats } from "@/features/admin/data";
 
 export default async function AdminSystemPage() {
   const outbox = await adminOutboxStats();
   return (
-    <>
+    <div className="grid gap-6">
       <PageHeader
         title="System"
-        description="Background processing health. Configuration management will follow."
+        description="Background processing health. Configuration management comes next."
       />
-      <StatRow
+      <KpiRow
         items={[
-          { label: "Outbox pending", value: outbox.pending },
+          { label: "Pending", value: outbox.pending },
           { label: "Processing", value: outbox.processing },
           { label: "Completed", value: outbox.completed },
           { label: "Dead (needs attention)", value: outbox.dead },
         ]}
       />
-      <Card className="mt-6">
-        <CardHeader title="How background processing works" />
-        <CardBody className="text-ui text-muted-foreground">
-          The API writes events to the outbox in the same transaction as each change. The worker
-          claims them with row locks, retries failures with exponential backoff and marks events
-          dead after repeated failure. Dead events indicate a handler or provider problem and should
-          be investigated.
-        </CardBody>
+      <Card>
+        <CardHeader>
+          <CardTitle>How background processing works</CardTitle>
+        </CardHeader>
+        <CardContent className="text-ui text-muted-foreground">
+          The API writes events in the same transaction as each change. The worker claims them,
+          retries failures with increasing delays and marks an event dead after repeated failures.
+          Dead events point to a handler or provider problem and need investigating.
+        </CardContent>
       </Card>
-    </>
+    </div>
   );
 }

@@ -1,34 +1,48 @@
-import {
-  Badge,
-  Button,
-  Callout,
-  Card,
-  CardBody,
-  CardHeader,
-  EmptyState,
-  Field,
-  Input,
-  Select,
-  StatRow,
-  TBody,
-  TD,
-  TH,
-  THead,
-  TR,
-  Table,
-  TestBand,
-  TestDataLabel,
-} from "@kivanta/ui";
-import { Info, Receipt } from "lucide-react";
+import { CheckCircle2, Info, Receipt } from "lucide-react";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
+import { TimeSeriesChart } from "@/components/charts/time-series-chart";
+import { KpiPending, KpiRow } from "@/components/kivanta/kpi-row";
+import { StatusText } from "@/components/kivanta/status-text";
+import { TestBand, TestDataLabel } from "@/components/kivanta/test-mode";
 import {
   Amount,
   TransactionStatusBadge,
   type TransactionStatus,
 } from "@/components/kivanta/transaction-status-badge";
 import { ThemeToggle } from "@/components/layout/theme-toggle";
+import { CodePanel } from "@/components/marketing/blocks";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@/components/ui/empty";
+import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import {
+  Item,
+  ItemActions,
+  ItemContent,
+  ItemGroup,
+  ItemMedia,
+  ItemTitle,
+} from "@/components/ui/item";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 
 export const metadata: Metadata = { title: "Design system", robots: { index: false } };
 
@@ -52,13 +66,13 @@ const colours = [
 ];
 
 const typeScale = [
-  { className: "text-display", label: "text-display · 36/40" },
-  { className: "text-title", label: "text-title · 24/32" },
-  { className: "text-heading", label: "text-heading · 18/26" },
-  { className: "text-body", label: "text-body · 16/26" },
-  { className: "text-ui", label: "text-ui · 14/20" },
-  { className: "text-caption", label: "text-caption · 12/16" },
-  { className: "font-mono text-code", label: "text-code · 13/20 (Roboto Mono)" },
+  { className: "text-display", label: "text-display, 36/40" },
+  { className: "text-title", label: "text-title, 24/32" },
+  { className: "text-heading", label: "text-heading, 18/26" },
+  { className: "text-body", label: "text-body, 16/26" },
+  { className: "text-ui", label: "text-ui, 14/20" },
+  { className: "text-caption", label: "text-caption, 12/16" },
+  { className: "font-mono text-code", label: "text-code, 13/20 (Roboto Mono)" },
 ];
 
 const statuses: { status: TransactionStatus; amount: number; payer: string }[] = [
@@ -72,12 +86,29 @@ const statuses: { status: TransactionStatus; amount: number; payer: string }[] =
   { status: "reversed", amount: 60000, payer: "+256 703 771 902" },
 ];
 
+const chartSpecimen = ["11 Dec", "12 Dec", "13 Dec", "14 Dec", "15 Dec", "16 Dec", "17 Dec"].map(
+  (date, i) => ({
+    date,
+    value: [820000, 940000, 760000, 1100000, 1250000, 980000, 1320000][i]!,
+    previous: [700000, 760000, 810000, 690000, 900000, 870000, 1010000][i]!,
+  }),
+);
+
+function Specimen({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <section className="grid min-w-0 gap-4">
+      <h2 className="text-heading">{title}</h2>
+      {children}
+    </section>
+  );
+}
+
 export default function DesignPage() {
   if (process.env.NODE_ENV === "production") notFound();
   return (
     <div className="min-h-dvh">
       <TestBand />
-      <main className="mx-auto grid max-w-5xl gap-10 px-6 py-10 lg:px-8">
+      <main className="grid max-w-[1400px] gap-12 px-6 py-10 lg:px-8 [&>*]:min-w-0">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <h1 className="text-title">Design system</h1>
@@ -85,14 +116,17 @@ export default function DesignPage() {
           </div>
           <ThemeToggle />
         </div>
-        <Callout icon={<Info />} title="Development only">
-          Specimens for checking tokens and components in light and dark mode. The values below are
-          examples, not platform data.
-        </Callout>
+        <Alert>
+          <Info />
+          <AlertTitle>Development only</AlertTitle>
+          <AlertDescription>
+            Specimens for checking tokens and shadcn components in light and dark mode. Values are
+            examples, not platform data.
+          </AlertDescription>
+        </Alert>
 
-        <section className="grid gap-4">
-          <h2 className="text-heading">Colour tokens</h2>
-          <ul className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+        <Specimen title="Colour tokens">
+          <ul className="grid grid-cols-2 gap-4 sm:grid-cols-4 lg:grid-cols-6">
             {colours.map((c) => (
               <li key={c.name} className="grid gap-2">
                 <span className={`h-12 rounded-md border border-border ${c.className}`} />
@@ -100,22 +134,20 @@ export default function DesignPage() {
               </li>
             ))}
           </ul>
-        </section>
+        </Specimen>
 
-        <section className="grid gap-4">
-          <h2 className="text-heading">Type scale</h2>
+        <Specimen title="Type scale">
           <ul className="grid gap-3">
             {typeScale.map((t) => (
               <li key={t.label} className="flex flex-wrap items-baseline gap-4">
-                <span className={t.className}>Collected today</span>
+                <span className={t.className}>Payments you receive</span>
                 <span className="text-caption text-muted-foreground">{t.label}</span>
               </li>
             ))}
           </ul>
-        </section>
+        </Specimen>
 
-        <section className="grid gap-4">
-          <h2 className="text-heading">Buttons and inputs</h2>
+        <Specimen title="Buttons, badges and status">
           <div className="flex flex-wrap gap-3">
             <Button>Create payment link</Button>
             <Button variant="outline">Copy key</Button>
@@ -124,25 +156,32 @@ export default function DesignPage() {
             <Button variant="destructive">Revoke key</Button>
             <Button disabled>Disabled</Button>
           </div>
-          <div className="grid max-w-md gap-4">
-            <Field label="Phone number" htmlFor="d-phone" hint="Formatted as +256 772 418 093.">
-              <Input id="d-phone" placeholder="+256 772 418 093" />
-            </Field>
-            <Field label="Network" htmlFor="d-net" error="Select a network.">
-              <Select id="d-net" aria-invalid>
-                <option>Select…</option>
-              </Select>
-            </Field>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <Badge>Neutral tag</Badge>
-            <Badge tone="destructive">Blocked</Badge>
+          <div className="flex flex-wrap items-center gap-3">
+            <Badge variant="outline">Sandbox only</Badge>
+            <Badge variant="destructive">Verification rejected</Badge>
             <TestDataLabel />
+            <StatusText tone="on">Active</StatusText>
+            <StatusText tone="off">Revoked</StatusText>
+            <StatusText tone="blocked">Suspended</StatusText>
           </div>
-        </section>
+        </Specimen>
 
-        <section className="grid gap-4">
-          <h2 className="text-heading">Amounts</h2>
+        <Specimen title="Form controls">
+          <FieldGroup className="max-w-md">
+            <Field>
+              <FieldLabel htmlFor="d-phone">Phone number</FieldLabel>
+              <Input id="d-phone" placeholder="+256 772 418 093" />
+              <FieldDescription>Formatted as +256 772 418 093.</FieldDescription>
+            </Field>
+            <Field data-invalid>
+              <FieldLabel htmlFor="d-name">Business name</FieldLabel>
+              <Input id="d-name" aria-invalid />
+              <FieldError>Enter your business name.</FieldError>
+            </Field>
+          </FieldGroup>
+        </Specimen>
+
+        <Specimen title="Amounts and KPIs">
           <div className="grid gap-3">
             <Amount value={1250000} size="display" />
             <Amount value={1250000} size="heading" />
@@ -150,7 +189,7 @@ export default function DesignPage() {
             <Amount value={1250000} compact />
             <Amount value={60000} reversed />
           </div>
-          <StatRow
+          <KpiRow
             items={[
               {
                 label: "Collected today",
@@ -160,55 +199,102 @@ export default function DesignPage() {
               { label: "Awaiting approval", value: 12 },
             ]}
           />
-        </section>
+          <KpiPending>Payment figures appear once collections are live.</KpiPending>
+        </Specimen>
 
-        <section className="grid gap-4">
-          <h2 className="text-heading">Transaction statuses</h2>
-          <Card>
-            <CardHeader
-              title="Transactions"
-              description="Comfortable density (business dashboard)."
-            />
-            <Table density="comfortable">
-              <THead>
-                <tr>
-                  <TH>Status</TH>
-                  <TH>Payer</TH>
-                  <TH numeric>Amount</TH>
-                </tr>
-              </THead>
-              <TBody>
+        <Specimen title="Transaction statuses (comfortable rows)">
+          <div className="overflow-hidden rounded-xl border border-border bg-card">
+            <Table>
+              <TableHeader className="bg-muted/50">
+                <TableRow>
+                  <TableHead className="px-4 text-caption font-medium text-muted-foreground">
+                    Status
+                  </TableHead>
+                  <TableHead className="px-4 text-caption font-medium text-muted-foreground">
+                    Payer
+                  </TableHead>
+                  <TableHead className="px-4 text-right text-caption font-medium text-muted-foreground">
+                    Amount
+                  </TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
                 {statuses.map((s) => (
-                  <TR key={s.status}>
-                    <TD>
+                  <TableRow key={s.status} className="h-13">
+                    <TableCell className="px-4">
                       <TransactionStatusBadge status={s.status} />
-                    </TD>
-                    <TD className="amount">{s.payer}</TD>
-                    <TD numeric>
+                    </TableCell>
+                    <TableCell className="amount px-4">{s.payer}</TableCell>
+                    <TableCell className="px-4 text-right">
                       <Amount value={s.amount} reversed={s.status === "reversed"} />
-                    </TD>
-                  </TR>
+                    </TableCell>
+                  </TableRow>
                 ))}
-              </TBody>
+              </TableBody>
             </Table>
-          </Card>
-        </section>
+          </div>
+        </Specimen>
 
-        <section className="grid gap-4">
-          <h2 className="text-heading">Empty state and code</h2>
+        <Specimen title="Chart">
           <Card>
-            <CardBody>
-              <EmptyState
-                icon={<Receipt />}
-                title="No payments yet"
-                description="Create a payment link to start collecting."
+            <CardHeader>
+              <CardTitle>Payments received</CardTitle>
+              <CardDescription>
+                This week in chart-1, last week in chart-2. Specimen values.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <TimeSeriesChart
+                data={chartSpecimen}
+                label="This week"
+                previousLabel="Last week"
+                emptyTitle="No payments yet"
               />
-            </CardBody>
+            </CardContent>
           </Card>
-          <pre className="overflow-x-auto rounded-lg bg-graphite-900 p-5 font-mono text-code text-graphite-100">
-            <code>{`curl https://api.kivanta.example/v1/credentials/introspect -H "Authorization: Bearer kv_test_…"`}</code>
-          </pre>
-        </section>
+        </Specimen>
+
+        <Specimen title="Empty state and items">
+          <Empty className="border border-border">
+            <EmptyHeader>
+              <EmptyMedia variant="icon">
+                <Receipt />
+              </EmptyMedia>
+              <EmptyTitle>No payments yet</EmptyTitle>
+              <EmptyDescription>Create a payment link to start collecting.</EmptyDescription>
+            </EmptyHeader>
+            <EmptyContent>
+              <Button>Create payment link</Button>
+            </EmptyContent>
+          </Empty>
+          <ItemGroup className="max-w-xl">
+            <Item variant="outline" size="sm">
+              <ItemMedia>
+                <CheckCircle2 className="size-5 text-success" aria-hidden />
+              </ItemMedia>
+              <ItemContent>
+                <ItemTitle className="font-normal text-muted-foreground">
+                  Create a project
+                </ItemTitle>
+              </ItemContent>
+            </Item>
+            <Item variant="outline" size="sm">
+              <ItemContent>
+                <ItemTitle>Create a test key</ItemTitle>
+              </ItemContent>
+              <ItemActions>
+                <Button size="sm">Create key</Button>
+              </ItemActions>
+            </Item>
+          </ItemGroup>
+        </Specimen>
+
+        <Specimen title="Code">
+          <CodePanel
+            title="Check your test key"
+            method="GET"
+          >{`curl https://api.kivanta.example/v1/credentials/introspect -H "Authorization: Bearer kv_test_…"`}</CodePanel>
+        </Specimen>
       </main>
     </div>
   );

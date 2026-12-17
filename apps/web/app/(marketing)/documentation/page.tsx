@@ -1,7 +1,7 @@
-import { Card } from "@kivanta/ui";
 import type { Metadata } from "next";
 
 import { PageHero, Prose } from "@/components/marketing/blocks";
+import { Card, CardContent } from "@/components/ui/card";
 import { publicEnv } from "@/lib/public-env";
 
 export const metadata: Metadata = { title: "Documentation" };
@@ -14,18 +14,20 @@ export default function DocumentationPage() {
         description="The Kivanta API is described by an OpenAPI specification generated from the API source, so the reference always matches what is deployed."
       />
       <Prose>
-        <Card className="p-5">
-          <p className="!mt-0 font-medium text-foreground">Interactive API reference</p>
-          <p>
-            Browse endpoints, schemas and authentication:{" "}
-            <a
-              className="font-medium text-primary underline-offset-4 hover:underline"
-              href={publicEnv.apiDocsUrl}
-            >
-              open the API reference
-            </a>
-            .
-          </p>
+        <Card>
+          <CardContent>
+            <p className="!mt-0 font-medium text-foreground">Interactive API reference</p>
+            <p>
+              Browse endpoints, schemas and authentication:{" "}
+              <a
+                className="font-medium text-primary underline-offset-4 hover:underline"
+                href={publicEnv.apiDocsUrl}
+              >
+                open the API reference
+              </a>
+              .
+            </p>
+          </CardContent>
         </Card>
         <h2>Conventions</h2>
         <ul>

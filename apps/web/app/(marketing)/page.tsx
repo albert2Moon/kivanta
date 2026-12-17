@@ -1,232 +1,199 @@
-import { Card } from "@kivanta/ui";
-import {
-  BadgeCheck,
-  Bell,
-  Building2,
-  Code2,
-  FileText,
-  Fingerprint,
-  KeyRound,
-  Layers,
-  Link2,
-  Mail,
-  MessageSquare,
-  QrCode,
-  RefreshCw,
-  Repeat,
-  ScrollText,
-  ShieldCheck,
-  Smartphone,
-  Webhook,
-} from "lucide-react";
+import type { Metadata } from "next";
 
-import { AvailabilityBadge, CtaLink, FeatureGrid, Section } from "@/components/marketing/blocks";
+import { ImagePlaceholder } from "@/components/kivanta/image-placeholder";
+import { CodePanel, CtaLink, EarlyAccessNote, Section } from "@/components/marketing/blocks";
+import {
+  ApproveFragment,
+  DoneFragment,
+  HeroVisual,
+  InvoiceFragment,
+  PaymentLinkFragment,
+  PaymentsListFragment,
+  QrFragment,
+  ReportFragment,
+  SmsFragment,
+} from "@/components/marketing/product-visuals";
+import {
+  Accordion,
+  AccordionContent,
+  AccordionItem,
+  AccordionTrigger,
+} from "@/components/ui/accordion";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+
+export const metadata: Metadata = {
+  title: { absolute: "Kivanta: get paid with MTN and Airtel mobile money" },
+  description:
+    "Send a payment link, show a QR code or share an invoice. Your customer pays from their phone, and you both get a confirmation by SMS.",
+};
 
 export default function HomePage() {
   return (
     <>
       <Hero />
-      <PaymentMethods />
-      <Section
-        id="infrastructure"
-        title="Built around verified outcomes, not optimistic responses"
-        description="Mobile money is asynchronous. Kivanta's payment engine is designed so a payment is only ever recorded as successful after the provider confirms it and Kivanta verifies that confirmation."
-      >
-        <FlowDiagram />
-        <div className="mt-10">
-          <FeatureGrid
-            features={[
-              {
-                icon: Repeat,
-                title: "Idempotent requests",
-                description:
-                  "Every collection request carries an idempotency key, so network retries never charge a customer twice.",
-                status: "planned",
-              },
-              {
-                icon: BadgeCheck,
-                title: "Verified confirmation",
-                description:
-                  "Callbacks are verified and confirmed with a provider status query before a payment is marked successful.",
-                status: "planned",
-              },
-              {
-                icon: RefreshCw,
-                title: "Reconciliation",
-                description:
-                  "Scheduled reconciliation detects late confirmations and mismatches between Kivanta and providers.",
-                status: "planned",
-              },
-            ]}
-          />
-        </div>
-      </Section>
-      <Section
-        id="developers"
-        title="One integration, many projects"
-        description="A developer organization can run several projects — each with its own sandbox and live credentials, webhooks, usage and transactions."
-      >
-        <FeatureGrid
-          features={[
-            {
-              icon: Layers,
-              title: "Projects and environments",
-              description:
-                "Separate sandbox and live environments per project, isolated from each other.",
-              status: "early-access",
-            },
-            {
-              icon: KeyRound,
-              title: "Secret API keys",
-              description:
-                "Keys are shown once and stored only as hashes. Live keys require a verified organization.",
-              status: "early-access",
-            },
-            {
-              icon: Code2,
-              title: "OpenAPI specification",
-              description:
-                "A machine-readable spec and typed client generated from the API itself.",
-              status: "early-access",
-            },
-            {
-              icon: Webhook,
-              title: "Signed webhooks",
-              description:
-                "HMAC-SHA256 signed events with timestamps to prevent replay, retried with backoff.",
-              status: "planned",
-            },
-            {
-              icon: Smartphone,
-              title: "Collections API",
-              description:
-                "Request payments from MTN MoMo and Airtel Money wallets with one normalised API.",
-              status: "planned",
-            },
-            {
-              icon: ScrollText,
-              title: "Request logs",
-              description: "Inspect every API call made with your keys, with secrets redacted.",
-              status: "planned",
-            },
-          ]}
-        />
-      </Section>
-      <Section
-        id="businesses"
-        title="Get paid without writing code"
-        description="Businesses will be able to accept mobile money through links, QR codes, invoices and hosted checkout — straight from the dashboard."
-      >
-        <FeatureGrid
-          columns={2}
-          features={[
-            {
-              icon: Link2,
-              title: "Payment links",
-              description: "Share a link by WhatsApp, SMS or email and get paid by mobile money.",
-              status: "planned",
-            },
-            {
-              icon: QrCode,
-              title: "QR payments",
-              description: "Printable QR codes for counters, branches and deliveries.",
-              status: "planned",
-            },
-            {
-              icon: FileText,
-              title: "Invoices",
-              description: "Professional invoices with a pay-by-link on every one.",
-              status: "planned",
-            },
-            {
-              icon: Building2,
-              title: "Teams and branches",
-              description: "Invite staff with roles that limit what each person can see and do.",
-              status: "early-access",
-            },
-          ]}
-        />
-      </Section>
-      <Section
-        id="communication"
-        title="Email and SMS on the same platform"
-        description="Send transaction receipts, reminders and your own messages. Credits are owned by your organization and can be allocated across projects."
-      >
-        <FeatureGrid
-          features={[
-            {
-              icon: Mail,
-              title: "Email notifications",
-              description: "Transactional email through a single API, with delivery tracking.",
-              status: "planned",
-            },
-            {
-              icon: MessageSquare,
-              title: "SMS notifications",
-              description: "SMS to customers across supported networks, billed per segment.",
-              status: "planned",
-            },
-            {
-              icon: Bell,
-              title: "Payment-triggered messages",
-              description:
-                "Automatic receipts — delivered independently, so a messaging delay never blocks a payment.",
-              status: "planned",
-            },
-          ]}
-        />
-      </Section>
-      <Security />
-      <Section
-        id="pricing"
-        title="Transparent pricing, published before launch"
-        description="Pricing for payments, subscriptions and email/SMS credits will be published before general availability. Early-access organizations can build in sandbox at no cost."
-      >
-        <CtaLink href="/pricing" variant="outline">
-          How pricing will work
-        </CtaLink>
-      </Section>
-      <CtaBand />
+      <HowItWorks />
+      <WhatYouCanDo />
+      <WhoItsFor />
+      <ForDevelopers />
+      <Trust />
+      <Faq />
+      <FinalCta />
     </>
   );
 }
 
 function Hero() {
   return (
-    <div className="mx-auto grid max-w-6xl items-center gap-12 px-6 pt-16 pb-20 sm:pt-24 lg:grid-cols-[1.1fr_1fr] lg:px-8">
+    <div className="mx-auto grid max-w-6xl items-center gap-12 px-6 pt-14 pb-16 sm:pt-20 lg:grid-cols-[1.1fr_1fr] lg:px-8">
       <div>
-        <p className="text-ui text-muted-foreground">Pre-launch, early access</p>
-        <h1 className="mt-3 max-w-prose text-display">
-          Accept MTN and Airtel mobile money with one integration.
-        </h1>
+        <h1 className="max-w-prose text-display">Get paid with MTN and Airtel mobile money</h1>
         <p className="mt-5 max-w-prose text-body text-muted-foreground">
-          Kivanta is payment and business communication infrastructure: collections, payment links,
-          invoices, and email and SMS to your customers. Starting in Uganda, built for Africa.
+          Send a payment link, show a QR code or share an invoice. Your customer pays from their
+          phone, and you both get a confirmation by SMS.
         </p>
         <div className="mt-8 flex flex-wrap gap-3">
-          <CtaLink href="/auth/register">Start building</CtaLink>
-          <CtaLink href="/businesses" variant="outline">
-            Kivanta for businesses
-          </CtaLink>
+          <CtaLink href="/auth/register">Get early access</CtaLink>
+          <Button
+            size="lg"
+            variant="outline"
+            className="h-10 px-5"
+            render={<a href="#how-it-works" />}
+            nativeButton={false}
+          >
+            See how it works
+          </Button>
         </div>
+        <EarlyAccessNote className="mt-5" />
       </div>
-      <CodeSample />
+      <HeroVisual />
     </div>
   );
 }
 
-/** A real product fragment: this endpoint exists today. Code blocks use the dark graphite surface. */
-function CodeSample() {
+function HowItWorks() {
+  const steps = [
+    { title: "Create a payment link or invoice", fragment: <PaymentLinkFragment /> },
+    { title: "Your customer pays with mobile money", fragment: <ApproveFragment /> },
+    { title: "You're notified and it shows in your dashboard", fragment: <DoneFragment /> },
+  ];
   return (
-    <div>
-      <div className="flex items-center justify-between gap-3 pb-3">
-        <span className="text-ui font-medium">Verify your test key</span>
-        <span className="rounded-md bg-muted px-2 py-0.5 font-mono text-code text-muted-foreground">
-          GET
-        </span>
+    <Section id="how-it-works" title="How it works">
+      <ol className="grid gap-8 md:grid-cols-3">
+        {steps.map((s, i) => (
+          <li key={s.title} className="grid content-start gap-4">
+            <div className="flex items-baseline gap-3">
+              <span className="amount text-heading text-muted-foreground">{i + 1}</span>
+              <h3 className="text-heading">{s.title}</h3>
+            </div>
+            {s.fragment}
+          </li>
+        ))}
+      </ol>
+    </Section>
+  );
+}
+
+function WhatYouCanDo() {
+  const features = [
+    {
+      title: "Payment links",
+      description: "Share a link by WhatsApp or SMS. Your customer taps it and pays.",
+      visual: <PaymentLinkFragment />,
+    },
+    {
+      title: "QR codes for your counter",
+      description: "Print a code for your shop, stall or reception desk.",
+      visual: <QrFragment />,
+    },
+    {
+      title: "Invoices",
+      description: "Send invoices for school fees, services or orders, each with a way to pay.",
+      visual: <InvoiceFragment />,
+    },
+    {
+      title: "Receipts and SMS alerts",
+      description: "You and your customer get a message as soon as a payment arrives.",
+      visual: <SmsFragment />,
+    },
+    {
+      title: "Reports of every payment",
+      description: "See who paid, how much and when, and export it for your accounts.",
+      visual: <ReportFragment />,
+    },
+    {
+      title: "Every payment in one list",
+      description: "MTN and Airtel payments together, with a clear status for each one.",
+      visual: <PaymentsListFragment />,
+    },
+  ];
+  return (
+    <Section
+      id="features"
+      title="What you can do"
+      description="Everything you need to receive mobile money and keep your customers informed."
+    >
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        {features.map((f) => (
+          <Card key={f.title}>
+            <CardContent>{f.visual}</CardContent>
+            <CardHeader>
+              <CardTitle>{f.title}</CardTitle>
+              <CardDescription>{f.description}</CardDescription>
+            </CardHeader>
+          </Card>
+        ))}
       </div>
-      <pre className="overflow-x-auto rounded-lg bg-graphite-900 p-5 font-mono text-code text-graphite-100">
-        <code>{`$ curl https://api.kivanta.example/v1/credentials/introspect \\
+    </Section>
+  );
+}
+
+function WhoItsFor() {
+  const groups = [
+    {
+      title: "Shops and market traders",
+      text: "Take payments at the counter or the stall without handling change.",
+      photo: "Shop owner at a counter in Kampala, landscape 3:2",
+    },
+    {
+      title: "Online sellers",
+      text: "Send a payment link with every order on WhatsApp or Instagram.",
+      photo: "Online seller packing orders, landscape 3:2",
+    },
+    {
+      title: "Schools and clinics",
+      text: "Collect fees with invoices that parents and patients pay by phone.",
+      photo: "School bursar's office or clinic reception, landscape 3:2",
+    },
+    {
+      title: "Service businesses",
+      text: "Salons, boda operators and repair shops get paid on the spot.",
+      photo: "Salon or boda rider at work, landscape 3:2",
+    },
+  ];
+  return (
+    <Section id="who" title="Who it's for">
+      <ul className="grid gap-8 sm:grid-cols-2 lg:grid-cols-4">
+        {groups.map((g) => (
+          <li key={g.title} className="grid content-start gap-3">
+            <ImagePlaceholder label={g.photo} />
+            <h3 className="text-heading">{g.title}</h3>
+            <p className="text-body text-muted-foreground">{g.text}</p>
+          </li>
+        ))}
+      </ul>
+    </Section>
+  );
+}
+
+function ForDevelopers() {
+  return (
+    <Section id="developers" title="Building an app? Accept MTN and Airtel with one API.">
+      <div className="grid items-start gap-10 lg:grid-cols-2">
+        <CodePanel
+          title="Check your test key"
+          method="GET"
+        >{`$ curl https://api.kivanta.example/v1/credentials/introspect \\
     -H "Authorization: Bearer $KIVANTA_SECRET_KEY"
 
 {
@@ -235,144 +202,99 @@ function CodeSample() {
     "environment": "sandbox",
     "scopes": []
   }
-}`}</code>
-      </pre>
-      <p className="mt-3 text-caption text-muted-foreground">
-        The hostname is illustrative. Payment endpoints are published once provider integrations are
-        certified.
-      </p>
-    </div>
-  );
-}
-
-function PaymentMethods() {
-  const methods = [
-    { name: "MTN Mobile Money", market: "Uganda" },
-    { name: "Airtel Money", market: "Uganda" },
-  ];
-  return (
-    <Section
-      id="payment-methods"
-      title="Mobile money first"
-      description="Integrations are in development and are not yet live. Going live depends on provider agreements and certification — we will announce each one when it is actually available."
-    >
-      <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        {methods.map((m) => (
-          <li key={m.name}>
-            <Card className="flex items-center justify-between gap-4 p-5">
-              <div>
-                <p className="text-ui font-medium">{m.name}</p>
-                <p className="text-caption text-muted-foreground">{m.market}</p>
-              </div>
-              <AvailabilityBadge status="planned" />
-            </Card>
-          </li>
-        ))}
-        <li>
-          <Card className="flex h-full items-center p-5 text-ui text-muted-foreground">
-            More providers and markets will follow, through the same adapter interface.
-          </Card>
-        </li>
-      </ul>
-    </Section>
-  );
-}
-
-function FlowDiagram() {
-  const steps = [
-    { label: "Your app or dashboard", detail: "Request with idempotency key" },
-    { label: "Kivanta API", detail: "Validate, authorise, record" },
-    { label: "Provider router", detail: "Select MTN or Airtel adapter" },
-    { label: "Provider", detail: "Customer approves on phone" },
-    { label: "Verified result", detail: "Callback + status query" },
-    { label: "Your webhook", detail: "Signed event delivered" },
-  ];
-  return (
-    <ol className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6" aria-label="Payment flow">
-      {steps.map((s, i) => (
-        <li key={s.label} className="rounded-xl border border-border bg-card p-4">
-          <span className="amount text-caption text-muted-foreground">{i + 1}</span>
-          <p className="mt-2 text-ui font-medium">{s.label}</p>
-          <p className="mt-1 text-caption text-muted-foreground">{s.detail}</p>
-        </li>
-      ))}
-    </ol>
-  );
-}
-
-function Security() {
-  const points = [
-    {
-      icon: ShieldCheck,
-      title: "Tenant isolation",
-      text: "Every request is authorised against organization membership on the server. Projects and credentials are bound to their organization by database constraints.",
-    },
-    {
-      icon: Fingerprint,
-      title: "Secrets handled carefully",
-      text: "Passwords use Argon2id. Session tokens and API keys are stored only as hashes and shown once.",
-    },
-    {
-      icon: ScrollText,
-      title: "Audit trail",
-      text: "Security-relevant actions are written to an append-only audit log in the same transaction as the change.",
-    },
-    {
-      icon: Building2,
-      title: "Not a custodian",
-      text: "Kivanta is payment infrastructure. It does not hold customer funds or operate wallets.",
-    },
-  ];
-  return (
-    <Section
-      id="security"
-      title="Engineered like financial infrastructure from day one"
-      description="These are properties of the platform as it is built today — not certifications. We will publish compliance status only when it is real."
-    >
-      <ul className="grid gap-8 sm:grid-cols-2">
-        {points.map((p) => {
-          const Icon = p.icon;
-          return (
-            <li key={p.title} className="flex gap-4">
-              <Icon className="mt-0.5 size-5 shrink-0 text-muted-foreground" aria-hidden />
-              <div>
-                <h3 className="text-heading">{p.title}</h3>
-                <p className="mt-1 text-body text-muted-foreground">{p.text}</p>
-              </div>
+}`}</CodePanel>
+        <div className="grid gap-6">
+          <ul className="grid gap-4 text-body">
+            <li>
+              <span className="font-medium">Test keys from day one.</span>{" "}
+              <span className="text-muted-foreground">
+                Build against a sandbox with separate test and live credentials.
+              </span>
             </li>
-          );
-        })}
-      </ul>
-    </Section>
-  );
-}
-
-function CtaBand() {
-  return (
-    <section className="mx-auto max-w-6xl px-6 pb-20 lg:px-8">
-      <div className="grid gap-10 rounded-2xl border border-border bg-card p-8 md:grid-cols-2 md:gap-12 md:p-12">
-        <div>
-          <h2 className="text-heading">Integrate Kivanta</h2>
-          <p className="mt-2 text-body text-muted-foreground">
-            Create a developer organization, set up projects and sandbox keys, and follow the API as
-            it grows.
-          </p>
-          <div className="mt-5">
-            <CtaLink href="/auth/register">Create a developer account</CtaLink>
-          </div>
-        </div>
-        <div>
-          <h2 className="text-heading">Register your business</h2>
-          <p className="mt-2 text-body text-muted-foreground">
-            Set up your business profile and team now; payment tools will appear in your dashboard
-            as they launch.
-          </p>
-          <div className="mt-5">
-            <CtaLink href="/auth/register" variant="outline">
-              Register a business
+            <li>
+              <span className="font-medium">Signed webhooks.</span>{" "}
+              <span className="text-muted-foreground">
+                Every payment event is signed so your server can trust it.
+              </span>
+            </li>
+            <li>
+              <span className="font-medium">OpenAPI.</span>{" "}
+              <span className="text-muted-foreground">
+                A complete specification and typed client.
+              </span>
+            </li>
+          </ul>
+          <div>
+            <CtaLink href="/developers" variant="outline">
+              Read the developer docs
             </CtaLink>
           </div>
         </div>
+      </div>
+    </Section>
+  );
+}
+
+function Trust() {
+  // ⚠️ Check this wording against the final settlement arrangement and legal advice before launch.
+  return (
+    <Section id="trust" title="Your money, your records">
+      <div className="grid gap-8 md:grid-cols-2">
+        <p className="text-body">Payments go to your business, not through a Kivanta wallet.</p>
+        <p className="text-body">Every payment has a record you can check.</p>
+      </div>
+    </Section>
+  );
+}
+
+function Faq() {
+  const items = [
+    {
+      q: "Do I need a developer?",
+      a: "No. You can create payment links, QR codes and invoices from your dashboard. If you have an app, a developer can use our API instead.",
+    },
+    {
+      q: "How do I receive the money?",
+      a: "Customers pay with MTN Mobile Money or Airtel Money, and payments go to your business. Kivanta doesn't keep your money in a wallet. We'll confirm the settlement details for your account before you go live.",
+    },
+    {
+      q: "What does it cost?",
+      a: "Prices will be published before launch. Creating an account and setting up your business is free.",
+    },
+    {
+      q: "Which networks work?",
+      a: "MTN Mobile Money and Airtel Money in Uganda. Both are being connected now, and more networks and countries will follow.",
+    },
+    {
+      q: "When can I start?",
+      a: "You can create your account and set up your business today. Receiving payments opens once the mobile money connections are certified. We'll let you know as soon as it's ready.",
+    },
+  ];
+  return (
+    <Section id="faq" title="Questions">
+      <Accordion className="max-w-prose">
+        {items.map((item) => (
+          <AccordionItem key={item.q} value={item.q}>
+            <AccordionTrigger className="text-body">{item.q}</AccordionTrigger>
+            <AccordionContent className="text-body text-muted-foreground">
+              {item.a}
+            </AccordionContent>
+          </AccordionItem>
+        ))}
+      </Accordion>
+    </Section>
+  );
+}
+
+function FinalCta() {
+  return (
+    <section className="mx-auto max-w-6xl px-6 pb-20 lg:px-8">
+      <div className="grid gap-6 rounded-2xl border border-border bg-card p-8 md:flex md:items-center md:justify-between md:p-12">
+        <div>
+          <h2 className="text-title">Start getting paid by mobile money</h2>
+          <EarlyAccessNote className="mt-2" />
+        </div>
+        <CtaLink href="/auth/register">Get early access</CtaLink>
       </div>
     </section>
   );

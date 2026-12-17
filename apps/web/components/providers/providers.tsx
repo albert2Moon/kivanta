@@ -4,7 +4,9 @@ import { ApiRequestError } from "@kivanta/api-client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ThemeProvider } from "next-themes";
 import { useState } from "react";
-import { Toaster } from "sonner";
+
+import { Toaster } from "@/components/ui/sonner";
+import { TooltipProvider } from "@/components/ui/tooltip";
 
 function makeQueryClient() {
   return new QueryClient({
@@ -25,8 +27,10 @@ export function Providers({ children }: { children: React.ReactNode }) {
   return (
     <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
       <QueryClientProvider client={queryClient}>
-        {children}
-        <Toaster position="bottom-right" richColors closeButton />
+        <TooltipProvider>
+          {children}
+          <Toaster position="bottom-right" closeButton />
+        </TooltipProvider>
       </QueryClientProvider>
     </ThemeProvider>
   );

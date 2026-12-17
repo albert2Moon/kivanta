@@ -1,22 +1,26 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import {
-  Button,
-  Card,
-  CardBody,
-  ErrorState,
-  Field,
-  Input,
-  Select,
-  Skeleton,
-  Textarea,
-} from "@kivanta/ui";
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
-import { type Resolver, useForm } from "react-hook-form";
+import { Controller, type Resolver, useForm } from "react-hook-form";
 import { toast } from "sonner";
 
+import { OptionSelect } from "@/components/kivanta/option-select";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardFooter } from "@/components/ui/card";
+import {
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyTitle,
+} from "@/components/ui/empty";
+import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Spinner } from "@/components/ui/spinner";
+import { Textarea } from "@/components/ui/textarea";
 import { Stepper } from "@/features/onboarding/stepper";
 import {
   type AccountType,
@@ -46,18 +50,25 @@ export function OnboardingStep({
     AccountType | undefined;
 
   useEffect(() => {
-    if (onboarding.isSuccess && (!type || (expectedType && type !== expectedType))) {
+    if (onboarding.isSuccess && (!type || (expectedType && type !== expectedType)))
       router.replace("/onboarding/account-type");
-    }
   }, [onboarding.isSuccess, type, expectedType, router]);
 
-  if (onboarding.isError)
+  if (onboarding.isError) {
     return (
-      <ErrorState
-        description="Your onboarding progress could not be loaded."
-        onRetry={() => onboarding.refetch()}
-      />
+      <Empty>
+        <EmptyHeader>
+          <EmptyTitle>Your progress couldn&apos;t load</EmptyTitle>
+          <EmptyDescription>Check your connection and try again.</EmptyDescription>
+        </EmptyHeader>
+        <EmptyContent>
+          <Button variant="outline" onClick={() => onboarding.refetch()}>
+            Try again
+          </Button>
+        </EmptyContent>
+      </Empty>
     );
+  }
   if (!type) return <StepSkeleton />;
   return <StepForm key={`${type}-${step}`} type={type} step={step} initial={draftData(record)} />;
 }
@@ -97,7 +108,7 @@ function StepForm({
       });
       router.push(following.href);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Could not save your progress.");
+      toast.error(error instanceof Error ? error.message : "Your progress couldn't be saved.");
     }
   });
 
@@ -109,63 +120,88 @@ function StepForm({
         <p className="mt-1 text-ui text-muted-foreground">{def.description}</p>
       </div>
       <Card>
-        <CardBody>
-          <form onSubmit={onSubmit} noValidate className="grid gap-5">
-            {def.fields.map((f) => {
-              const error = errors[f.name]?.message as string | undefined;
-              const registered = form.register(f.name, {
-                // Normalise Ugandan numbers on blur; other countries are left as typed.
-                onBlur:
-                  f.type === "tel"
-                    ? (e: React.FocusEvent<HTMLInputElement>) => {
-                        const formatted = formatUgPhone(e.target.value);
-                        if (formatted) form.setValue(f.name, formatted, { shouldValidate: true });
-                      }
-                    : undefined,
-              });
-              const common = {
-                id: f.name,
-                "aria-invalid": !!error,
-                autoComplete: f.autoComplete,
-                ...registered,
-              };
-              return (
-                <Field key={f.name} label={f.label} htmlFor={f.name} hint={f.hint} error={error}>
-                  {f.type === "textarea" ? (
-                    <Textarea {...common} rows={3} maxLength={f.max} />
-                  ) : f.type === "select" ? (
-                    <Select {...common}>
-                      <option value="">Select…</option>
-                      {f.options?.map((o) => (
-                        <option key={o.value} value={o.value}>
-                          {o.label}
-                        </option>
-                      ))}
-                    </Select>
-                  ) : (
-                    <Input {...common} type={f.type} maxLength={f.max} />
-                  )}
-                </Field>
-              );
-            })}
-            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-5">
-              <Button
-                variant="ghost"
-                onClick={() => router.push(previous ? previous.href : "/onboarding/account-type")}
-              >
-                Back
+        <form onSubmit={onSubmit} noValidate>
+          <CardContent>
+            <FieldGroup>
+              {def.fields.map((f) => {
+                const error = errors[f.name] as { message?: string } | undefined;
+                const invalid = !!error || undefined;
+                return (
+                  <Field key={f.name} data-invalid={invalid}>
+                    <FieldLabel htmlFor={f.name}>{f.label}</FieldLabel>
+                    {f.type === "select" ? (
+                      <Controller
+                        control={form.control}
+                        name={f.name}
+                        render={({ field }) => (
+                          <OptionSelect
+                            id={f.name}
+                            value={field.value ?? ""}
+                            onValueChange={field.onChange}
+                            onBlur={field.onBlur}
+                            options={f.options ?? []}
+                            invalid={!!error}
+                          />
+                        )}
+                      />
+                    ) : f.type === "textarea" ? (
+                      <Textarea
+                        id={f.name}
+                        rows={3}
+                        maxLength={f.max}
+                        autoComplete={f.autoComplete}
+                        aria-invalid={invalid}
+                        {...form.register(f.name)}
+                      />
+                    ) : (
+                      <Input
+                        id={f.name}
+                        type={f.type}
+                        maxLength={f.max}
+                        autoComplete={f.autoComplete}
+                        aria-invalid={invalid}
+                        {...form.register(f.name, {
+                          // Normalise Ugandan numbers on blur; other countries are left as typed.
+                          onBlur:
+                            f.type === "tel"
+                              ? (e: React.FocusEvent<HTMLInputElement>) => {
+                                  const formatted = formatUgPhone(e.target.value);
+                                  if (formatted)
+                                    form.setValue(f.name, formatted, { shouldValidate: true });
+                                }
+                              : undefined,
+                        })}
+                      />
+                    )}
+                    {error ? (
+                      <FieldError errors={[error]} />
+                    ) : f.hint ? (
+                      <FieldDescription>{f.hint}</FieldDescription>
+                    ) : null}
+                  </Field>
+                );
+              })}
+            </FieldGroup>
+          </CardContent>
+          <CardFooter className="mt-6 flex flex-wrap justify-between gap-3 border-t border-border pt-6">
+            <Button
+              variant="ghost"
+              type="button"
+              onClick={() => router.push(previous ? previous.href : "/onboarding/account-type")}
+            >
+              Back
+            </Button>
+            <div className="flex items-center gap-3">
+              <span className="hidden text-caption text-muted-foreground sm:inline">
+                Progress is saved when you continue.
+              </span>
+              <Button type="submit" disabled={save.isPending}>
+                {save.isPending ? <Spinner data-icon="inline-start" /> : null}
+                Continue
               </Button>
-              <div className="flex items-center gap-3">
-                <span className="hidden text-caption text-muted-foreground sm:inline">
-                  Progress is saved when you continue.
-                </span>
-                <Button type="submit" loading={save.isPending}>
-                  Continue
-                </Button>
-              </div>
             </div>
-          </form>
-        </CardBody>
+          </CardFooter>
+        </form>
       </Card>
     </div>
   );

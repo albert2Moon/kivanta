@@ -1,7 +1,7 @@
-import { Callout } from "@kivanta/ui";
 import type { Metadata } from "next";
 
 import { PageHero, Prose } from "@/components/marketing/blocks";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 
 export const metadata: Metadata = { title: "Privacy policy" };
 
@@ -13,10 +13,13 @@ export default function Page() {
         description="This document is being prepared and will be reviewed by legal counsel before launch."
       />
       <Prose>
-        <Callout title="Draft — not yet in force">
-          The final Privacy policy will be published before any live payments are processed. Until
-          then, this page only lists the topics it will cover.
-        </Callout>
+        <Alert>
+          <AlertTitle>Draft, not yet in force</AlertTitle>
+          <AlertDescription>
+            The final Privacy policy will be published before any live payments are processed. Until
+            then, this page only lists the topics it will cover.
+          </AlertDescription>
+        </Alert>
         <h2>Topics this document will cover</h2>
         <ul>
           <li>

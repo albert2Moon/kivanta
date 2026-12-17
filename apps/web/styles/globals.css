@@ -6,9 +6,8 @@
 
 @import "tailwindcss";
 @import "tw-animate-css";
-
-/* Scan the shared UI package for class names (monorepo addition; no token changes). */
-@source "../../../packages/ui/src";
+/* State variants used by shadcn (Base UI) components. Adds no colours or tokens. */
+@import "shadcn/tailwind.css";
 
 @custom-variant dark (&:is(.dark *));
 

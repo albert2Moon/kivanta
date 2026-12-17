@@ -5,10 +5,11 @@ import { Logo } from "@/components/brand/logo";
 
 const columns: { title: string; links: { href: Route; label: string }[] }[] = [
   {
-    title: "Platform",
+    title: "Product",
     links: [
       { href: "/payments", label: "Payments" },
-      { href: "/notifications", label: "Notifications" },
+      { href: "/businesses", label: "Businesses" },
+      { href: "/notifications", label: "SMS and email" },
       { href: "/pricing", label: "Pricing" },
     ],
   },
@@ -17,7 +18,6 @@ const columns: { title: string; links: { href: Route; label: string }[] }[] = [
     links: [
       { href: "/developers", label: "Developers" },
       { href: "/documentation", label: "Documentation" },
-      { href: "/businesses", label: "Businesses" },
     ],
   },
   {
@@ -38,7 +38,8 @@ export function MarketingFooter() {
         <div>
           <Logo />
           <p className="mt-3 max-w-xs text-ui text-muted-foreground">
-            Payment and business communication infrastructure. Every connection. Every transaction.
+            Get paid by mobile money and keep customers updated. Every connection. Every
+            transaction.
           </p>
         </div>
         {columns.map((col) => (
@@ -58,8 +59,8 @@ export function MarketingFooter() {
       </div>
       <div className="border-t border-border">
         <p className="mx-auto max-w-6xl px-6 py-5 text-caption text-muted-foreground lg:px-8">
-          © {new Date().getUTCFullYear()} Kivanta (working name). Pre-launch: payment integrations
-          are in development and not live yet.
+          © {new Date().getUTCFullYear()} Kivanta (working name). Early access. Payments are not
+          live yet.
         </p>
       </div>
     </footer>

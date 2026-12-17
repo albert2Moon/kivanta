@@ -1,38 +1,48 @@
 "use client";
 
-import { EmptyState } from "@kivanta/ui";
 import { LineChart as LineChartIcon } from "lucide-react";
+import { CartesianGrid, Line, LineChart, XAxis, YAxis } from "recharts";
+
 import {
-  CartesianGrid,
-  Line,
-  LineChart,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
+  type ChartConfig,
+  ChartContainer,
+  ChartTooltip,
+  ChartTooltipContent,
+} from "@/components/ui/chart";
+import {
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@/components/ui/empty";
 
 export interface TimeSeriesPoint {
-  /** ISO date (UTC). */
+  /** Display label for the x axis (e.g. "12 Dec"). */
   date: string;
   value: number;
-  /** Optional comparison period value (rendered in chart-2). */
+  /** Comparison period value, drawn in chart-2. */
   previous?: number;
 }
 
 /**
- * Design system: chart-1 (Nile) for the current period, chart-2 (graphite) for
- * comparison; solid lines, no gradient fills. With no data it renders an empty
- * state — never placeholder series.
+ * shadcn `chart` (Recharts) adapted to the design system: one solid chart-1 line
+ * for the current period, chart-2 for comparison, no area fill. Empty data
+ * renders an empty state, never placeholder series.
  */
 export function TimeSeriesChart({
   data,
+  label = "Current period",
+  previousLabel = "Previous period",
   emptyTitle,
   emptyDescription,
-  valueFormatter = (v: number) => v.toLocaleString("en-UG"),
+  valueFormatter = (v: number) =>
+    new Intl.NumberFormat("en-UG", { notation: "compact", maximumFractionDigits: 2 }).format(v),
   height = 240,
 }: {
   data: TimeSeriesPoint[];
+  label?: string;
+  previousLabel?: string;
   emptyTitle: string;
   emptyDescription?: string;
   valueFormatter?: (value: number) => string;
@@ -40,54 +50,46 @@ export function TimeSeriesChart({
 }) {
   if (data.length === 0) {
     return (
-      <EmptyState icon={<LineChartIcon />} title={emptyTitle} description={emptyDescription} />
+      <Empty>
+        <EmptyHeader>
+          <EmptyMedia variant="icon">
+            <LineChartIcon />
+          </EmptyMedia>
+          <EmptyTitle>{emptyTitle}</EmptyTitle>
+          {emptyDescription ? <EmptyDescription>{emptyDescription}</EmptyDescription> : null}
+        </EmptyHeader>
+      </Empty>
     );
   }
+  const config = {
+    value: { label, color: "var(--chart-1)" },
+    previous: { label: previousLabel, color: "var(--chart-2)" },
+  } satisfies ChartConfig;
   const hasComparison = data.some((d) => d.previous !== undefined);
   return (
-    <div style={{ height }} className="amount w-full text-caption">
-      <ResponsiveContainer>
-        <LineChart data={data} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
-          <CartesianGrid vertical={false} stroke="var(--border)" />
-          <XAxis
-            dataKey="date"
-            tickLine={false}
-            axisLine={false}
-            stroke="var(--muted-foreground)"
-          />
-          <YAxis
-            tickLine={false}
-            axisLine={false}
-            width={56}
-            stroke="var(--muted-foreground)"
-            tickFormatter={valueFormatter}
-          />
-          <Tooltip
-            formatter={(v) => valueFormatter(Number(v))}
-            contentStyle={{
-              background: "var(--popover)",
-              border: "1px solid var(--border)",
-              borderRadius: "var(--radius-lg)",
-            }}
-          />
-          {hasComparison ? (
-            <Line
-              type="monotone"
-              dataKey="previous"
-              stroke="var(--chart-2)"
-              strokeWidth={1.5}
-              dot={false}
-            />
-          ) : null}
+    <ChartContainer config={config} className="amount w-full" style={{ height }}>
+      <LineChart data={data} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
+        <CartesianGrid vertical={false} />
+        <XAxis dataKey="date" tickLine={false} axisLine={false} tickMargin={8} />
+        <YAxis tickLine={false} axisLine={false} width={56} tickFormatter={valueFormatter} />
+        <ChartTooltip content={<ChartTooltipContent />} />
+        {hasComparison ? (
           <Line
+            dataKey="previous"
             type="monotone"
-            dataKey="value"
-            stroke="var(--chart-1)"
-            strokeWidth={2}
+            stroke="var(--color-previous)"
+            strokeWidth={1.5}
             dot={false}
           />
-        </LineChart>
-      </ResponsiveContainer>
-    </div>
+        ) : null}
+        <Line
+          dataKey="value"
+          type="monotone"
+          stroke="var(--color-value)"
+          strokeWidth={2}
+          dot={false}
+        />
+      </LineChart>
+    </ChartContainer>
   );
 }

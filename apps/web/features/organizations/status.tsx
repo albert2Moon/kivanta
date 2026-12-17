@@ -1,28 +1,39 @@
-import { Badge, TestDataLabel } from "@kivanta/ui";
 import { Clock, ShieldAlert, ShieldCheck, ShieldQuestion } from "lucide-react";
 
-/**
- * Verification is not a payment outcome, so it stays neutral (icon + word).
- * Only a rejection, which blocks the organization, uses `destructive`.
- */
+import { TestDataLabel } from "@/components/kivanta/test-mode";
+import { Badge } from "@/components/ui/badge";
+
+/** Verification is not a payment outcome: neutral outline badge, icon + word. Only rejection (blocking) is red. */
 export function VerificationBadge({ status }: { status: string }) {
   switch (status) {
     case "verified":
-      return <Badge icon={<ShieldCheck aria-hidden />}>Verified</Badge>;
+      return (
+        <Badge variant="outline">
+          <ShieldCheck aria-hidden /> Verified
+        </Badge>
+      );
     case "pending":
-      return <Badge icon={<Clock aria-hidden />}>Verification pending</Badge>;
+      return (
+        <Badge variant="outline">
+          <Clock aria-hidden /> Verification pending
+        </Badge>
+      );
     case "rejected":
       return (
-        <Badge tone="destructive" icon={<ShieldAlert aria-hidden />}>
-          Verification rejected
+        <Badge variant="destructive">
+          <ShieldAlert aria-hidden /> Verification rejected
         </Badge>
       );
     default:
-      return <Badge icon={<ShieldQuestion aria-hidden />}>Unverified</Badge>;
+      return (
+        <Badge variant="outline">
+          <ShieldQuestion aria-hidden /> Unverified
+        </Badge>
+      );
   }
 }
 
-/** Gold always means "not real money": sandbox uses the test label; live is neutral. */
+/** Gold means "not real money": sandbox keys use the test label; live is a neutral outline badge. */
 export function EnvironmentBadge({ environment }: { environment: string }) {
-  return environment === "live" ? <Badge>Live</Badge> : <TestDataLabel />;
+  return environment === "live" ? <Badge variant="outline">Live</Badge> : <TestDataLabel />;
 }

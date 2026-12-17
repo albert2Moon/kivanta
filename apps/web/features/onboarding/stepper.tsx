@@ -1,6 +1,6 @@
 "use client";
 
-import { cn } from "@kivanta/ui";
+import { cn } from "@/lib/utils";
 import { Check } from "lucide-react";
 
 import { steps, type AccountType, type StepKey } from "@/features/onboarding/steps";

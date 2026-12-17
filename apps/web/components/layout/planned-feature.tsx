@@ -1,12 +1,23 @@
-import { Badge, Card, CardBody, PageHeader, TestDataLabel } from "@kivanta/ui";
 import { CircleDashed } from "lucide-react";
 import { notFound } from "next/navigation";
 
+import { PageHeader } from "@/components/kivanta/page-header";
+import { TestDataLabel } from "@/components/kivanta/test-mode";
+import { Badge } from "@/components/ui/badge";
+import {
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@/components/ui/empty";
+import { Item, ItemContent, ItemGroup, ItemMedia, ItemTitle } from "@/components/ui/item";
 import { findNavItem } from "@/lib/navigation";
 
 /**
- * Honest placeholder for a navigation entry whose backend does not exist yet.
- * Shows what is planned; never shows sample or fabricated data.
+ * Honest placeholder for a feature that is not built yet. These pages are not
+ * linked from the navigation; they explain what is planned and never show
+ * sample data.
  */
 export function PlannedFeature({ href }: { href: string }) {
   const item = findNavItem(href);
@@ -18,36 +29,33 @@ export function PlannedFeature({ href }: { href: string }) {
         title={item.label}
         description={item.summary}
         label={href.startsWith("/dashboard/developer") ? <TestDataLabel /> : undefined}
-        actions={<Badge icon={<CircleDashed aria-hidden />}>Not available yet</Badge>}
+        actions={<Badge variant="outline">Not available yet</Badge>}
       />
-      <Card>
-        <CardBody className="flex flex-col gap-6 py-8 sm:flex-row">
-          <Icon className="size-5 shrink-0 text-muted-foreground" aria-hidden />
-          <div className="min-w-0">
-            <h2 className="text-heading">This area is under development</h2>
-            <p className="mt-1 max-w-prose text-ui text-muted-foreground">
-              There is no data to show because this capability has not been built yet. Nothing on
-              this page is simulated.
-            </p>
-            {item.planned?.length ? (
-              <>
-                <h3 className="mt-5 text-ui font-medium">Planned</h3>
-                <ul className="mt-2 grid gap-1.5">
-                  {item.planned.map((p) => (
-                    <li key={p} className="flex items-start gap-2 text-ui">
-                      <CircleDashed
-                        className="mt-0.5 size-4 shrink-0 text-muted-foreground"
-                        aria-hidden
-                      />
-                      {p}
-                    </li>
-                  ))}
-                </ul>
-              </>
-            ) : null}
-          </div>
-        </CardBody>
-      </Card>
+      <Empty className="border border-border">
+        <EmptyHeader>
+          <EmptyMedia variant="icon">
+            <Icon />
+          </EmptyMedia>
+          <EmptyTitle>{item.label} is coming soon</EmptyTitle>
+          <EmptyDescription>
+            Nothing here is simulated. This is what we&apos;re building:
+          </EmptyDescription>
+        </EmptyHeader>
+        {item.planned?.length ? (
+          <ItemGroup className="w-full max-w-md text-left">
+            {item.planned.map((p) => (
+              <Item key={p} size="sm">
+                <ItemMedia>
+                  <CircleDashed className="size-4 text-muted-foreground" aria-hidden />
+                </ItemMedia>
+                <ItemContent>
+                  <ItemTitle className="font-normal">{p}</ItemTitle>
+                </ItemContent>
+              </Item>
+            ))}
+          </ItemGroup>
+        ) : null}
+      </Empty>
     </>
   );
 }

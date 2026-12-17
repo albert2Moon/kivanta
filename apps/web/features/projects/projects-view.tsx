@@ -1,38 +1,38 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import {
-  Badge,
-  Button,
-  Card,
-  DialogContent,
-  DialogRoot,
-  EmptyState,
-  ErrorState,
-  Field,
-  Input,
-  PageHeader,
-  Skeleton,
-  TBody,
-  TD,
-  TestDataLabel,
-  TH,
-  THead,
-  TR,
-  Table,
-  Textarea,
-} from "@kivanta/ui";
-import { FolderKanban, Plus } from "lucide-react";
-import type { Route } from "next";
-import Link from "next/link";
+import { Plus } from "lucide-react";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { z } from "zod";
 
+import { PageHeader } from "@/components/kivanta/page-header";
+import { TestDataLabel } from "@/components/kivanta/test-mode";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyTitle,
+} from "@/components/ui/empty";
+import { Field, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Spinner } from "@/components/ui/spinner";
+import { Textarea } from "@/components/ui/textarea";
 import { useActiveMembership, useCan } from "@/features/organizations/org-context";
+import { ProjectsTable } from "@/features/projects/tables";
 import { useCreateProject, useProjects } from "@/features/projects/queries";
-import { formatDate } from "@/lib/format";
 import { applyFieldErrors } from "@/lib/http";
 
 export function ProjectsView() {
@@ -43,7 +43,7 @@ export function ProjectsView() {
 
   const createButton = canManage ? (
     <Button onClick={() => setOpen(true)}>
-      <Plus /> New project
+      <Plus data-icon="inline-start" /> New project
     </Button>
   ) : null;
 
@@ -52,72 +52,36 @@ export function ProjectsView() {
       <PageHeader
         title="Projects"
         label={<TestDataLabel />}
-        description="Each project has independent credentials, webhooks, usage and transactions — one per product you integrate."
-        actions={createButton}
+        description="One project per product you integrate. Each has its own keys, settings and records."
+        actions={projects.data && projects.data.length > 0 ? createButton : null}
       />
-      <Card>
-        {projects.isPending ? (
-          <div className="grid gap-2 p-5">
-            <Skeleton className="h-6" />
-            <Skeleton className="h-6" />
-          </div>
-        ) : projects.isError ? (
-          <ErrorState description={projects.error.message} onRetry={() => projects.refetch()} />
-        ) : projects.data.length === 0 ? (
-          <EmptyState
-            icon={<FolderKanban />}
-            title="No projects yet"
-            description="Create a project to get API keys."
-            action={createButton}
-          />
-        ) : (
-          <Table>
-            <THead>
-              <tr>
-                <TH>Name</TH>
-                <TH>Slug</TH>
-                <TH>Live access</TH>
-                <TH>Status</TH>
-                <TH>Created</TH>
-              </tr>
-            </THead>
-            <TBody>
-              {projects.data.map((p) => (
-                <TR key={p.id}>
-                  <TD>
-                    <Link
-                      href={`/dashboard/developer/projects/${p.id}` as Route}
-                      className="font-medium text-foreground hover:text-primary"
-                    >
-                      {p.name}
-                    </Link>
-                    {p.description ? (
-                      <p className="text-caption text-muted-foreground">{p.description}</p>
-                    ) : null}
-                  </TD>
-                  <TD>
-                    <code className="font-mono text-caption text-muted-foreground">{p.slug}</code>
-                  </TD>
-                  <TD>
-                    {p.live_enabled_at ? <Badge>Enabled</Badge> : <Badge>Sandbox only</Badge>}
-                  </TD>
-                  <TD>
-                    <Badge>{p.status}</Badge>
-                  </TD>
-                  <TD className="text-muted-foreground">{formatDate(p.created_at)}</TD>
-                </TR>
-              ))}
-            </TBody>
-          </Table>
-        )}
-      </Card>
+      {projects.isPending ? (
+        <div className="grid gap-2">
+          <Skeleton className="h-10" />
+          <Skeleton className="h-10" />
+        </div>
+      ) : projects.isError ? (
+        <Empty className="border border-border">
+          <EmptyHeader>
+            <EmptyTitle>Projects couldn&apos;t load</EmptyTitle>
+            <EmptyDescription>{projects.error.message}</EmptyDescription>
+          </EmptyHeader>
+          <EmptyContent>
+            <Button variant="outline" onClick={() => projects.refetch()}>
+              Try again
+            </Button>
+          </EmptyContent>
+        </Empty>
+      ) : (
+        <ProjectsTable projects={projects.data} createAction={createButton} />
+      )}
       <CreateProjectDialog open={open} onOpenChange={setOpen} organizationId={organization.id} />
     </>
   );
 }
 
 const schema = z.object({
-  name: z.string().trim().min(2, "Must be at least 2 characters").max(120),
+  name: z.string().trim().min(2, "Use at least 2 characters").max(120),
   description: z.string().trim().max(500).optional(),
 });
 
@@ -147,42 +111,47 @@ function CreateProjectDialog({
       onOpenChange(false);
     } catch (error) {
       if (!applyFieldErrors(error, form.setError))
-        toast.error(error instanceof Error ? error.message : "Could not create the project.");
+        toast.error(error instanceof Error ? error.message : "The project couldn't be created.");
     }
   });
   return (
-    <DialogRoot open={open} onOpenChange={onOpenChange}>
-      <DialogContent
-        title="New project"
-        description="Projects start in sandbox. Live access requires a verified organization."
-      >
-        <form onSubmit={onSubmit} noValidate className="grid gap-4">
-          <Field label="Name" htmlFor="project-name" error={errors.name?.message}>
-            <Input
-              id="project-name"
-              autoFocus
-              aria-invalid={!!errors.name}
-              {...form.register("name")}
-            />
-          </Field>
-          <Field
-            label="Description"
-            htmlFor="project-description"
-            optional
-            error={errors.description?.message}
-          >
-            <Textarea id="project-description" rows={2} {...form.register("description")} />
-          </Field>
-          <div className="mt-2 flex justify-end gap-2">
-            <Button variant="outline" onClick={() => onOpenChange(false)}>
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>New project</DialogTitle>
+          <DialogDescription>
+            Projects start in test mode. Live access needs a verified organisation.
+          </DialogDescription>
+        </DialogHeader>
+        <form onSubmit={onSubmit} noValidate>
+          <FieldGroup>
+            <Field data-invalid={!!errors.name || undefined}>
+              <FieldLabel htmlFor="project-name">Name</FieldLabel>
+              <Input
+                id="project-name"
+                autoFocus
+                aria-invalid={!!errors.name || undefined}
+                {...form.register("name")}
+              />
+              <FieldError errors={[errors.name]} />
+            </Field>
+            <Field data-invalid={!!errors.description || undefined}>
+              <FieldLabel htmlFor="project-description">Description (optional)</FieldLabel>
+              <Textarea id="project-description" rows={2} {...form.register("description")} />
+              <FieldError errors={[errors.description]} />
+            </Field>
+          </FieldGroup>
+          <DialogFooter className="mt-6">
+            <Button variant="outline" type="button" onClick={() => onOpenChange(false)}>
               Cancel
             </Button>
-            <Button type="submit" loading={create.isPending}>
+            <Button type="submit" disabled={create.isPending}>
+              {create.isPending ? <Spinner data-icon="inline-start" /> : null}
               Create project
             </Button>
-          </div>
+          </DialogFooter>
         </form>
       </DialogContent>
-    </DialogRoot>
+    </Dialog>
   );
 }
