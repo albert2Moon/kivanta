@@ -6,6 +6,7 @@ pub mod invitations;
 pub mod me;
 pub mod onboarding;
 pub mod organizations;
+pub mod payments;
 pub mod projects;
 pub mod verification;
 

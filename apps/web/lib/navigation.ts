@@ -78,7 +78,7 @@ export const navigation: Record<NavSection, NavItem[]> = {
       href: "/dashboard/developer/webhooks",
       label: "Webhooks",
       icon: Webhook,
-      status: "planned",
+      status: "available",
       permission: "webhooks.read",
       summary: "Receive signed event notifications at your endpoints.",
       planned: [
@@ -92,7 +92,7 @@ export const navigation: Record<NavSection, NavItem[]> = {
       href: "/dashboard/developer/transactions",
       label: "Transactions",
       icon: Receipt,
-      status: "planned",
+      status: "available",
       permission: "transactions.read",
       summary: "Collections made through your projects.",
       planned: [

@@ -65,6 +65,9 @@ pub mod actions {
     pub const PROJECT_UPDATED: &str = "project.updated";
     pub const PROJECT_ARCHIVED: &str = "project.archived";
     pub const PROJECT_RESTORED: &str = "project.restored";
+    pub const WEBHOOK_ENDPOINT_CREATED: &str = "webhook_endpoint.created";
+    pub const WEBHOOK_ENDPOINT_ENABLED: &str = "webhook_endpoint.enabled";
+    pub const WEBHOOK_ENDPOINT_DISABLED: &str = "webhook_endpoint.disabled";
 }
 
 #[derive(Debug, Clone)]

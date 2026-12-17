@@ -27,6 +27,8 @@ kivanta-identity.workspace = true
 kivanta-observability.workspace = true
 kivanta-organizations.workspace = true
 kivanta-outbox.workspace = true
+kivanta-payments.workspace = true
+kivanta-providers.workspace = true
 kivanta-projects.workspace = true
 kivanta-storage.workspace = true
 serde.workspace = true
@@ -40,4 +42,5 @@ utoipa.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+async-trait.workspace = true
 http-body-util = "0.1"

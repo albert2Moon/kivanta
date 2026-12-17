@@ -47,6 +47,11 @@ impl ProviderRouter {
         self.providers.insert(provider.id(), provider);
     }
 
+    /// The registered adapter for `id`, if any.
+    pub fn provider(&self, id: ProviderId) -> Option<Arc<dyn MobileMoneyProvider>> {
+        self.providers.get(&id).cloned()
+    }
+
     pub fn provider_for_number(&self, msisdn: &Msisdn) -> Option<ProviderId> {
         let prefix = msisdn.national_prefix();
         self.prefixes

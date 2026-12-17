@@ -24,8 +24,8 @@ use crate::{
     error::ApiError,
     openapi,
     routes::{
-        admin, auth, credentials, health, invitations, me, onboarding, organizations, projects,
-        verification,
+        admin, auth, credentials, health, invitations, me, onboarding, organizations, payments,
+        projects, verification,
     },
     state::AppState,
 };
@@ -146,6 +146,32 @@ pub fn build_router(state: AppState) -> Router {
             delete(projects::revoke_api_key),
         )
         .route("/credentials/introspect", get(credentials::introspect))
+        .route("/payments", get(payments::list).post(payments::create))
+        .route("/payments/{payment_id}", get(payments::get))
+        .route(
+            "/provider-callbacks/{provider}",
+            post(payments::provider_callback),
+        )
+        .route(
+            "/projects/{project_id}/payments",
+            get(payments::project_payments),
+        )
+        .route(
+            "/projects/{project_id}/payments/{payment_id}",
+            get(payments::project_payment),
+        )
+        .route(
+            "/projects/{project_id}/webhook-endpoints",
+            get(payments::list_endpoints).post(payments::create_endpoint),
+        )
+        .route(
+            "/projects/{project_id}/webhook-endpoints/{endpoint_id}/status",
+            post(payments::set_endpoint_status),
+        )
+        .route(
+            "/projects/{project_id}/webhook-endpoints/{endpoint_id}/deliveries",
+            get(payments::list_deliveries),
+        )
         .route("/admin/organizations", get(admin::organizations))
         .route("/admin/users", get(admin::users))
         .route("/admin/system/outbox", get(admin::outbox))

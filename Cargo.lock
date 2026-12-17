@@ -949,6 +949,7 @@ name = "kivanta-api"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "async-trait",
  "axum",
  "chrono",
  "http-body-util",
@@ -961,7 +962,9 @@ dependencies = [
  "kivanta-observability",
  "kivanta-organizations",
  "kivanta-outbox",
+ "kivanta-payments",
  "kivanta-projects",
+ "kivanta-providers",
  "kivanta-storage",
  "serde",
  "serde_json",
@@ -1095,12 +1098,21 @@ dependencies = [
 name = "kivanta-payments"
 version = "0.1.0"
 dependencies = [
+ "chrono",
+ "kivanta-access",
+ "kivanta-audit",
  "kivanta-core",
+ "kivanta-projects",
  "kivanta-providers",
+ "kivanta-webhooks",
  "serde",
+ "serde_json",
+ "sha2",
  "sqlx",
  "thiserror",
+ "tracing",
  "utoipa",
+ "uuid",
 ]
 
 [[package]]
@@ -1170,6 +1182,7 @@ dependencies = [
  "anyhow",
  "async-trait",
  "axum",
+ "chrono",
  "kivanta-config",
  "kivanta-database",
  "kivanta-identity",
@@ -1177,6 +1190,9 @@ dependencies = [
  "kivanta-observability",
  "kivanta-organizations",
  "kivanta-outbox",
+ "kivanta-payments",
+ "kivanta-webhooks",
+ "reqwest",
  "serde_json",
  "sqlx",
  "tokio",

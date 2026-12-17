@@ -84,6 +84,13 @@
 | POST | `/v1/projects/{id}/status` | session + `projects.manage` (archive or restore; keys of archived projects stop authenticating) |
 | GET, POST | `/v1/projects/{id}/api-keys` | session + permission |
 | DELETE | `/v1/projects/{id}/api-keys/{key_id}` | session + permission |
+| POST | `/v1/payments` | API key; `Idempotency-Key` header required (replay returns 200, a different body 409) |
+| GET | `/v1/payments`, `/v1/payments/{id}` | API key (same project and environment only) |
+| POST | `/v1/provider-callbacks/{provider}` | none; never trusted, only triggers a status query; always 200 |
+| GET | `/v1/projects/{id}/payments`, `/v1/projects/{id}/payments/{payment_id}` | session + `transactions.read` |
+| GET, POST | `/v1/projects/{id}/webhook-endpoints` | session + `webhooks.read` / `webhooks.manage` (https only; secret shown once) |
+| POST | `/v1/projects/{id}/webhook-endpoints/{endpoint_id}/status` | session + `webhooks.manage` |
+| GET | `/v1/projects/{id}/webhook-endpoints/{endpoint_id}/deliveries` | session + `webhooks.read` |
 | GET | `/v1/credentials/introspect` | API key |
 | GET | `/v1/admin/organizations`, `/v1/admin/users`, `/v1/admin/system/outbox` | session + platform permission |
 

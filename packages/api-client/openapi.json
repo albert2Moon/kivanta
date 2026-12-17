@@ -3141,6 +3141,228 @@
         ]
       }
     },
+    "/v1/payments": {
+      "get": {
+        "tags": [
+          "payments"
+        ],
+        "summary": "Payments made with keys of the same project and environment, newest first.",
+        "operationId": "payments_list",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1–100, default 25.",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "description": "Only payments created before this time (for paging).",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "environment",
+            "in": "query",
+            "description": "Dashboard only: `sandbox` or `live`. Default: both.",
+            "required": false,
+            "schema": {
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "$ref": "#/components/schemas/Environment"
+                }
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_Vec_Payment"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "api_key": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "payments"
+        ],
+        "summary": "Request a payment from a customer's mobile money account.",
+        "description": "Requires an `Idempotency-Key` header: retrying with the same key and body\nreturns the original payment (200) instead of charging twice. The response\nis never `succeeded`: poll `GET /v1/payments/{id}` or use webhooks.",
+        "operationId": "payments_create",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "1–255 visible ASCII characters, unique per payment",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreatePaymentInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Replay of an earlier request with the same key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_Payment"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created and sent to the provider",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_Payment"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Key reused with a different body, or provider not available",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "api_key": []
+          }
+        ]
+      }
+    },
+    "/v1/payments/{payment_id}": {
+      "get": {
+        "tags": [
+          "payments"
+        ],
+        "operationId": "payments_get",
+        "parameters": [
+          {
+            "name": "payment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_Payment"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "api_key": []
+          }
+        ]
+      }
+    },
     "/v1/projects": {
       "get": {
         "tags": [
@@ -3528,6 +3750,149 @@
         ]
       }
     },
+    "/v1/projects/{project_id}/payments": {
+      "get": {
+        "tags": [
+          "payments"
+        ],
+        "operationId": "projects_list_payments",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1–100, default 25.",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "description": "Only payments created before this time (for paging).",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "environment",
+            "in": "query",
+            "description": "Dashboard only: `sandbox` or `live`. Default: both.",
+            "required": false,
+            "schema": {
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "$ref": "#/components/schemas/Environment"
+                }
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_Vec_Payment"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/payments/{payment_id}": {
+      "get": {
+        "tags": [
+          "payments"
+        ],
+        "operationId": "projects_get_payment",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "payment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_PaymentDetail"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/v1/projects/{project_id}/status": {
       "post": {
         "tags": [
@@ -3593,6 +3958,282 @@
             "session": []
           }
         ]
+      }
+    },
+    "/v1/projects/{project_id}/webhook-endpoints": {
+      "get": {
+        "tags": [
+          "webhooks"
+        ],
+        "operationId": "projects_list_webhook_endpoints",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_Vec_WebhookEndpoint"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "webhooks"
+        ],
+        "summary": "Add an endpoint. The signing `secret` is returned only in this response.",
+        "operationId": "projects_create_webhook_endpoint",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateEndpointInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_CreatedEndpoint"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/webhook-endpoints/{endpoint_id}/deliveries": {
+      "get": {
+        "tags": [
+          "webhooks"
+        ],
+        "operationId": "projects_list_webhook_deliveries",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "endpoint_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_Vec_Delivery"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/webhook-endpoints/{endpoint_id}/status": {
+      "post": {
+        "tags": [
+          "webhooks"
+        ],
+        "summary": "Disable or re-enable an endpoint.",
+        "operationId": "projects_set_webhook_endpoint_status",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "endpoint_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EndpointStatusInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_WebhookEndpoint"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/v1/provider-callbacks/{provider}": {
+      "post": {
+        "tags": [
+          "payments"
+        ],
+        "summary": "Provider callback. Never trusted: it only makes the worker check the payment's\nstatus with the provider now. Always answers 200 so nothing is revealed.",
+        "operationId": "payments_provider_callback",
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProviderId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        }
       }
     }
   },
@@ -4040,6 +4681,22 @@
           }
         }
       },
+      "CreateEndpointInput": {
+        "type": "object",
+        "required": [
+          "url",
+          "environment"
+        ],
+        "properties": {
+          "environment": {
+            "$ref": "#/components/schemas/Environment"
+          },
+          "url": {
+            "type": "string",
+            "description": "Must use https."
+          }
+        }
+      },
       "CreateInvitationInput": {
         "type": "object",
         "required": [
@@ -4052,6 +4709,45 @@
           },
           "role": {
             "$ref": "#/components/schemas/AssignableRole"
+          }
+        }
+      },
+      "CreatePaymentInput": {
+        "type": "object",
+        "required": [
+          "amount_minor",
+          "currency",
+          "phone",
+          "description"
+        ],
+        "properties": {
+          "amount_minor": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Amount in minor units. UGX has none, so UGX 5,000 is `5000`."
+          },
+          "currency": {
+            "type": "string",
+            "description": "Only `UGX` is supported."
+          },
+          "description": {
+            "type": "string",
+            "description": "Shown to the payer where the provider supports it. 1–160 characters."
+          },
+          "phone": {
+            "type": "string",
+            "description": "The payer's mobile money number, e.g. `0772123456` or `+256772123456`."
+          },
+          "provider": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ProviderId",
+                "description": "Choose the provider; by default it follows the number's network prefix."
+              }
+            ]
           }
         }
       },
@@ -4092,6 +4788,33 @@
             "type": "string"
           }
         }
+      },
+      "CreatedEndpoint": {
+        "type": "object",
+        "description": "Returned once at creation. The `secret` signs every delivery and is not shown again.",
+        "required": [
+          "endpoint",
+          "secret"
+        ],
+        "properties": {
+          "endpoint": {
+            "$ref": "#/components/schemas/WebhookEndpoint"
+          },
+          "secret": {
+            "type": "string"
+          }
+        }
+      },
+      "Currency": {
+        "type": "string",
+        "description": "ISO 4217 currencies supported (or planned) by the platform.",
+        "enum": [
+          "UGX",
+          "KES",
+          "TZS",
+          "RWF",
+          "USD"
+        ]
       },
       "Data_AcceptedInvitation": {
         "type": "object",
@@ -4362,6 +5085,31 @@
             "properties": {
               "api_key": {
                 "$ref": "#/components/schemas/ApiKey"
+              },
+              "secret": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      },
+      "Data_CreatedEndpoint": {
+        "type": "object",
+        "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "description": "Returned once at creation. The `secret` signs every delivery and is not shown again.",
+            "required": [
+              "endpoint",
+              "secret"
+            ],
+            "properties": {
+              "endpoint": {
+                "$ref": "#/components/schemas/WebhookEndpoint"
               },
               "secret": {
                 "type": "string"
@@ -4839,6 +5587,120 @@
               "processing": {
                 "type": "integer",
                 "format": "int64"
+              }
+            }
+          }
+        }
+      },
+      "Data_Payment": {
+        "type": "object",
+        "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "description": "A payment as shown to API clients and the dashboard. The payer's number is masked.",
+            "required": [
+              "id",
+              "project_id",
+              "environment",
+              "amount",
+              "payer",
+              "description",
+              "provider",
+              "status",
+              "expires_at",
+              "created_at",
+              "updated_at"
+            ],
+            "properties": {
+              "amount": {
+                "$ref": "#/components/schemas/Money"
+              },
+              "completed_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              },
+              "created_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "description": {
+                "type": "string"
+              },
+              "environment": {
+                "$ref": "#/components/schemas/Environment"
+              },
+              "expires_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "failure_reason": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "payer": {
+                "type": "string",
+                "description": "Masked payer number, e.g. `256*******456`."
+              },
+              "project_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "provider": {
+                "$ref": "#/components/schemas/ProviderId"
+              },
+              "provider_reference": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The provider's transaction id, once the provider has confirmed the payment."
+              },
+              "status": {
+                "$ref": "#/components/schemas/PaymentStatus"
+              },
+              "updated_at": {
+                "type": "string",
+                "format": "date-time"
+              }
+            }
+          }
+        }
+      },
+      "Data_PaymentDetail": {
+        "type": "object",
+        "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "payment",
+              "events"
+            ],
+            "properties": {
+              "events": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/PaymentEvent"
+                }
+              },
+              "payment": {
+                "$ref": "#/components/schemas/Payment"
               }
             }
           }
@@ -5371,6 +6233,78 @@
           }
         }
       },
+      "Data_Vec_Delivery": {
+        "type": "object",
+        "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "payment_id",
+                "event_type",
+                "status",
+                "attempts",
+                "next_attempt_at",
+                "created_at"
+              ],
+              "properties": {
+                "attempts": {
+                  "type": "integer",
+                  "format": "int32"
+                },
+                "created_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "delivered_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                },
+                "event_type": {
+                  "type": "string"
+                },
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "last_error": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "last_status_code": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "int32"
+                },
+                "next_attempt_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "payment_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "status": {
+                  "$ref": "#/components/schemas/DeliveryStatus"
+                }
+              }
+            }
+          }
+        }
+      },
       "Data_Vec_Invitation": {
         "type": "object",
         "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
@@ -5530,6 +6464,96 @@
                 },
                 "role": {
                   "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "Data_Vec_Payment": {
+        "type": "object",
+        "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "A payment as shown to API clients and the dashboard. The payer's number is masked.",
+              "required": [
+                "id",
+                "project_id",
+                "environment",
+                "amount",
+                "payer",
+                "description",
+                "provider",
+                "status",
+                "expires_at",
+                "created_at",
+                "updated_at"
+              ],
+              "properties": {
+                "amount": {
+                  "$ref": "#/components/schemas/Money"
+                },
+                "completed_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                },
+                "created_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "description": {
+                  "type": "string"
+                },
+                "environment": {
+                  "$ref": "#/components/schemas/Environment"
+                },
+                "expires_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "failure_reason": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "payer": {
+                  "type": "string",
+                  "description": "Masked payer number, e.g. `256*******456`."
+                },
+                "project_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "provider": {
+                  "$ref": "#/components/schemas/ProviderId"
+                },
+                "provider_reference": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "The provider's transaction id, once the provider has confirmed the payment."
+                },
+                "status": {
+                  "$ref": "#/components/schemas/PaymentStatus"
+                },
+                "updated_at": {
+                  "type": "string",
+                  "format": "date-time"
                 }
               }
             }
@@ -5847,6 +6871,52 @@
           }
         }
       },
+      "Data_Vec_WebhookEndpoint": {
+        "type": "object",
+        "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "project_id",
+                "environment",
+                "url",
+                "status",
+                "created_at"
+              ],
+              "properties": {
+                "created_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "environment": {
+                  "$ref": "#/components/schemas/Environment"
+                },
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "project_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "status": {
+                  "$ref": "#/components/schemas/EndpointStatus"
+                },
+                "url": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
       "Data_Verification": {
         "type": "object",
         "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
@@ -6103,6 +7173,49 @@
           }
         }
       },
+      "Data_WebhookEndpoint": {
+        "type": "object",
+        "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "id",
+              "project_id",
+              "environment",
+              "url",
+              "status",
+              "created_at"
+            ],
+            "properties": {
+              "created_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "environment": {
+                "$ref": "#/components/schemas/Environment"
+              },
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "project_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "status": {
+                "$ref": "#/components/schemas/EndpointStatus"
+              },
+              "url": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      },
       "DeadEvent": {
         "type": "object",
         "description": "An event that exhausted its retries.",
@@ -6182,6 +7295,74 @@
           }
         }
       },
+      "Delivery": {
+        "type": "object",
+        "required": [
+          "id",
+          "payment_id",
+          "event_type",
+          "status",
+          "attempts",
+          "next_attempt_at",
+          "created_at"
+        ],
+        "properties": {
+          "attempts": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "delivered_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "event_type": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "last_error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "last_status_code": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "next_attempt_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "payment_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "$ref": "#/components/schemas/DeliveryStatus"
+          }
+        }
+      },
+      "DeliveryStatus": {
+        "type": "string",
+        "enum": [
+          "pending",
+          "delivered",
+          "failed"
+        ]
+      },
       "DocumentKind": {
         "type": "string",
         "enum": [
@@ -6223,6 +7404,24 @@
           },
           "required": {
             "type": "boolean"
+          }
+        }
+      },
+      "EndpointStatus": {
+        "type": "string",
+        "enum": [
+          "active",
+          "disabled"
+        ]
+      },
+      "EndpointStatusInput": {
+        "type": "object",
+        "required": [
+          "status"
+        ],
+        "properties": {
+          "status": {
+            "$ref": "#/components/schemas/EndpointStatus"
           }
         }
       },
@@ -6526,6 +7725,23 @@
           }
         }
       },
+      "Money": {
+        "type": "object",
+        "description": "An amount in the currency's minor unit (e.g. UGX 5,000 is `amount_minor = 5000`).",
+        "required": [
+          "amount_minor",
+          "currency"
+        ],
+        "properties": {
+          "amount_minor": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "currency": {
+            "$ref": "#/components/schemas/Currency"
+          }
+        }
+      },
       "OnboardingCompletion": {
         "type": "object",
         "required": [
@@ -6826,6 +8042,150 @@
           }
         }
       },
+      "Payment": {
+        "type": "object",
+        "description": "A payment as shown to API clients and the dashboard. The payer's number is masked.",
+        "required": [
+          "id",
+          "project_id",
+          "environment",
+          "amount",
+          "payer",
+          "description",
+          "provider",
+          "status",
+          "expires_at",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "amount": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "completed_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "description": {
+            "type": "string"
+          },
+          "environment": {
+            "$ref": "#/components/schemas/Environment"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "failure_reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "payer": {
+            "type": "string",
+            "description": "Masked payer number, e.g. `256*******456`."
+          },
+          "project_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "provider": {
+            "$ref": "#/components/schemas/ProviderId"
+          },
+          "provider_reference": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The provider's transaction id, once the provider has confirmed the payment."
+          },
+          "status": {
+            "$ref": "#/components/schemas/PaymentStatus"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "PaymentDetail": {
+        "type": "object",
+        "required": [
+          "payment",
+          "events"
+        ],
+        "properties": {
+          "events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PaymentEvent"
+            }
+          },
+          "payment": {
+            "$ref": "#/components/schemas/Payment"
+          }
+        }
+      },
+      "PaymentEvent": {
+        "type": "object",
+        "required": [
+          "to_status",
+          "evidence",
+          "created_at"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "detail": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "evidence": {
+            "type": "string",
+            "description": "`internal`, `provider_status_query` or `provider_callback`."
+          },
+          "from_status": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PaymentStatus"
+              }
+            ]
+          },
+          "to_status": {
+            "$ref": "#/components/schemas/PaymentStatus"
+          }
+        }
+      },
+      "PaymentStatus": {
+        "type": "string",
+        "enum": [
+          "created",
+          "pending",
+          "succeeded",
+          "failed",
+          "cancelled",
+          "expired"
+        ]
+      },
       "PlatformAccess": {
         "type": "object",
         "description": "Platform roles and permissions held by a user (empty for ordinary users).",
@@ -6975,6 +8335,13 @@
             "$ref": "#/components/schemas/ProjectStatus"
           }
         }
+      },
+      "ProviderId": {
+        "type": "string",
+        "enum": [
+          "mtn_momo_ug",
+          "airtel_money_ug"
+        ]
       },
       "ReadinessChecks": {
         "type": "object",
@@ -7597,6 +8964,40 @@
           "verified",
           "rejected"
         ]
+      },
+      "WebhookEndpoint": {
+        "type": "object",
+        "required": [
+          "id",
+          "project_id",
+          "environment",
+          "url",
+          "status",
+          "created_at"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "environment": {
+            "$ref": "#/components/schemas/Environment"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "project_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "$ref": "#/components/schemas/EndpointStatus"
+          },
+          "url": {
+            "type": "string"
+          }
+        }
       }
     },
     "securitySchemes": {
@@ -7640,6 +9041,14 @@
     {
       "name": "api-keys",
       "description": "Project secret keys"
+    },
+    {
+      "name": "payments",
+      "description": "Mobile money collections"
+    },
+    {
+      "name": "webhooks",
+      "description": "Signed payment event notifications"
     },
     {
       "name": "verification",

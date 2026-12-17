@@ -7,7 +7,7 @@ _Last updated: 2026-12-18._
 
 ## Current stage
 
-**Stage 5 (payments): step 1 done for MTN; next is step 2, the payments API.** MTN sandbox access exists; Airtel's does not yet.
+**Stage 5 (payments): steps 1 and 2 done for MTN; next is step 3, business payment features.** MTN sandbox access exists; Airtel's does not yet.
 Stage 4 is done in the repository; the first production server is not set up yet.
 
 Work goes **one workspace at a time**: finish one before touching the next.
@@ -99,6 +99,8 @@ MTN MoMo sandbox access exists since 2026-12-18; Airtel Money is still blocked. 
 1. Provider adapters for MTN MoMo and Airtel Money behind the existing `providers` trait, plus the payment state machine in `payments`.
    - **In progress (2026-12-18).** The owner has MTN sandbox access. The MTN adapter (request to pay, status query, token refresh, idempotent retries) is built and tested against a local fake of the API. Callbacks are unsigned, so they only trigger a status query. Verified against the real MTN sandbox on 2026-12-18 (`cargo test -p kivanta-providers --test mtn_sandbox -- --ignored`): request accepted, retry idempotent, status successful. The state machine already exists. Airtel waits for its own sandbox.
 2. Payments API for developers, with webhook delivery and logs.
+   - **Done (2026-12-19).** `POST/GET /v1/payments` with required idempotency keys; payments stay `pending` until the worker confirms the outcome with the provider's status API, then `succeeded`, `failed` or `expired` (expired ones are re-checked for 24 hours for late confirmations). Status history with evidence per change. Signed webhooks (`Kivanta-Signature`) with retries over two days and a delivery log; deliveries to private addresses are refused. Dashboard Transactions and Webhooks pages. Verified end to end against the MTN sandbox (`cargo test -p kivanta-api --test api payments_against_mtn_sandbox -- --ignored`).
+   - Not yet: request logs, webhook secret rotation, encrypting webhook secrets at rest, live MTN credentials.
 3. Business features: request a payment, transactions, payment links, QR codes per branch, invoices, reports.
 4. Notifications, and SMS and email credit bundles (needs an SMS provider and pricing).
 5. Control: providers, transactions, webhooks, notifications, credits, billing, risk.

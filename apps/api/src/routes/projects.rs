@@ -30,7 +30,7 @@ pub struct CreateProjectRequest {
 
 /// Resolves the organization that owns `project_id` and authorises the caller in it.
 /// Projects of organizations the caller is not a member of are reported as missing.
-async fn project_access(
+pub(crate) async fn project_access(
     state: &AppState,
     current: &CurrentUser,
     project_id: Uuid,

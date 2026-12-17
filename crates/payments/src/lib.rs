@@ -1,8 +1,5 @@
-//! Payment domain foundation.
-//!
-//! This crate defines the rules every future payment flow must obey. It contains
-//! **no payment execution yet** — no collection endpoints exist until a provider
-//! adapter is implemented and certified.
+//! Payment domain: the state machine below, collections ([`engine`]), webhook
+//! endpoints ([`endpoints`]) and the webhook delivery queue ([`deliveries`]).
 //!
 //! Core rules encoded here:
 //! - Amounts are integer minor units ([`kivanta_core::money::Money`]).
@@ -12,6 +9,10 @@
 //!   when the provider later confirms (late confirmation found by reconciliation).
 //! - Every collection request carries an [`IdempotencyKey`].
 //! - Kivanta never holds funds: there are no wallets or stored balances.
+
+pub mod deliveries;
+pub mod endpoints;
+pub mod engine;
 
 use kivanta_core::text_enum;
 use kivanta_providers::ProviderId;

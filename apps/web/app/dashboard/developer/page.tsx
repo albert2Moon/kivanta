@@ -100,8 +100,7 @@ export default async function DeveloperOverview() {
         </div>
       </div>
       <KpiPending>
-        Request metrics and logs appear once request logging is live. Payment figures appear once
-        collections are live.
+        Request metrics appear once request logging is live. Payments are listed under Transactions.
       </KpiPending>
     </div>
   );
@@ -126,7 +125,7 @@ function CodePanelDark() {
         <Link href="/dashboard/developer/quickstart" className="text-graphite-50 underline">
           Read the quick start
         </Link>
-        . Collection endpoints arrive with the first payment integration.
+        . Then request a test payment with POST /v1/payments.
       </p>
     </div>
   );

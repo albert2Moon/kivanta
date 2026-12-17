@@ -2,7 +2,8 @@
 //!
 //! Runs independently of the API and of any browser request:
 //! - **outbox processor**: delivers events written transactionally by the API,
-//! - **scheduler**: periodic maintenance (session cleanup; reconciliation later),
+//! - **payments**: checks pending payments with their provider and sends webhooks,
+//! - **scheduler**: periodic maintenance (session cleanup),
 //! - **health server** (optional): `/health` and `/ready` for orchestrators.
 //!
 //! Several replicas may run concurrently; event claiming uses
@@ -11,6 +12,7 @@
 mod emails;
 mod handlers;
 mod health;
+mod payments;
 mod processor;
 mod scheduler;
 
@@ -60,6 +62,18 @@ async fn main() -> anyhow::Result<()> {
         shutdown.clone(),
     ));
     tasks.spawn(scheduler::run(
+        pool.clone(),
+        config.clone(),
+        shutdown.clone(),
+    ));
+    let providers = Arc::new(kivanta_payments::engine::Providers::from_env());
+    tasks.spawn(payments::reconcile(
+        pool.clone(),
+        config.clone(),
+        providers,
+        shutdown.clone(),
+    ));
+    tasks.spawn(payments::deliver(
         pool.clone(),
         config.clone(),
         shutdown.clone(),

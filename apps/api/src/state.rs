@@ -1,3 +1,4 @@
+use kivanta_payments::engine::Providers;
 use std::{sync::Arc, time::Duration};
 
 use kivanta_config::ApiConfig;
@@ -14,6 +15,8 @@ pub struct AppState {
     pub auth_limiter: Arc<dyn RateLimiter>,
     /// Uploaded files (verification documents).
     pub store: Arc<dyn ObjectStore>,
+    /// Mobile money adapters per environment. Empty unless configured.
+    pub providers: Arc<Providers>,
 }
 
 impl AppState {
@@ -26,6 +29,13 @@ impl AppState {
             config: Arc::new(config),
             auth_limiter: Arc::new(limiter),
             store,
+            providers: Arc::new(Providers::default()),
         }
+    }
+
+    /// Uses these provider adapters (from the environment in `main`, fakes in tests).
+    pub fn with_providers(mut self, providers: Providers) -> Self {
+        self.providers = Arc::new(providers);
+        self
     }
 }

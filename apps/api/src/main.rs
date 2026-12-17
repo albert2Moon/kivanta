@@ -53,7 +53,10 @@ async fn serve(config: ApiConfig, pool: kivanta_database::PgPool) -> anyhow::Res
         tracing::info!("migrations applied");
     }
     let addr = config.bind_addr;
-    let app = build_router(AppState::new(pool.clone(), config));
+    let app = build_router(
+        AppState::new(pool.clone(), config)
+            .with_providers(kivanta_payments::engine::Providers::from_env()),
+    );
     let listener = TcpListener::bind(addr)
         .await
         .with_context(|| format!("binding {addr}"))?;

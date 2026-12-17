@@ -16,7 +16,7 @@ export default function QuickStartPage() {
       <PageHeader
         title="Quick start"
         label={<TestDataLabel />}
-        description="Authenticate with a test key and make your first request. Payment endpoints arrive with the first mobile money integration."
+        description="Authenticate with a test key, then request a test payment. Test payments go to the MTN MoMo sandbox and never move real money."
       />
       <Step n={1} title="Create a project and a test key">
         <p>
@@ -59,7 +59,31 @@ export KIVANTA_TEST_KEY="kv_test_…"`}</CodeBlock>
           <code className="font-mono text-code">401</code>.
         </p>
       </Step>
-      <Step n={4} title="Go live">
+      <Step n={4} title="Request a test payment">
+        <p>
+          Send the amount in UGX, the payer&apos;s number and a short description. The{" "}
+          <code className="font-mono text-code">Idempotency-Key</code> header is required: resending
+          with the same key returns the same payment instead of charging twice.
+        </p>
+        <CodeBlock method="POST">{`curl "$KIVANTA_API_URL/v1/payments" \\
+  -H "Authorization: Bearer $KIVANTA_TEST_KEY" \\
+  -H "Idempotency-Key: order-1001" \\
+  -H "Content-Type: application/json" \\
+  -d '{"amount_minor": 5000, "currency": "UGX", "phone": "0772123456", "description": "Order 1001"}'`}</CodeBlock>
+        <p>
+          The payment starts as <code className="font-mono text-code">pending</code> while the payer
+          approves it on their phone. It becomes{" "}
+          <code className="font-mono text-code">succeeded</code> only after the provider confirms
+          it, or <code className="font-mono text-code">failed</code> or{" "}
+          <code className="font-mono text-code">expired</code>. Check it with{" "}
+          <code className="font-mono text-code">GET /v1/payments/&#123;id&#125;</code>, or add a{" "}
+          <Link href="/dashboard/developer/webhooks" className={link}>
+            webhook
+          </Link>{" "}
+          to be told.
+        </p>
+      </Step>
+      <Step n={5} title="Go live">
         <p>
           Test keys never move real money. Live keys (
           <code className="font-mono text-code">kv_live_</code>) need your organisation to be{" "}

@@ -21,6 +21,10 @@ use sqlx::PgPool;
 use tower::ServiceExt;
 
 fn app(pool: PgPool) -> Router {
+    app_with(pool, kivanta_payments::engine::Providers::default())
+}
+
+fn app_with(pool: PgPool, providers: kivanta_payments::engine::Providers) -> Router {
     let config = ApiConfig {
         env: AppEnv::Test,
         bind_addr: "127.0.0.1:0".parse().expect("addr"),
@@ -43,7 +47,7 @@ fn app(pool: PgPool) -> Router {
         storage_dir: std::env::temp_dir()
             .join(format!("kivanta-test-storage-{}", std::process::id())),
     };
-    build_router(AppState::new(pool, config))
+    build_router(AppState::new(pool, config).with_providers(providers))
 }
 
 async fn call(
@@ -2803,4 +2807,375 @@ async fn project_settings_and_archiving(pool: PgPool) {
     for a in ["project.updated", "project.archived", "project.restored"] {
         assert!(actions.iter().any(|x| x == a), "{a} audited: {actions:?}");
     }
+}
+
+/// Scripted provider: numbers ending in 000 are rejected; status comes from `outcomes`.
+#[derive(Default)]
+struct FakeProvider {
+    outcomes:
+        std::sync::Mutex<std::collections::HashMap<String, kivanta_providers::ProviderOutcome>>,
+    requests: std::sync::atomic::AtomicUsize,
+}
+
+#[async_trait::async_trait]
+impl kivanta_providers::MobileMoneyProvider for FakeProvider {
+    fn id(&self) -> kivanta_providers::ProviderId {
+        kivanta_providers::ProviderId::MtnMomoUg
+    }
+    async fn request_collection(
+        &self,
+        request: &kivanta_providers::CollectionRequest,
+    ) -> Result<kivanta_providers::CollectionAccepted, kivanta_providers::ProviderError> {
+        self.requests
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        if request.payer.as_str().ends_with("000") {
+            return Err(kivanta_providers::ProviderError::Rejected {
+                code: "PAYER_NOT_FOUND".into(),
+                message: String::new(),
+            });
+        }
+        Ok(kivanta_providers::CollectionAccepted {
+            provider_reference: request.reference.clone(),
+        })
+    }
+    async fn collection_status(
+        &self,
+        reference: &str,
+    ) -> Result<kivanta_providers::ProviderOutcome, kivanta_providers::ProviderError> {
+        Ok(self
+            .outcomes
+            .lock()
+            .expect("lock")
+            .get(reference)
+            .cloned()
+            .unwrap_or(kivanta_providers::ProviderOutcome::Pending))
+    }
+    fn verify_callback(
+        &self,
+        _headers: &axum::http::HeaderMap,
+        body: &[u8],
+    ) -> Result<kivanta_providers::VerifiedCallback, kivanta_providers::ProviderError> {
+        let v: Value = serde_json::from_slice(body)
+            .map_err(|_| kivanta_providers::ProviderError::InvalidCallback)?;
+        Ok(kivanta_providers::VerifiedCallback {
+            reference: v["externalId"].as_str().unwrap_or_default().to_owned(),
+            outcome: kivanta_providers::ProviderOutcome::Unknown,
+        })
+    }
+}
+
+fn fake_providers(fake: &std::sync::Arc<FakeProvider>) -> kivanta_payments::engine::Providers {
+    let mut providers = kivanta_payments::engine::Providers::default();
+    providers.register(kivanta_projects::Environment::Sandbox, fake.clone());
+    providers
+}
+
+async fn pay(app: &Router, key: &str, idem: Option<&str>, body: Value) -> (StatusCode, Value) {
+    let mut req = Request::builder()
+        .method(Method::POST)
+        .uri("/v1/payments")
+        .header("authorization", format!("Bearer {key}"))
+        .header("content-type", "application/json");
+    if let Some(idem) = idem {
+        req = req.header("idempotency-key", idem);
+    }
+    let res = app
+        .clone()
+        .oneshot(req.body(Body::from(body.to_string())).expect("request"))
+        .await
+        .expect("response");
+    let status = res.status();
+    let bytes = res.into_body().collect().await.expect("body").to_bytes();
+    (
+        status,
+        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+    )
+}
+
+async fn sandbox_key(app: &Router, token: &str, project: &str) -> String {
+    let (status, body) = call(
+        app,
+        Method::POST,
+        &format!("/v1/projects/{project}/api-keys"),
+        Some(token),
+        Some(json!({ "name": "Server", "environment": "sandbox" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    body["data"]["secret"].as_str().expect("secret").to_owned()
+}
+
+#[sqlx::test(migrator = "kivanta_database::MIGRATOR")]
+async fn payments_lifecycle_with_webhooks(pool: PgPool) {
+    let fake = std::sync::Arc::new(FakeProvider::default());
+    let providers = fake_providers(&fake);
+    let app = app_with(pool.clone(), fake_providers(&fake));
+    let (owner, _org, project) = developer(&app, "dev@example.com", "Acme").await;
+    let (other, _, other_project) = developer(&app, "other@example.com", "Other").await;
+    let key = sandbox_key(&app, &owner, &project).await;
+    let other_key = sandbox_key(&app, &other, &other_project).await;
+
+    // Webhook endpoint: https only; the secret is shown once.
+    let hooks = format!("/v1/projects/{project}/webhook-endpoints");
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &hooks,
+        Some(&owner),
+        Some(json!({ "url": "http://example.com/hook", "environment": "sandbox" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        &hooks,
+        Some(&owner),
+        Some(json!({ "url": "https://example.com/hook", "environment": "sandbox" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    assert!(
+        body["data"]["secret"]
+            .as_str()
+            .expect("secret")
+            .starts_with("whsec_")
+    );
+    let endpoint = body["data"]["endpoint"]["id"]
+        .as_str()
+        .expect("id")
+        .to_owned();
+    let (status, _) = call(&app, Method::GET, &hooks, Some(&other), None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "other tenants see nothing");
+
+    let order = json!({ "amount_minor": 5000, "currency": "UGX", "phone": "0772123456", "description": "School fees" });
+    let (status, _) = pay(&app, &key, None, order.clone()).await;
+    assert_eq!(
+        status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "Idempotency-Key is required"
+    );
+    let (status, _) = pay(
+        &app,
+        &key,
+        Some("o-1"),
+        json!({ "amount_minor": 0, "currency": "KES", "phone": "123", "description": "" }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+
+    let (status, body) = pay(&app, &key, Some("o-1"), order.clone()).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let payment = body["data"]["id"].as_str().expect("id").to_owned();
+    assert_eq!(
+        body["data"]["status"], "pending",
+        "never succeeded straight away"
+    );
+    assert_eq!(body["data"]["payer"], "256*******456");
+    assert_eq!(
+        body["data"]["amount"],
+        json!({ "amount_minor": 5000, "currency": "UGX" })
+    );
+
+    let (status, body) = pay(&app, &key, Some("o-1"), order.clone()).await;
+    assert_eq!(status, StatusCode::OK, "replay");
+    assert_eq!(body["data"]["id"], payment.as_str());
+    assert_eq!(
+        fake.requests.load(std::sync::atomic::Ordering::SeqCst),
+        1,
+        "charged once"
+    );
+    let (status, _) = pay(&app, &key, Some("o-1"), json!({ "amount_minor": 9000, "currency": "UGX", "phone": "0772123456", "description": "School fees" })).await;
+    assert_eq!(status, StatusCode::CONFLICT, "same key, different body");
+
+    let (status, _) = call(
+        &app,
+        Method::GET,
+        &format!("/v1/payments/{payment}"),
+        Some(&other_key),
+        None,
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::NOT_FOUND,
+        "keys only see their own project's payments"
+    );
+
+    // The provider confirms; only the worker's status query makes it succeed.
+    fake.outcomes.lock().expect("lock").insert(
+        payment.clone(),
+        kivanta_providers::ProviderOutcome::Successful {
+            provider_reference: "FT-123".into(),
+        },
+    );
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        "/v1/provider-callbacks/mtn_momo_ug",
+        None,
+        Some(json!({ "externalId": payment, "status": "SUCCESSFUL" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    kivanta_payments::engine::reconcile_due(&pool, &providers, 10)
+        .await
+        .expect("reconcile");
+    let (status, body) = call(
+        &app,
+        Method::GET,
+        &format!("/v1/payments/{payment}"),
+        Some(&key),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["data"]["status"], "succeeded");
+    assert_eq!(body["data"]["provider_reference"], "FT-123");
+
+    let (status, body) = call(
+        &app,
+        Method::GET,
+        &format!("/v1/projects/{project}/payments/{payment}"),
+        Some(&owner),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let evidence: Vec<&str> = body["data"]["events"]
+        .as_array()
+        .expect("events")
+        .iter()
+        .map(|e| e["evidence"].as_str().expect("evidence"))
+        .collect();
+    assert_eq!(evidence, ["internal", "internal", "provider_status_query"]);
+
+    let (status, body) = call(
+        &app,
+        Method::GET,
+        &format!("{hooks}/{endpoint}/deliveries"),
+        Some(&owner),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["data"][0]["event_type"], "payment.succeeded");
+    assert_eq!(body["data"][0]["status"], "pending");
+
+    // Rejected by the provider: failed straight away, with a webhook.
+    let (status, body) = pay(&app, &key, Some("o-2"), json!({ "amount_minor": 1000, "currency": "UGX", "phone": "0772123000", "description": "Fees" })).await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(body["data"]["status"], "failed");
+    assert_eq!(body["data"]["failure_reason"], "payer_not_found");
+
+    // No answer before expiry: expired, then a late confirmation still succeeds.
+    let (_, body) = pay(&app, &key, Some("o-3"), json!({ "amount_minor": 2000, "currency": "UGX", "phone": "0772123457", "description": "Fees" })).await;
+    let late = body["data"]["id"].as_str().expect("id").to_owned();
+    sqlx::query("UPDATE payments SET expires_at = now() - interval '1 minute', next_check_at = now() WHERE id = $1::uuid")
+        .bind(&late).execute(&pool).await.expect("expire");
+    kivanta_payments::engine::reconcile_due(&pool, &providers, 10)
+        .await
+        .expect("reconcile");
+    let (_, body) = call(
+        &app,
+        Method::GET,
+        &format!("/v1/payments/{late}"),
+        Some(&key),
+        None,
+    )
+    .await;
+    assert_eq!(body["data"]["status"], "expired");
+    fake.outcomes.lock().expect("lock").insert(
+        late.clone(),
+        kivanta_providers::ProviderOutcome::Successful {
+            provider_reference: "FT-LATE".into(),
+        },
+    );
+    sqlx::query("UPDATE payments SET next_check_at = now() WHERE id = $1::uuid")
+        .bind(&late)
+        .execute(&pool)
+        .await
+        .expect("due");
+    kivanta_payments::engine::reconcile_due(&pool, &providers, 10)
+        .await
+        .expect("reconcile");
+    let (_, body) = call(
+        &app,
+        Method::GET,
+        &format!("/v1/payments/{late}"),
+        Some(&key),
+        None,
+    )
+    .await;
+    assert_eq!(body["data"]["status"], "succeeded", "late confirmation");
+
+    let (status, body) = call(&app, Method::GET, "/v1/payments", Some(&key), None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["data"].as_array().expect("list").len(), 3);
+    let (status, _) = call(
+        &app,
+        Method::GET,
+        &format!("/v1/projects/{project}/payments"),
+        Some(&other),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let deliveries: i64 = sqlx::query_scalar("SELECT count(*) FROM webhook_deliveries")
+        .fetch_one(&pool)
+        .await
+        .expect("count");
+    assert_eq!(deliveries, 4, "succeeded, failed, expired, late succeeded");
+}
+
+#[sqlx::test(migrator = "kivanta_database::MIGRATOR")]
+async fn payments_need_a_configured_provider(pool: PgPool) {
+    let app = app(pool);
+    let (owner, _org, project) = developer(&app, "dev@example.com", "Acme").await;
+    let key = sandbox_key(&app, &owner, &project).await;
+    let (status, body) = pay(&app, &key, Some("o-1"), json!({ "amount_minor": 5000, "currency": "UGX", "phone": "0772123456", "description": "Fees" })).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    let (status, _) = pay(&app, "kv_test_not-a-real-key", Some("o-2"), json!({})).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+}
+
+/// Full flow against the real MTN sandbox: API key -> POST /v1/payments -> worker
+/// reconciliation -> succeeded. Ignored by default; needs MTN_MOMO_* in `.env`.
+#[sqlx::test(migrator = "kivanta_database::MIGRATOR")]
+#[ignore = "calls the real MTN sandbox"]
+async fn payments_against_mtn_sandbox(pool: PgPool) {
+    let providers = || kivanta_payments::engine::Providers::from_env();
+    let app = app_with(pool.clone(), providers());
+    let (owner, _org, project) = developer(&app, "dev@example.com", "Acme").await;
+    let key = sandbox_key(&app, &owner, &project).await;
+    let (status, body) = pay(&app, &key, Some("sandbox-1"), json!({ "amount_minor": 1500, "currency": "UGX", "phone": "0772123456", "description": "Kivanta sandbox" })).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    assert_eq!(body["data"]["status"], "pending", "{body}");
+    let id = body["data"]["id"].as_str().expect("id").to_owned();
+    let worker = providers();
+    for _ in 0..20 {
+        sqlx::query("UPDATE payments SET next_check_at = now() WHERE id = $1::uuid")
+            .bind(&id)
+            .execute(&pool)
+            .await
+            .expect("due");
+        kivanta_payments::engine::reconcile_due(&pool, &worker, 10)
+            .await
+            .expect("reconcile");
+        let (_, body) = call(
+            &app,
+            Method::GET,
+            &format!("/v1/payments/{id}"),
+            Some(&key),
+            None,
+        )
+        .await;
+        if body["data"]["status"] != "pending" {
+            assert_eq!(body["data"]["status"], "succeeded", "{body}");
+            assert!(body["data"]["provider_reference"].is_string());
+            return;
+        }
+        tokio::time::sleep(Duration::from_secs(2)).await;
+    }
+    panic!("no final status from the sandbox");
 }

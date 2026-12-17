@@ -1,5 +1,9 @@
-import { PlannedFeature } from "@/components/layout/planned-feature";
+import type { Metadata } from "next";
 
-export default function Page() {
-  return <PlannedFeature href="/dashboard/developer/webhooks" />;
+import { WebhooksView } from "@/features/payments/webhooks-view";
+
+export const metadata: Metadata = { title: "Webhooks" };
+
+export default function WebhooksPage() {
+  return <WebhooksView />;
 }

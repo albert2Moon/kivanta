@@ -67,3 +67,8 @@ export function unwrap<T>(result: { data?: { data: T }; error?: unknown; respons
   if (result.data !== undefined) return result.data.data;
   throw ApiRequestError.from(result.response.status, result.error);
 }
+export type Payment = Schemas["Payment"];
+export type PaymentDetail = Schemas["PaymentDetail"];
+export type WebhookEndpoint = Schemas["WebhookEndpoint"];
+export type CreatedEndpoint = Schemas["CreatedEndpoint"];
+export type WebhookDelivery = Schemas["Delivery"];
