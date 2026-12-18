@@ -115,6 +115,10 @@ impl FromRequestParts<AppState> for CurrentUser {
 #[derive(Debug, Clone)]
 pub struct ApiKeyAuth(pub ApiKeyPrincipal);
 
+/// Filled by [`ApiKeyAuth`] so the request-log layer knows which key was used.
+#[derive(Debug, Clone, Default)]
+pub struct ApiKeySlot(pub std::sync::Arc<std::sync::OnceLock<ApiKeyPrincipal>>);
+
 impl FromRequestParts<AppState> for ApiKeyAuth {
     type Rejection = ApiError;
 
@@ -126,6 +130,9 @@ impl FromRequestParts<AppState> for ApiKeyAuth {
         let principal = api_keys::authenticate(&state.db, token)
             .await?
             .ok_or(Error::Unauthenticated)?;
+        if let Some(slot) = parts.extensions.get::<ApiKeySlot>() {
+            let _ = slot.0.set(principal.clone());
+        }
         Ok(Self(principal))
     }
 }

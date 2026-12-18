@@ -4547,3 +4547,81 @@ async fn risk_flags_are_raised_once_and_reviewed(pool: PgPool) {
     let (status, _) = call(&app, Method::GET, "/v1/admin/risk", Some(&owner), None).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
+
+#[sqlx::test(migrator = "kivanta_database::MIGRATOR")]
+async fn request_logs_and_usage(pool: PgPool) {
+    let fake = std::sync::Arc::new(FakeProvider::default());
+    let app = app_with(pool.clone(), fake_providers(&fake));
+    let (token, org, project) = developer(&app, "dev@example.com", "Acme").await;
+    let (other, _, _) = developer(&app, "other@example.com", "Other").await;
+    let key = sandbox_key(&app, &token, &project).await;
+    let (status, _) = pay(&app, &key, Some("u-1"), json!({ "amount_minor": 5000, "currency": "UGX", "phone": "0772123456", "description": "x" })).await;
+    assert_eq!(status, StatusCode::CREATED);
+    let req = Request::builder()
+        .uri(format!("/v1/payments/{}", uuid::Uuid::nil()))
+        .header("authorization", format!("Bearer {key}"))
+        .body(Body::empty())
+        .expect("request");
+    let res = app.clone().oneshot(req).await.expect("response");
+    assert_eq!(res.status(), StatusCode::NOT_FOUND);
+    // Session requests are not API-key requests and are not logged.
+    call(&app, Method::GET, "/v1/me", Some(&token), None).await;
+    // Logs are written in the background.
+    let mut logs = Value::Null;
+    for _ in 0..50 {
+        let (_, body) = call(
+            &app,
+            Method::GET,
+            &format!("/v1/projects/{project}/request-logs"),
+            Some(&token),
+            None,
+        )
+        .await;
+        if body["data"].as_array().map_or(0, Vec::len) >= 2 {
+            logs = body;
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    let rows = logs["data"].as_array().expect("logs");
+    assert_eq!(rows.len(), 2, "{logs}");
+    assert_eq!(
+        rows[0]["route"], "/v1/payments/{payment_id}",
+        "no ids stored"
+    );
+    assert_eq!(rows[0]["status"], 404);
+    assert_eq!(rows[1]["route"], "/v1/payments");
+    assert_eq!(rows[1]["method"], "POST");
+    assert!(!logs.to_string().contains(&key), "never the key");
+    let (_, body) = call(
+        &app,
+        Method::GET,
+        &format!("/v1/projects/{project}/request-logs?outcome=client_error"),
+        Some(&token),
+        None,
+    )
+    .await;
+    assert_eq!(body["data"].as_array().expect("logs").len(), 1);
+    let (status, _) = call(
+        &app,
+        Method::GET,
+        &format!("/v1/projects/{project}/request-logs"),
+        Some(&other),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    let (status, body) = call(
+        &app,
+        Method::GET,
+        &format!("/v1/organizations/{org}/usage"),
+        Some(&token),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"][0]["requests"], 2);
+    assert_eq!(body["data"][0]["failed_requests"], 1);
+    assert_eq!(body["data"][0]["payments"], 1);
+}

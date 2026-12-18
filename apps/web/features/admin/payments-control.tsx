@@ -711,7 +711,9 @@ export function CreditsControl() {
           items={[
             {
               label: "Bundle revenue",
-              value: <Amount value={live.reduce((n, t) => n + t.revenue_minor, 0)} />,
+              value: (
+                <Amount value={live.reduce((n, t) => n + t.revenue_minor, 0)} size="display" />
+              ),
             },
             ...live.map((t) => ({
               label: `${t.kind === "sms" ? "SMS" : "Email"} credits outstanding`,
@@ -862,29 +864,38 @@ export function RiskControl() {
   return (
     <>
       {rules ? (
-        <KpiRow
-          items={[
-            { label: "Open flags", value: risk.data!.open },
-            {
-              label: "Repeated failures",
-              value: `${rules.repeated_failures.count} in ${rules.repeated_failures.window_minutes} min`,
-            },
-            {
-              label: "Prompt flooding",
-              value: `${rules.prompt_flooding.count} in ${rules.prompt_flooding.window_minutes} min`,
-            },
-            { label: "Large payment", value: <Amount value={rules.large_payment.amount_minor} /> },
-            {
-              label: "Volume spike",
-              value: `${rules.volume_spike.multiple}× average`,
-              footnote: (
-                <>
-                  and over <Amount value={rules.volume_spike.min_amount_minor} />
-                </>
-              ),
-            },
-          ]}
-        />
+        <div className="grid gap-4 lg:grid-cols-[minmax(0,14rem)_1fr]">
+          <KpiRow items={[{ label: "Open flags", value: risk.data!.open }]} />
+          <dl className="grid gap-3 rounded-lg border border-border bg-card p-4 text-ui sm:grid-cols-2">
+            <div>
+              <dt className="text-caption text-muted-foreground">Repeated failures</dt>
+              <dd>
+                {rules.repeated_failures.count} failed or expired payments from one number in{" "}
+                {rules.repeated_failures.window_minutes} minutes
+              </dd>
+            </div>
+            <div>
+              <dt className="text-caption text-muted-foreground">Prompt flooding</dt>
+              <dd>
+                {rules.prompt_flooding.count} requests to one number in{" "}
+                {rules.prompt_flooding.window_minutes} minutes
+              </dd>
+            </div>
+            <div>
+              <dt className="text-caption text-muted-foreground">Large payment</dt>
+              <dd>
+                One live payment of <Amount value={rules.large_payment.amount_minor} /> or more
+              </dd>
+            </div>
+            <div>
+              <dt className="text-caption text-muted-foreground">Volume spike</dt>
+              <dd>
+                Today over {rules.volume_spike.multiple}× the 30-day daily average, and over{" "}
+                <Amount value={rules.volume_spike.min_amount_minor} />
+              </dd>
+            </div>
+          </dl>
+        </div>
       ) : null}
       <p className="text-ui text-muted-foreground">
         The worker checks every 5 minutes. Thresholds come from config/risk-rules.json. Flags never

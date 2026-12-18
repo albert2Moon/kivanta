@@ -30,7 +30,7 @@ use crate::{
     state::AppState,
 };
 
-const REQUEST_ID: &str = "x-request-id";
+pub const REQUEST_ID: &str = "x-request-id";
 const MAX_BODY_BYTES: usize = 1024 * 1024;
 
 pub fn build_router(state: AppState) -> Router {
@@ -204,6 +204,14 @@ pub fn build_router(state: AppState) -> Router {
             get(business_payments::public_status),
         )
         .route("/messages", post(notifications::api_send))
+        .route(
+            "/projects/{project_id}/request-logs",
+            get(projects::request_logs),
+        )
+        .route(
+            "/organizations/{organization_id}/usage",
+            get(projects::usage),
+        )
         .route("/messages/{message_id}", get(notifications::api_get))
         .route(
             "/organizations/{organization_id}/credits",
@@ -335,7 +343,12 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/admin/system/dead-events/{event_id}/retry",
             post(admin::retry_event),
-        );
+        )
+        // After routing, so the route template is known; only API-key calls are kept.
+        .route_layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            crate::request_log::log_api_requests,
+        ));
 
     let request_id = HeaderName::from_static(REQUEST_ID);
     let middleware = ServiceBuilder::new()

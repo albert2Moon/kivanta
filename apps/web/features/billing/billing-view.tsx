@@ -205,7 +205,7 @@ export function BillingView({ settingsHref }: { settingsHref: Route }) {
         <KpiRow
           items={[
             { label: "Current plan", value: plans.find((p) => p.code === active)?.name ?? "None" },
-            { label: "To pay", value: <Amount value={owed} /> },
+            { label: "To pay", value: <Amount value={owed} size="display" /> },
           ]}
         />
       ) : null}
@@ -458,9 +458,12 @@ export function ControlBilling() {
     <>
       <KpiRow
         items={[
-          { label: "Paid this month", value: <Amount value={b.paid_this_month_minor} /> },
-          { label: "Open", value: <Amount value={b.open_minor} /> },
-          { label: "Overdue", value: <Amount value={b.overdue_minor} /> },
+          {
+            label: "Paid this month",
+            value: <Amount value={b.paid_this_month_minor} size="display" />,
+          },
+          { label: "Open", value: <Amount value={b.open_minor} size="display" /> },
+          { label: "Overdue", value: <Amount value={b.overdue_minor} size="display" /> },
           {
             label: "Active plans",
             value: b.subscriptions.reduce((n, s) => n + s.active, 0),

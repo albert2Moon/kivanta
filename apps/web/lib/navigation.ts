@@ -105,13 +105,10 @@ export const navigation: Record<NavSection, NavItem[]> = {
       href: "/dashboard/developer/logs",
       label: "Request logs",
       icon: ScrollText,
-      status: "planned",
+      status: "available",
       permission: "projects.read",
       summary: "API requests made with your keys.",
-      planned: [
-        "Request and response metadata (secrets redacted)",
-        "Filter by project, key, status and request id",
-      ],
+      planned: [],
     },
     {
       href: "/dashboard/developer/notifications",
@@ -135,10 +132,10 @@ export const navigation: Record<NavSection, NavItem[]> = {
       href: "/dashboard/developer/usage",
       label: "Usage",
       icon: BarChart3,
-      status: "planned",
+      status: "available",
       permission: "projects.read",
       summary: "API and messaging usage over time.",
-      planned: ["Requests, payments and messages per project", "Daily and monthly views"],
+      planned: [],
     },
     {
       href: "/dashboard/developer/billing",

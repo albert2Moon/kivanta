@@ -31,6 +31,11 @@ pub async fn run(
                     },
                     Err(err) => tracing::error!(error = ?err, "email token purge failed"),
                 }
+                match kivanta_projects::request_logs::purge_expired(&pool).await {
+                    Ok(0) => {}
+                    Ok(n) => tracing::info!(deleted = n, "purged old request logs"),
+                    Err(err) => tracing::error!(error = ?err, "request log purge failed"),
+                }
                 // Hourly, so the month's invoices appear within an hour of it starting.
                 match kivanta_payments::billing::issue_due(&pool, kivanta_payments::billing::kampala_today()).await {
                     Ok(0) => {}

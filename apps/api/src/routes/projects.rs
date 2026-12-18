@@ -201,3 +201,44 @@ pub async fn revoke_api_key(
         api_keys::revoke(&state.db, &access, project_id, key_id, &current.ctx).await?,
     ))
 }
+
+/// Requests made with this project's API keys (metadata only), newest first.
+/// Kept 30 days.
+#[utoipa::path(get, operation_id = "projects_request_logs", path = "/v1/projects/{project_id}/request-logs", tag = "projects",
+    security(("session" = [])), params(("project_id" = Uuid, Path), kivanta_projects::request_logs::RequestLogFilter),
+    responses((status = 200, body = Data<Vec<kivanta_projects::request_logs::RequestLog>>), (status = 404, body = ErrorBody)))]
+pub async fn request_logs(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path(project_id): Path<Uuid>,
+    crate::extract::Query(filter): crate::extract::Query<
+        kivanta_projects::request_logs::RequestLogFilter,
+    >,
+) -> ApiResult<Json<Data<Vec<kivanta_projects::request_logs::RequestLog>>>> {
+    project_access(&state, &current, project_id, Permission::ProjectsRead).await?;
+    Ok(Data::new(
+        kivanta_projects::request_logs::list(&state.db, project_id, &filter).await?,
+    ))
+}
+
+/// Daily requests, payments and messages per project, for the last 1–30 days.
+#[utoipa::path(get, operation_id = "organization_usage", path = "/v1/organizations/{organization_id}/usage", tag = "projects",
+    security(("session" = [])), params(("organization_id" = Uuid, Path), kivanta_payments::usage::UsageQuery),
+    responses((status = 200, body = Data<Vec<kivanta_payments::usage::UsageDay>>), (status = 404, body = ErrorBody)))]
+pub async fn usage(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path(organization_id): Path<Uuid>,
+    crate::extract::Query(query): crate::extract::Query<kivanta_payments::usage::UsageQuery>,
+) -> ApiResult<Json<Data<Vec<kivanta_payments::usage::UsageDay>>>> {
+    kivanta_access::require_org_permission(
+        &state.db,
+        current.user.id,
+        organization_id,
+        Permission::ProjectsRead,
+    )
+    .await?;
+    Ok(Data::new(
+        kivanta_payments::usage::daily(&state.db, organization_id, &query).await?,
+    ))
+}

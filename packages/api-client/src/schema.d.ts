@@ -1405,6 +1405,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/organizations/{organization_id}/usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Daily requests, payments and messages per project, for the last 1–30 days. */
+        get: operations["organization_usage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/organizations/{organization_id}/verification": {
         parameters: {
             query?: never;
@@ -1604,6 +1621,26 @@ export interface paths {
             cookie?: never;
         };
         get: operations["projects_get_payment"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/projects/{project_id}/request-logs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Requests made with this project's API keys (metadata only), newest first.
+         *     Kept 30 days.
+         */
+        get: operations["projects_request_logs"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3308,6 +3345,29 @@ export interface components {
             }[];
         };
         /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
+        Data_Vec_RequestLog: {
+            data: {
+                /** Format: date-time */
+                created_at: string;
+                /** Format: uuid */
+                credential_id: string;
+                /** Format: int32 */
+                duration_ms: number;
+                environment: components["schemas"]["Environment"];
+                /** Format: uuid */
+                id: string;
+                /** @description Name of the key used, if it still exists. */
+                key_name?: string | null;
+                /** @description Masked prefix of the key, e.g. `sk_test_ab12…`. */
+                key_prefix?: string | null;
+                method: string;
+                request_id?: string | null;
+                route: string;
+                /** Format: int32 */
+                status: number;
+            }[];
+        };
+        /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
         Data_Vec_StaffMember: {
             data: {
                 email: string;
@@ -3318,6 +3378,33 @@ export interface components {
                 role: string;
                 /** Format: uuid */
                 user_id: string;
+            }[];
+        };
+        /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
+        Data_Vec_UsageDay: {
+            data: {
+                /**
+                 * Format: int64
+                 * @description UGX collected by succeeded payments.
+                 */
+                collected_minor: number;
+                /** Format: int64 */
+                credits_used: number;
+                /** Format: date */
+                day: string;
+                /** Format: int64 */
+                failed_requests: number;
+                /** Format: int64 */
+                messages: number;
+                /** Format: int64 */
+                payments: number;
+                /** Format: uuid */
+                project_id: string;
+                project_name: string;
+                /** Format: int64 */
+                requests: number;
+                /** Format: int64 */
+                succeeded_payments: number;
             }[];
         };
         /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
@@ -4101,6 +4188,26 @@ export interface components {
             /** Format: password */
             password: string;
         };
+        RequestLog: {
+            /** Format: date-time */
+            created_at: string;
+            /** Format: uuid */
+            credential_id: string;
+            /** Format: int32 */
+            duration_ms: number;
+            environment: components["schemas"]["Environment"];
+            /** Format: uuid */
+            id: string;
+            /** @description Name of the key used, if it still exists. */
+            key_name?: string | null;
+            /** @description Masked prefix of the key, e.g. `sk_test_ab12…`. */
+            key_prefix?: string | null;
+            method: string;
+            request_id?: string | null;
+            route: string;
+            /** Format: int32 */
+            status: number;
+        };
         RequestPaymentInput: {
             /**
              * Format: int64
@@ -4237,6 +4344,31 @@ export interface components {
         UpdateProjectRequest: {
             description?: string | null;
             name: string;
+        };
+        /** @description One day of one project. Dates are Kampala dates. */
+        UsageDay: {
+            /**
+             * Format: int64
+             * @description UGX collected by succeeded payments.
+             */
+            collected_minor: number;
+            /** Format: int64 */
+            credits_used: number;
+            /** Format: date */
+            day: string;
+            /** Format: int64 */
+            failed_requests: number;
+            /** Format: int64 */
+            messages: number;
+            /** Format: int64 */
+            payments: number;
+            /** Format: uuid */
+            project_id: string;
+            project_name: string;
+            /** Format: int64 */
+            requests: number;
+            /** Format: int64 */
+            succeeded_payments: number;
         };
         /** @description A user account. Never includes the password hash. */
         User: {
@@ -7700,6 +7832,39 @@ export interface operations {
             };
         };
     };
+    organization_usage: {
+        parameters: {
+            query?: {
+                /** @description 1–30 days back, default 30. Request logs are kept 30 days. */
+                days?: number | null;
+                environment?: null | components["schemas"]["Environment"];
+            };
+            header?: never;
+            path: {
+                organization_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_Vec_UsageDay"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     verification_get: {
         parameters: {
             query?: never;
@@ -8295,6 +8460,45 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Data_PaymentDetail"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    projects_request_logs: {
+        parameters: {
+            query?: {
+                environment?: null | components["schemas"]["Environment"];
+                /** @description `success` (2xx), `client_error` (4xx) or `server_error` (5xx). */
+                outcome?: string | null;
+                credential_id?: string | null;
+                /** @description Exact request id (the `x-request-id` response header). */
+                request_id?: string | null;
+                /** @description 1–200, default 100. */
+                limit?: number | null;
+                before?: string | null;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_Vec_RequestLog"];
                 };
             };
             404: {

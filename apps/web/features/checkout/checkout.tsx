@@ -90,7 +90,9 @@ export function Checkout({ slug, link }: { slug: string; link: PublicLink }) {
         <CardTitle className="flex items-center gap-2">
           {link.title} {link.test_mode ? <TestDataLabel /> : null}
         </CardTitle>
-        {link.description ? <CardDescription>{link.description}</CardDescription> : null}
+        {link.description && !link.invoice ? (
+          <CardDescription>{link.description}</CardDescription>
+        ) : null}
       </CardHeader>
       <CardContent className="grid gap-6">
         {link.invoice ? (

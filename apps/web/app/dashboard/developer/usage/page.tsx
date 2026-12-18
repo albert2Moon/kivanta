@@ -1,5 +1,9 @@
-import { PlannedFeature } from "@/components/layout/planned-feature";
+import type { Metadata } from "next";
+
+import { UsageView } from "@/features/developer/logs-usage";
+
+export const metadata: Metadata = { title: "Usage" };
 
 export default function Page() {
-  return <PlannedFeature href="/dashboard/developer/usage" />;
+  return <UsageView />;
 }

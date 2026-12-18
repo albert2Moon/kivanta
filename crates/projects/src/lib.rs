@@ -7,6 +7,7 @@
 
 pub mod admin;
 pub mod api_keys;
+pub mod request_logs;
 
 use chrono::{DateTime, Utc};
 use kivanta_access::{MembershipAccess, Permission};

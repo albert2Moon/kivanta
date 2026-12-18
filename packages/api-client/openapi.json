@@ -5387,6 +5387,81 @@
         ]
       }
     },
+    "/v1/organizations/{organization_id}/usage": {
+      "get": {
+        "tags": [
+          "projects"
+        ],
+        "summary": "Daily requests, payments and messages per project, for the last 1–30 days.",
+        "operationId": "organization_usage",
+        "parameters": [
+          {
+            "name": "organization_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "days",
+            "in": "query",
+            "description": "1–30 days back, default 30. Request logs are kept 30 days.",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int32"
+            }
+          },
+          {
+            "name": "environment",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "$ref": "#/components/schemas/Environment"
+                }
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_Vec_UsageDay"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/v1/organizations/{organization_id}/verification": {
       "get": {
         "tags": [
@@ -6362,6 +6437,129 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Data_PaymentDetail"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/request-logs": {
+      "get": {
+        "tags": [
+          "projects"
+        ],
+        "summary": "Requests made with this project's API keys (metadata only), newest first.\nKept 30 days.",
+        "operationId": "projects_request_logs",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "environment",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "$ref": "#/components/schemas/Environment"
+                }
+              ]
+            }
+          },
+          {
+            "name": "outcome",
+            "in": "query",
+            "description": "`success` (2xx), `client_error` (4xx) or `server_error` (5xx).",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "credential_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "request_id",
+            "in": "query",
+            "description": "Exact request id (the `x-request-id` response header).",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1–200, default 100.",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "date-time"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_Vec_RequestLog"
                 }
               }
             }
@@ -11736,6 +11934,82 @@
           }
         }
       },
+      "Data_Vec_RequestLog": {
+        "type": "object",
+        "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "credential_id",
+                "environment",
+                "method",
+                "route",
+                "status",
+                "duration_ms",
+                "created_at"
+              ],
+              "properties": {
+                "created_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "credential_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "duration_ms": {
+                  "type": "integer",
+                  "format": "int32"
+                },
+                "environment": {
+                  "$ref": "#/components/schemas/Environment"
+                },
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "key_name": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Name of the key used, if it still exists."
+                },
+                "key_prefix": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Masked prefix of the key, e.g. `sk_test_ab12…`."
+                },
+                "method": {
+                  "type": "string"
+                },
+                "request_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "route": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "integer",
+                  "format": "int32"
+                }
+              }
+            }
+          }
+        }
+      },
       "Data_Vec_StaffMember": {
         "type": "object",
         "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
@@ -11778,6 +12052,76 @@
                 "user_id": {
                   "type": "string",
                   "format": "uuid"
+                }
+              }
+            }
+          }
+        }
+      },
+      "Data_Vec_UsageDay": {
+        "type": "object",
+        "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "One day of one project. Dates are Kampala dates.",
+              "required": [
+                "day",
+                "project_id",
+                "project_name",
+                "requests",
+                "failed_requests",
+                "payments",
+                "succeeded_payments",
+                "collected_minor",
+                "messages",
+                "credits_used"
+              ],
+              "properties": {
+                "collected_minor": {
+                  "type": "integer",
+                  "format": "int64",
+                  "description": "UGX collected by succeeded payments."
+                },
+                "credits_used": {
+                  "type": "integer",
+                  "format": "int64"
+                },
+                "day": {
+                  "type": "string",
+                  "format": "date"
+                },
+                "failed_requests": {
+                  "type": "integer",
+                  "format": "int64"
+                },
+                "messages": {
+                  "type": "integer",
+                  "format": "int64"
+                },
+                "payments": {
+                  "type": "integer",
+                  "format": "int64"
+                },
+                "project_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "project_name": {
+                  "type": "string"
+                },
+                "requests": {
+                  "type": "integer",
+                  "format": "int64"
+                },
+                "succeeded_payments": {
+                  "type": "integer",
+                  "format": "int64"
                 }
               }
             }
@@ -14362,6 +14706,70 @@
           }
         }
       },
+      "RequestLog": {
+        "type": "object",
+        "required": [
+          "id",
+          "credential_id",
+          "environment",
+          "method",
+          "route",
+          "status",
+          "duration_ms",
+          "created_at"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "credential_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "duration_ms": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "environment": {
+            "$ref": "#/components/schemas/Environment"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "key_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Name of the key used, if it still exists."
+          },
+          "key_prefix": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Masked prefix of the key, e.g. `sk_test_ab12…`."
+          },
+          "method": {
+            "type": "string"
+          },
+          "request_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "route": {
+            "type": "string"
+          },
+          "status": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
       "RequestPaymentInput": {
         "type": "object",
         "required": [
@@ -14825,6 +15233,64 @@
           },
           "name": {
             "type": "string"
+          }
+        }
+      },
+      "UsageDay": {
+        "type": "object",
+        "description": "One day of one project. Dates are Kampala dates.",
+        "required": [
+          "day",
+          "project_id",
+          "project_name",
+          "requests",
+          "failed_requests",
+          "payments",
+          "succeeded_payments",
+          "collected_minor",
+          "messages",
+          "credits_used"
+        ],
+        "properties": {
+          "collected_minor": {
+            "type": "integer",
+            "format": "int64",
+            "description": "UGX collected by succeeded payments."
+          },
+          "credits_used": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "day": {
+            "type": "string",
+            "format": "date"
+          },
+          "failed_requests": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "messages": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "payments": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "project_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "project_name": {
+            "type": "string"
+          },
+          "requests": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "succeeded_payments": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },
