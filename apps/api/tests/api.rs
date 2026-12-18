@@ -48,7 +48,7 @@ fn app_with(pool: PgPool, providers: kivanta_payments::engine::Providers) -> Rou
         run_migrations: false,
         storage_dir: std::env::temp_dir()
             .join(format!("kivanta-test-storage-{}", std::process::id())),
-        webhook_secrets_key: Secret::new(TEST_WEBHOOK_KEY),
+        secrets_key: Secret::new(TEST_WEBHOOK_KEY),
     };
     build_router(AppState::new(pool, config).with_providers(providers))
 }
@@ -4762,4 +4762,166 @@ async fn webhook_secrets_are_encrypted_and_rotate(pool: PgPool) {
         key.open(id.as_bytes(), &sealed.expect("sealed")).as_deref(),
         Ok("whsec_legacy")
     );
+}
+
+#[sqlx::test(migrator = "kivanta_database::MIGRATOR")]
+async fn provider_credentials_from_control(pool: PgPool) {
+    let app = app(pool.clone());
+    let admin = staff(&app, &pool, "admin@example.com", "platform_super_admin").await;
+    let support = staff(&app, &pool, "support@example.com", "platform_support").await;
+    let mtn = "/v1/admin/providers/mtn_momo_ug/sandbox/credentials";
+    let good = json!({
+        "api_user": "6f1c0d6e-0000-4000-8000-000000000001",
+        "target_environment": "sandbox",
+        "subscription_key": "sub-secret-123",
+        "api_key": "api-secret-456",
+    });
+
+    // Super admins only.
+    let (status, _) = call(&app, Method::PUT, mtn, Some(&support), Some(good.clone())).await;
+    assert!(
+        status == StatusCode::NOT_FOUND || status == StatusCode::FORBIDDEN,
+        "{status}"
+    );
+
+    // Validation: target must match the environment; secrets required the first time;
+    // fields of another provider are refused.
+    for bad in [
+        json!({ "api_user": "u", "target_environment": "mtnuganda", "subscription_key": "s", "api_key": "k" }),
+        json!({ "api_user": "u", "target_environment": "sandbox", "api_key": "k" }),
+        json!({ "api_user": "u", "target_environment": "sandbox", "subscription_key": "s", "api_key": "k", "username": "x" }),
+    ] {
+        let (status, body) = call(&app, Method::PUT, mtn, Some(&admin), Some(bad)).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    }
+    let (status, body) = call(
+        &app,
+        Method::PUT,
+        "/v1/admin/providers/africastalking/live/credentials",
+        Some(&admin),
+        Some(json!({ "username": "sandbox", "api_key": "k" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+
+    let (status, body) = call(&app, Method::PUT, mtn, Some(&admin), Some(good.clone())).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["changed"].as_array().map(Vec::len), Some(4));
+    let (status, body) = call(
+        &app,
+        Method::PUT,
+        "/v1/admin/providers/africastalking/sandbox/credentials",
+        Some(&admin),
+        Some(json!({ "username": "sandbox", "api_key": "at-secret-789", "sender_id": "KIVANTA" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    // Secrets are never stored in clear nor returned.
+    let raw: Vec<(Value, Vec<u8>)> =
+        sqlx::query_as("SELECT settings, secrets_sealed FROM provider_credentials")
+            .fetch_all(&pool)
+            .await
+            .expect("rows");
+    assert_eq!(raw.len(), 2);
+    for (settings, sealed) in &raw {
+        for secret in ["sub-secret-123", "api-secret-456", "at-secret-789"] {
+            assert!(!settings.to_string().contains(secret));
+            assert!(!sealed.windows(secret.len()).any(|w| w == secret.as_bytes()));
+        }
+    }
+    let (status, overview) =
+        call(&app, Method::GET, "/v1/admin/providers", Some(&admin), None).await;
+    assert_eq!(status, StatusCode::OK, "{overview}");
+    let text = overview.to_string();
+    for secret in ["sub-secret-123", "api-secret-456", "at-secret-789"] {
+        assert!(!text.contains(secret), "secret leaked in overview");
+    }
+    let row = overview["data"]["connections"]
+        .as_array()
+        .expect("connections")
+        .iter()
+        .find(|c| c["provider"] == "mtn_momo_ug" && c["environment"] == "sandbox")
+        .expect("mtn sandbox")
+        .clone();
+    assert_eq!(row["source"], "control");
+    assert_eq!(row["configured"], true);
+    assert_eq!(row["updated_by"], "admin@example.com");
+    assert_eq!(row["settings"]["target_environment"], "sandbox");
+
+    // Updating without secrets keeps them; only changed field names are audited.
+    let (status, body) = call(
+        &app,
+        Method::PUT,
+        mtn,
+        Some(&admin),
+        Some(json!({ "api_user": "6f1c0d6e-0000-4000-8000-000000000002", "target_environment": "sandbox" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["changed"], json!(["api_user"]));
+    let audits: Vec<Value> = sqlx::query_scalar(
+        "SELECT metadata FROM audit_logs WHERE action = 'provider_credentials.saved'",
+    )
+    .fetch_all(&pool)
+    .await
+    .expect("audit");
+    assert_eq!(audits.len(), 3);
+    assert!(!audits.iter().any(|a| a.to_string().contains("secret-")));
+
+    // The registry the API and worker use picks the stored credentials up.
+    let key = kivanta_webhooks::SecretsKey::new(&TEST_WEBHOOK_KEY);
+    let registry = kivanta_payments::provider_credentials::ProviderRegistry::new(key.clone());
+    assert!(registry.refresh(&pool).await.expect("refresh"));
+    assert!(
+        !registry.refresh(&pool).await.expect("refresh"),
+        "unchanged"
+    );
+    assert!(
+        registry
+            .payments()
+            .router(kivanta_projects::Environment::Sandbox)
+            .provider(kivanta_providers::ProviderId::MtnMomoUg)
+            .is_some()
+    );
+    assert!(registry.snapshot().sms_sandbox.is_some());
+    let configs = kivanta_payments::provider_credentials::load(&pool, &key)
+        .await
+        .expect("load");
+    let mtn_config = configs.mtn_sandbox.expect("mtn");
+    assert_eq!(mtn_config.api_key, "api-secret-456", "kept");
+    assert_eq!(mtn_config.api_user, "6f1c0d6e-0000-4000-8000-000000000002");
+    assert_eq!(mtn_config.base_url, "https://sandbox.momodeveloper.mtn.com");
+
+    // A different key cannot read them; the slot stays empty rather than guessing.
+    let other = kivanta_payments::provider_credentials::load(
+        &pool,
+        &kivanta_webhooks::SecretsKey::new(&[1; 32]),
+    )
+    .await
+    .expect("load");
+    assert!(other.sms_sandbox.is_none());
+
+    // Removing returns to the environment file and changes the registry.
+    let (status, _) = call(&app, Method::DELETE, mtn, Some(&admin), None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (status, _) = call(&app, Method::DELETE, mtn, Some(&admin), None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert!(registry.refresh(&pool).await.expect("refresh"));
+    let (_, overview) = call(&app, Method::GET, "/v1/admin/providers", Some(&admin), None).await;
+    let row = overview["data"]["connections"]
+        .as_array()
+        .expect("connections")
+        .iter()
+        .find(|c| c["provider"] == "mtn_momo_ug" && c["environment"] == "sandbox")
+        .expect("mtn sandbox")
+        .clone();
+    assert_ne!(row["source"], "control");
+    let removed: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM audit_logs WHERE action = 'provider_credentials.removed'",
+    )
+    .fetch_one(&pool)
+    .await
+    .expect("audit");
+    assert_eq!(removed, 1);
 }

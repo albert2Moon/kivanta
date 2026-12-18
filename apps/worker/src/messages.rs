@@ -5,42 +5,25 @@ use std::sync::Arc;
 use kivanta_config::WorkerConfig;
 use kivanta_database::PgPool;
 use kivanta_notifications::{
-    Channel, EmailMessage, EmailSender, NotificationError, SmsMessage, SmsSender,
-    africastalking::{AfricasTalkingConfig, AfricasTalkingSms},
+    Channel, EmailMessage, EmailSender, NotificationError, SmsMessage,
     messages::{self, MessageRow},
 };
+use kivanta_payments::provider_credentials::ProviderRegistry;
 use kivanta_projects::Environment;
 use tokio_util::sync::CancellationToken;
 
 pub struct Senders {
     email: Arc<dyn EmailSender>,
-    sms_sandbox: Option<Arc<dyn SmsSender>>,
-    sms_live: Option<Arc<dyn SmsSender>>,
+    /// SMS adapters, rebuilt when credentials change in Control.
+    providers: Arc<ProviderRegistry>,
 }
 
 impl Senders {
-    pub fn new(config: &WorkerConfig) -> anyhow::Result<Self> {
-        let mut senders = Self {
+    pub fn new(config: &WorkerConfig, providers: Arc<ProviderRegistry>) -> anyhow::Result<Self> {
+        Ok(Self {
             email: crate::handlers::email_sender(config)?,
-            sms_sandbox: None,
-            sms_live: None,
-        };
-        match AfricasTalkingConfig::from_env() {
-            Some(at) => {
-                let sandbox = at.is_sandbox();
-                let sender: Arc<dyn SmsSender> = Arc::new(AfricasTalkingSms::new(at));
-                if sandbox {
-                    senders.sms_sandbox = Some(sender);
-                } else {
-                    senders.sms_live = Some(sender);
-                }
-                tracing::info!(sandbox, "SMS through Africa's Talking");
-            }
-            None => {
-                tracing::warn!("AFRICASTALKING_* not set: queued SMS will fail and be refunded")
-            }
-        }
-        Ok(senders)
+            providers,
+        })
     }
 }
 
@@ -78,9 +61,10 @@ pub async fn run(
 async fn send(pool: &PgPool, senders: &Senders, row: &MessageRow) -> kivanta_core::Result<()> {
     let result = match row.channel {
         Channel::Sms => {
+            let snapshot = senders.providers.snapshot();
             let sender = match row.environment {
-                Environment::Sandbox => senders.sms_sandbox.as_ref(),
-                Environment::Live => senders.sms_live.as_ref(),
+                Environment::Sandbox => snapshot.sms_sandbox.as_ref(),
+                Environment::Live => snapshot.sms_live.as_ref(),
             };
             let Some(sender) = sender else {
                 return messages::mark_failed(

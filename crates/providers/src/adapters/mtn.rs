@@ -28,6 +28,8 @@ use crate::{
 };
 
 pub const SANDBOX_BASE_URL: &str = "https://sandbox.momodeveloper.mtn.com";
+/// MTN's production gateway for the MoMo Open API.
+pub const LIVE_BASE_URL: &str = "https://proxy.momoapi.mtn.com";
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Credentials and settings. Secrets are never printed by `Debug`.
@@ -177,6 +179,12 @@ impl MtnMomoAdapter {
         let lifetime = Duration::from_secs(body.expires_in.saturating_sub(60).max(1));
         *cached = Some((body.access_token.clone(), Instant::now() + lifetime));
         Ok(body.access_token)
+    }
+
+    /// Asks MTN for a fresh access token: proves the subscription key, API user
+    /// and API key work together. Moves no money.
+    pub async fn check_credentials(&self) -> Result<(), ProviderError> {
+        self.access_token(true).await.map(|_| ())
     }
 
     /// Sends a request with a bearer token; on 401 refreshes the token once and retries.

@@ -31,6 +31,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { EnvironmentBadge } from "@/features/organizations/status";
 import { PaymentDetailSheet, badgeStatus } from "@/features/payments/transactions-view";
+import { ConnectionActions } from "@/features/admin/provider-credentials";
 import { browserApi } from "@/lib/api/browser";
 import { formatDateTimeEat } from "@/lib/format";
 
@@ -140,7 +141,28 @@ function ConnectionsTable({ connections }: { connections: Connection[] }) {
       {
         accessorKey: "detail",
         header: "Details",
-        cell: ({ row }) => <span className="text-muted-foreground">{row.original.detail}</span>,
+        cell: ({ row }) => (
+          <div className="grid">
+            <span className="text-muted-foreground">{row.original.detail}</span>
+            {row.original.source ? (
+              <span className="text-ui text-muted-foreground">
+                {row.original.source === "control"
+                  ? `Set in Control${
+                      row.original.updated_at
+                        ? ` · ${formatDateTimeEat(row.original.updated_at)}`
+                        : ""
+                    }${row.original.updated_by ? ` by ${row.original.updated_by}` : ""}`
+                  : "From the environment file"}
+              </span>
+            ) : null}
+          </div>
+        ),
+      },
+      {
+        id: "actions",
+        header: () => <span className="sr-only">Actions</span>,
+        enableSorting: false,
+        cell: ({ row }) => <ConnectionActions connection={row.original} />,
       },
     ],
     [],
@@ -205,7 +227,7 @@ export function ProvidersControl() {
     <>
       <Section
         title="Connections"
-        description="Read from the server's configuration. Credentials are set in the environment file and never shown here."
+        description="Credentials set up here are stored encrypted and used within seconds, in place of the server's environment file. Secrets are never shown again."
       >
         <ConnectionsTable connections={overview.data.connections} />
       </Section>

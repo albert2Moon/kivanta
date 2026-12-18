@@ -9,7 +9,10 @@ use kivanta_payments::{
         FailedDelivery, NotificationsOverview, ProvidersOverview,
     },
     engine::PaymentDetail,
+    provider_credentials::{self, ConnectionCheck, CredentialProvider, SaveCredentialsInput},
 };
+use kivanta_projects::Environment;
+use serde::Serialize;
 use uuid::Uuid;
 
 use crate::{
@@ -38,6 +41,89 @@ pub async fn providers(
 ) -> ApiResult<Json<Data<ProvidersOverview>>> {
     platform(&state, &current, PlatformPermission::ProvidersManage).await?;
     Ok(Data::new(control::providers(&state.db).await?))
+}
+
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+pub struct SavedCredentials {
+    /// Names of the fields that changed; empty when nothing did. Never values.
+    pub changed: Vec<String>,
+}
+
+async fn reload(state: &AppState) {
+    if let Err(err) = state.providers.refresh(&state.db).await {
+        tracing::error!(error = ?err, "reloading provider credentials failed");
+    }
+}
+
+/// Store credentials for a provider and environment (super admins). Secrets are
+/// encrypted and never returned; leave a secret out to keep the stored one.
+/// Takes effect within seconds, replacing the environment file's credentials.
+#[utoipa::path(put, operation_id = "control_save_provider_credentials", path = "/v1/admin/providers/{provider}/{environment}/credentials", tag = "admin",
+    security(("session" = [])),
+    params(("provider" = String, Path, description = "`mtn_momo_ug` or `africastalking`"), ("environment" = String, Path, description = "`sandbox` or `live`")),
+    request_body = SaveCredentialsInput,
+    responses((status = 200, body = Data<SavedCredentials>), (status = 422, body = ErrorBody), (status = 404, body = ErrorBody)))]
+pub async fn save_provider_credentials(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path((provider, environment)): Path<(CredentialProvider, Environment)>,
+    Json(input): Json<SaveCredentialsInput>,
+) -> ApiResult<Json<Data<SavedCredentials>>> {
+    platform(&state, &current, PlatformPermission::ProvidersManage).await?;
+    let changed = provider_credentials::save(
+        &state.db,
+        &state.secrets,
+        current.user.id,
+        provider,
+        environment,
+        input,
+        &current.ctx,
+    )
+    .await?;
+    reload(&state).await;
+    Ok(Data::new(SavedCredentials {
+        changed: changed.into_iter().map(str::to_owned).collect(),
+    }))
+}
+
+/// Delete the stored credentials; the environment file's apply again, if any.
+#[utoipa::path(delete, operation_id = "control_remove_provider_credentials", path = "/v1/admin/providers/{provider}/{environment}/credentials", tag = "admin",
+    security(("session" = [])),
+    params(("provider" = String, Path, description = "`mtn_momo_ug` or `africastalking`"), ("environment" = String, Path, description = "`sandbox` or `live`")),
+    responses((status = 204), (status = 404, body = ErrorBody)))]
+pub async fn remove_provider_credentials(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path((provider, environment)): Path<(CredentialProvider, Environment)>,
+) -> ApiResult<StatusCode> {
+    platform(&state, &current, PlatformPermission::ProvidersManage).await?;
+    provider_credentials::remove(
+        &state.db,
+        current.user.id,
+        provider,
+        environment,
+        &current.ctx,
+    )
+    .await?;
+    reload(&state).await;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Ask the provider whether the credentials in use work. Moves no money and
+/// sends no message.
+#[utoipa::path(post, operation_id = "control_check_provider_connection", path = "/v1/admin/providers/{provider}/{environment}/check", tag = "admin",
+    security(("session" = [])),
+    params(("provider" = String, Path, description = "`mtn_momo_ug` or `africastalking`"), ("environment" = String, Path, description = "`sandbox` or `live`")),
+    responses((status = 200, body = Data<ConnectionCheck>), (status = 409, body = ErrorBody), (status = 404, body = ErrorBody)))]
+pub async fn check_provider_connection(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path((provider, environment)): Path<(CredentialProvider, Environment)>,
+) -> ApiResult<Json<Data<ConnectionCheck>>> {
+    platform(&state, &current, PlatformPermission::ProvidersManage).await?;
+    Ok(Data::new(
+        provider_credentials::check(&state.db, &state.secrets, provider, environment).await?,
+    ))
 }
 
 #[utoipa::path(get, operation_id = "control_payments", path = "/v1/admin/payments", tag = "admin",

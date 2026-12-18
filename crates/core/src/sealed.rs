@@ -1,9 +1,11 @@
-//! Endpoint signing secrets are stored encrypted (AES-256-GCM).
+//! Secrets stored in the database (webhook signing secrets, provider
+//! credentials) are encrypted with AES-256-GCM.
 //!
-//! The key comes from `WEBHOOK_SECRETS_KEY` and never touches the database, so a
-//! database dump or backup alone does not reveal any endpoint's secret. Stored form:
-//! `0x01 || 12-byte nonce || ciphertext+tag`. The endpoint id is bound as
-//! associated data, so a sealed secret cannot be copied onto another endpoint.
+//! The key comes from `SECRETS_ENCRYPTION_KEY` and never touches the database, so
+//! a database dump or backup alone reveals no secret. Stored form:
+//! `0x01 || 12-byte nonce || ciphertext+tag`. The caller binds what the secret
+//! belongs to (an endpoint id, a provider and environment) as associated data,
+//! so a sealed value cannot be copied onto another record.
 
 use aes_gcm::{
     Aes256Gcm, Key, Nonce,
@@ -21,7 +23,7 @@ pub enum SealError {
     Seal,
 }
 
-/// The key that seals endpoint secrets. `Debug` is redacted.
+/// The key that seals stored secrets. `Debug` is redacted.
 #[derive(Clone)]
 pub struct SecretsKey(Aes256Gcm);
 
@@ -36,7 +38,7 @@ impl SecretsKey {
         Self(Aes256Gcm::new(Key::<Aes256Gcm>::from_slice(key)))
     }
 
-    /// Encrypts `secret` for the endpoint `aad` (its id bytes).
+    /// Encrypts `secret` for the record identified by `aad`.
     pub fn seal(&self, aad: &[u8], secret: &str) -> Result<Vec<u8>, SealError> {
         let nonce = Aes256Gcm::generate_nonce(&mut OsRng);
         let ciphertext = self

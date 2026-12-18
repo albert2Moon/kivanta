@@ -10,7 +10,8 @@ use kivanta_config::{AppEnv, WorkerConfig};
 use kivanta_database::PgPool;
 use kivanta_payments::{
     deliveries::{self, DueDelivery},
-    engine::{self, Providers},
+    engine,
+    provider_credentials::ProviderRegistry,
 };
 use tokio_util::sync::CancellationToken;
 
@@ -20,17 +21,18 @@ const DELIVERY_TIMEOUT: Duration = Duration::from_secs(10);
 pub async fn reconcile(
     pool: PgPool,
     config: WorkerConfig,
-    providers: Arc<Providers>,
+    providers: Arc<ProviderRegistry>,
     shutdown: CancellationToken,
 ) -> anyhow::Result<()> {
     loop {
-        let worked = match engine::reconcile_due(&pool, &providers, config.batch_size).await {
-            Ok(n) => n,
-            Err(err) => {
-                tracing::error!(error = ?err, "payment reconciliation batch failed");
-                0
-            }
-        };
+        let worked =
+            match engine::reconcile_due(&pool, &providers.payments(), config.batch_size).await {
+                Ok(n) => n,
+                Err(err) => {
+                    tracing::error!(error = ?err, "payment reconciliation batch failed");
+                    0
+                }
+            };
         if worked == 0 {
             tokio::select! {
                 () = shutdown.cancelled() => return Ok(()),
@@ -50,7 +52,7 @@ pub async fn deliver(
 ) -> anyhow::Result<()> {
     // Private and internal addresses are only reachable from local development.
     let allow_private = matches!(config.env, AppEnv::Development | AppEnv::Test);
-    let key = kivanta_webhooks::SecretsKey::new(config.webhook_secrets_key.expose());
+    let key = kivanta_webhooks::SecretsKey::new(config.secrets_key.expose());
     loop {
         let due = match deliveries::claim_due(&pool, config.batch_size).await {
             Ok(due) => due,
@@ -65,7 +67,7 @@ pub async fn deliver(
                 Ok(secrets) => send(&delivery, &secrets, allow_private).await,
                 Err(_) => Err((
                     None,
-                    "the signing secret could not be decrypted; check WEBHOOK_SECRETS_KEY"
+                    "the signing secret could not be decrypted; check SECRETS_ENCRYPTION_KEY"
                         .to_owned(),
                 )),
             };

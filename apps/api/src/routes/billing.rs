@@ -104,7 +104,7 @@ pub async fn pay(
     Ok(Data::new(
         billing::pay(
             &state.db,
-            &state.providers,
+            &state.providers.payments(),
             &access,
             key,
             invoice_id,

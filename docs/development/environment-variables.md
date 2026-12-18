@@ -26,7 +26,7 @@ Real values are never committed. `.env` files are git-ignored; `.env.example` fi
 | `WORKER_BATCH_SIZE` | worker | `25` | |
 | `WORKER_LEASE_SECS` | worker | `120` | After this, a claimed event can be reclaimed |
 | `WORKER_HEALTH_ADDR` | worker | unset | e.g. `0.0.0.0:4001` to expose `/health` and `/ready` |
-| `WEBHOOK_SECRETS_KEY` | api, worker | **required** | 32 random bytes, base64 (`openssl rand -base64 32`). Encrypts webhook signing secrets at rest. Back it up: losing it means every endpoint must rotate its secret |
+| `SECRETS_ENCRYPTION_KEY` | api, worker | **required** | 32 random bytes, base64 (`openssl rand -base64 32`). Encrypts webhook signing secrets and provider credentials stored in the database. Back it up: without it every webhook endpoint must rotate its secret and provider credentials must be entered again |
 | `SESSION_RETENTION_DAYS` | worker | `30` | Expired/revoked sessions older than this are deleted |
 | `EMAIL_TRANSPORT` | worker | `log` | `smtp` delivers through an SMTP server; `log` logs a masked summary and sends nothing (refused in production) |
 | `SMTP_HOST` | worker | — (required for smtp) | e.g. `localhost` for Mailpit, or your provider's SMTP host |

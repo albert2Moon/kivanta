@@ -276,6 +276,48 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/providers/{provider}/{environment}/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ask the provider whether the credentials in use work. Moves no money and
+         *     sends no message.
+         */
+        post: operations["control_check_provider_connection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/providers/{provider}/{environment}/credentials": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Store credentials for a provider and environment (super admins). Secrets are
+         *     encrypted and never returned; leave a secret out to keep the stored one.
+         *     Takes effect within seconds, replacing the environment file's credentials.
+         */
+        put: operations["control_save_provider_credentials"];
+        post?: never;
+        /** Delete the stored credentials; the environment file's apply again, if any. */
+        delete: operations["control_remove_provider_credentials"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/risk": {
         parameters: {
             query?: never;
@@ -2035,6 +2077,11 @@ export interface components {
         ChoosePlanInput: {
             plan: string;
         };
+        /** @description The result of asking the provider whether the credentials work. */
+        ConnectionCheck: {
+            message: string;
+            ok: boolean;
+        };
         ControlBillingInvoice: components["schemas"]["BillingInvoice"] & {
             organization_name: string;
         };
@@ -2187,6 +2234,8 @@ export interface components {
             endpoint: components["schemas"]["WebhookEndpoint"];
             secret: string;
         };
+        /** @enum {string} */
+        CredentialSource: "control" | "environment";
         /** @enum {string} */
         CreditKind: "email" | "sms";
         CreditPurchase: {
@@ -2415,6 +2464,14 @@ export interface components {
                 name: string;
                 phone?: string | null;
                 status: components["schemas"]["BranchStatus"];
+            };
+        };
+        /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
+        Data_ConnectionCheck: {
+            /** @description The result of asking the provider whether the credentials work. */
+            data: {
+                message: string;
+                ok: boolean;
             };
         };
         /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
@@ -2914,6 +2971,13 @@ export interface components {
             data: {
                 endpoint: components["schemas"]["WebhookEndpoint"];
                 secret: string;
+            };
+        };
+        /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
+        Data_SavedCredentials: {
+            data: {
+                /** @description Names of the fields that changed; empty when nothing did. Never values. */
+                changed: string[];
             };
         };
         /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
@@ -4143,16 +4207,25 @@ export interface components {
         ProjectStatusInput: {
             status: components["schemas"]["ProjectStatus"];
         };
-        /** @description One configured (or missing) provider connection. Never includes secrets. */
+        /** @description One provider connection per environment. Never includes secrets. */
         ProviderConnection: {
             configured: boolean;
             /** @description Non-secret details, e.g. the API host or SMTP host. */
             detail: string;
+            /** @description Whether credentials can be entered in Control for this connection. */
+            editable: boolean;
             environment?: null | components["schemas"]["Environment"];
             /** @description `mtn_momo_ug`, `airtel_money_ug`, `africastalking` or `email`. */
             provider: string;
             /** @description `payments`, `sms` or `email`. */
             purpose: string;
+            /** @description Non-secret settings stored from Control, to prefill the form. */
+            settings?: unknown;
+            source?: null | components["schemas"]["CredentialSource"];
+            /** Format: date-time */
+            updated_at?: string | null;
+            /** @description Email of the staff member who last saved the credentials. */
+            updated_by?: string | null;
         };
         /** @description Payment outcomes in the last 24 hours, per provider and environment. */
         ProviderHealth: {
@@ -4331,6 +4404,27 @@ export interface components {
             endpoint: components["schemas"]["WebhookEndpoint"];
             secret: string;
         };
+        /**
+         * @description Fields for one provider; the others must be left out. Secret fields
+         *     (`subscription_key`, `api_key`) may be left out on an update to keep the
+         *     stored value; they are never returned.
+         */
+        SaveCredentialsInput: {
+            /** @description MTN API key or Africa's Talking API key (secret). */
+            api_key?: string | null;
+            /** @description MTN: API user id (a UUID from MTN). */
+            api_user?: string | null;
+            /** @description MTN: optional https URL MTN calls after a payment. */
+            callback_url?: string | null;
+            /** @description Africa's Talking: registered sender ID or short code; account default when empty. */
+            sender_id?: string | null;
+            /** @description MTN: Collection product subscription key (secret). */
+            subscription_key?: string | null;
+            /** @description MTN: `sandbox` for the sandbox; the market name for live, e.g. `mtnuganda`. */
+            target_environment?: string | null;
+            /** @description Africa's Talking: `sandbox` for the sandbox, the app username for live. */
+            username?: string | null;
+        };
         SaveOnboardingInput: {
             account_type: components["schemas"]["AccountType"];
             current_step: string;
@@ -4338,6 +4432,10 @@ export interface components {
             data: {
                 [key: string]: string;
             };
+        };
+        SavedCredentials: {
+            /** @description Names of the fields that changed; empty when nothing did. Never values. */
+            changed: string[];
         };
         SendMessageInput: {
             /** @description 1–1600 characters. Long SMS use several credits (one per segment). */
@@ -5080,6 +5178,120 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Data_ProvidersOverview"];
                 };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    control_check_provider_connection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description `mtn_momo_ug` or `africastalking` */
+                provider: string;
+                /** @description `sandbox` or `live` */
+                environment: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_ConnectionCheck"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    control_save_provider_credentials: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description `mtn_momo_ug` or `africastalking` */
+                provider: string;
+                /** @description `sandbox` or `live` */
+                environment: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveCredentialsInput"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_SavedCredentials"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    control_remove_provider_credentials: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description `mtn_momo_ug` or `africastalking` */
+                provider: string;
+                /** @description `sandbox` or `live` */
+                environment: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             404: {
                 headers: {

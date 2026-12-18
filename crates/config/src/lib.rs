@@ -96,8 +96,8 @@ pub struct ApiConfig {
     pub run_migrations: bool,
     /// Directory for uploaded files (development storage; use object storage in production).
     pub storage_dir: std::path::PathBuf,
-    /// Encrypts webhook signing secrets at rest (`WEBHOOK_SECRETS_KEY`).
-    pub webhook_secrets_key: Secret<[u8; 32]>,
+    /// Encrypts stored secrets: webhook signing secrets, provider credentials (`SECRETS_ENCRYPTION_KEY`).
+    pub secrets_key: Secret<[u8; 32]>,
 }
 
 /// How the worker delivers email.
@@ -215,8 +215,8 @@ pub struct WorkerConfig {
     pub health_addr: Option<SocketAddr>,
     pub session_retention: Duration,
     pub email: EmailConfig,
-    /// Decrypts webhook signing secrets (`WEBHOOK_SECRETS_KEY`).
-    pub webhook_secrets_key: Secret<[u8; 32]>,
+    /// Decrypts stored secrets (`SECRETS_ENCRYPTION_KEY`).
+    pub secrets_key: Secret<[u8; 32]>,
 }
 
 /// Loads `.env` when present. Never required; real deployments use real env vars.
@@ -250,7 +250,7 @@ impl ApiConfig {
             storage_dir: optional("STORAGE_DIR")
                 .unwrap_or_else(|| "var/storage".to_owned())
                 .into(),
-            webhook_secrets_key: webhook_secrets_key()?,
+            secrets_key: secrets_key()?,
         };
         config.validate()?;
         Ok(config)
@@ -297,7 +297,7 @@ impl WorkerConfig {
                 3600 * 24 * parse_or::<u64>("SESSION_RETENTION_DAYS", 30)?,
             ),
             email: EmailConfig::from_env(env)?,
-            webhook_secrets_key: webhook_secrets_key()?,
+            secrets_key: secrets_key()?,
         })
     }
 }
@@ -327,11 +327,11 @@ impl LogConfig {
     }
 }
 
-/// `WEBHOOK_SECRETS_KEY`: 32 random bytes, base64 (`openssl rand -base64 32`).
-/// Required in every environment: endpoint secrets are never stored in clear.
-fn webhook_secrets_key() -> Result<Secret<[u8; 32]>, ConfigError> {
+/// `SECRETS_ENCRYPTION_KEY`: 32 random bytes, base64 (`openssl rand -base64 32`).
+/// Required in every environment: stored secrets are never kept in clear.
+fn secrets_key() -> Result<Secret<[u8; 32]>, ConfigError> {
     use base64::Engine as _;
-    const NAME: &str = "WEBHOOK_SECRETS_KEY";
+    const NAME: &str = "SECRETS_ENCRYPTION_KEY";
     let raw = required(NAME)?;
     let bytes = base64::engine::general_purpose::STANDARD
         .decode(raw.as_bytes())

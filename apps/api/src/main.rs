@@ -1,8 +1,9 @@
-use std::net::SocketAddr;
+use std::{net::SocketAddr, sync::Arc};
 
 use anyhow::Context;
 use kivanta_api::{AppState, build_router, openapi};
 use kivanta_config::ApiConfig;
+use kivanta_payments::provider_credentials::ProviderRegistry;
 use tokio::net::TcpListener;
 
 const USAGE: &str =
@@ -54,10 +55,31 @@ async fn serve(config: ApiConfig, pool: kivanta_database::PgPool) -> anyhow::Res
     }
     seal_legacy_webhook_secrets(&config, &pool).await?;
     let addr = config.bind_addr;
-    let app = build_router(
-        AppState::new(pool.clone(), config)
-            .with_providers(kivanta_payments::engine::Providers::from_env()),
-    );
+    // Provider credentials: stored in Control (encrypted) or the environment file.
+    // Re-read every 10 seconds so a change in Control reaches every API instance.
+    let registry = Arc::new(ProviderRegistry::new(kivanta_webhooks::SecretsKey::new(
+        config.secrets_key.expose(),
+    )));
+    registry
+        .refresh(&pool)
+        .await
+        .context("loading provider credentials")?;
+    tokio::spawn({
+        let (registry, pool) = (registry.clone(), pool.clone());
+        async move {
+            loop {
+                tokio::time::sleep(std::time::Duration::from_secs(10)).await;
+                match registry.refresh(&pool).await {
+                    Ok(true) => tracing::info!("provider credentials reloaded"),
+                    Ok(false) => {}
+                    Err(err) => {
+                        tracing::error!(error = ?err, "reloading provider credentials failed")
+                    }
+                }
+            }
+        }
+    });
+    let app = build_router(AppState::new(pool.clone(), config).with_registry(registry));
     let listener = TcpListener::bind(addr)
         .await
         .with_context(|| format!("binding {addr}"))?;
@@ -79,7 +101,7 @@ async fn seal_legacy_webhook_secrets(
     config: &ApiConfig,
     pool: &kivanta_database::PgPool,
 ) -> anyhow::Result<()> {
-    let key = kivanta_webhooks::SecretsKey::new(config.webhook_secrets_key.expose());
+    let key = kivanta_webhooks::SecretsKey::new(config.secrets_key.expose());
     let sealed = kivanta_payments::endpoints::seal_legacy_secrets(pool, &key)
         .await
         .context("encrypting stored webhook secrets")?;

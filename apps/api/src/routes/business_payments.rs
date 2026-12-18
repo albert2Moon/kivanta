@@ -57,7 +57,7 @@ pub async fn request_payment(
     let key = headers.get("idempotency-key").and_then(|v| v.to_str().ok());
     let (payment, created) = business::request(
         &state.db,
-        &state.providers,
+        &state.providers.payments(),
         &access,
         key,
         input,
@@ -246,7 +246,7 @@ pub async fn public_pay(
 ) -> ApiResult<Json<Data<PublicPayment>>> {
     limit(&state, &ctx, "checkout")?;
     Ok(Data::new(
-        links::public_pay(&state.db, &state.providers, &slug, input).await?,
+        links::public_pay(&state.db, &state.providers.payments(), &slug, input).await?,
     ))
 }
 

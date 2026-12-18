@@ -60,8 +60,14 @@ pub async fn create(
     Json(input): Json<CreatePaymentInput>,
 ) -> ApiResult<(StatusCode, Json<Data<Payment>>)> {
     let key = headers.get("idempotency-key").and_then(|v| v.to_str().ok());
-    let (payment, created) =
-        engine::create(&state.db, &state.providers, &principal, key, input).await?;
+    let (payment, created) = engine::create(
+        &state.db,
+        &state.providers.payments(),
+        &principal,
+        key,
+        input,
+    )
+    .await?;
     let status = if created {
         StatusCode::CREATED
     } else {
@@ -115,7 +121,8 @@ pub async fn provider_callback(
     body: Bytes,
 ) -> StatusCode {
     for environment in [Environment::Sandbox, Environment::Live] {
-        let Some(adapter) = state.providers.router(environment).provider(provider) else {
+        let providers = state.providers.payments();
+        let Some(adapter) = providers.router(environment).provider(provider) else {
             continue;
         };
         if let Ok(callback) = adapter.verify_callback(&headers, &body)
@@ -195,7 +202,7 @@ pub async fn create_endpoint(
     let created = endpoints::create(
         &state.db,
         &access,
-        &state.webhook_secrets,
+        &state.secrets,
         project_id,
         input,
         &current.ctx,
@@ -244,7 +251,7 @@ pub async fn rotate_endpoint_secret(
         endpoints::rotate_secret(
             &state.db,
             &access,
-            &state.webhook_secrets,
+            &state.secrets,
             project_id,
             endpoint_id,
             input,

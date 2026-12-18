@@ -10,6 +10,7 @@
 
 pub mod error;
 pub mod money;
+pub mod sealed;
 pub mod secret;
 mod text_enum;
 pub mod validation;

@@ -127,7 +127,7 @@ pub async fn buy(
     let key = headers.get("idempotency-key").and_then(|v| v.to_str().ok());
     let (purchase, created) = credits::buy(
         &state.db,
-        &state.providers,
+        &state.providers.payments(),
         &access,
         key,
         input,

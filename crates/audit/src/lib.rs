@@ -85,6 +85,8 @@ pub mod actions {
     pub const WEBHOOK_ENDPOINT_ENABLED: &str = "webhook_endpoint.enabled";
     pub const WEBHOOK_ENDPOINT_DISABLED: &str = "webhook_endpoint.disabled";
     pub const WEBHOOK_ENDPOINT_SECRET_ROTATED: &str = "webhook_endpoint.secret_rotated";
+    pub const PROVIDER_CREDENTIALS_SAVED: &str = "provider_credentials.saved";
+    pub const PROVIDER_CREDENTIALS_REMOVED: &str = "provider_credentials.removed";
 }
 
 #[derive(Debug, Clone)]

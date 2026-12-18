@@ -83,6 +83,41 @@ impl AfricasTalkingSms {
     }
 }
 
+impl AfricasTalkingSms {
+    /// Reads the account's user data (`GET /version1/user`): proves the username
+    /// and API key work. Sends no message.
+    pub async fn check_credentials(&self) -> Result<(), NotificationError> {
+        let response = self
+            .client
+            .get(format!("{}/version1/user", self.config.base_url))
+            .query(&[("username", self.config.username.as_str())])
+            .header("apiKey", &self.config.api_key)
+            .header("Accept", "application/json")
+            .send()
+            .await
+            .map_err(|e| {
+                NotificationError::Temporary(format!(
+                    "Africa's Talking unreachable: {}",
+                    e.without_url()
+                ))
+            })?;
+        let status = response.status();
+        if status.is_success() {
+            Ok(())
+        } else if status.is_server_error() {
+            Err(NotificationError::Temporary(format!(
+                "Africa's Talking returned {}",
+                status.as_u16()
+            )))
+        } else {
+            Err(NotificationError::Provider(format!(
+                "Africa's Talking refused the username or API key ({})",
+                status.as_u16()
+            )))
+        }
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "PascalCase")]
 struct Response {

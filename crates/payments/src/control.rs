@@ -4,10 +4,9 @@
 
 use chrono::{DateTime, Utc};
 use kivanta_audit::{AuditEvent, actions};
-use kivanta_core::{Error, RequestContext, Result};
-use kivanta_notifications::africastalking::AfricasTalkingConfig;
+use kivanta_core::{Error, RequestContext, Result, text_enum};
 use kivanta_projects::Environment;
-use kivanta_providers::{ProviderId, adapters::mtn::MtnMomoConfig};
+use kivanta_providers::ProviderId;
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -15,11 +14,22 @@ use uuid::Uuid;
 use crate::{
     PaymentStatus,
     engine::{self, COLUMNS, Payment, PaymentDetail, PaymentRow, PaymentSource},
+    provider_credentials::{self, CredentialProvider, ProviderConfigs},
 };
 
 // ---- Providers -----------------------------------------------------------------
 
-/// One configured (or missing) provider connection. Never includes secrets.
+text_enum! {
+    /// Where a connection's credentials come from.
+    pub enum CredentialSource {
+        /// Entered by a super admin in Control (stored encrypted).
+        Control => "control",
+        /// The server's environment file.
+        Environment => "environment",
+    }
+}
+
+/// One provider connection per environment. Never includes secrets.
 #[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
 pub struct ProviderConnection {
     /// `mtn_momo_ug`, `airtel_money_ug`, `africastalking` or `email`.
@@ -27,8 +37,17 @@ pub struct ProviderConnection {
     /// `payments`, `sms` or `email`.
     pub purpose: String,
     pub configured: bool,
-    /// Which Kivanta environment it serves, when configured.
+    /// Which Kivanta environment it serves; `null` for email (both).
     pub environment: Option<Environment>,
+    /// Set when configured.
+    pub source: Option<CredentialSource>,
+    /// Whether credentials can be entered in Control for this connection.
+    pub editable: bool,
+    /// Non-secret settings stored from Control, to prefill the form.
+    pub settings: Option<serde_json::Value>,
+    pub updated_at: Option<DateTime<Utc>>,
+    /// Email of the staff member who last saved the credentials.
+    pub updated_by: Option<String>,
     /// Non-secret details, e.g. the API host or SMTP host.
     pub detail: String,
 }
@@ -63,70 +82,111 @@ fn host(url: &str) -> String {
         .to_owned()
 }
 
-/// Reads this process's configuration. The worker uses the same environment
-/// file in every deployment Kivanta ships.
-fn connections() -> Vec<ProviderConnection> {
+fn plain(provider: &str, purpose: &str, configured: bool, detail: String) -> ProviderConnection {
+    ProviderConnection {
+        provider: provider.into(),
+        purpose: purpose.into(),
+        configured,
+        environment: None,
+        source: None,
+        editable: false,
+        settings: None,
+        updated_at: None,
+        updated_by: None,
+        detail,
+    }
+}
+
+/// Every connection: stored credentials first, then this process's environment
+/// file (the API and worker share one in every deployment Kivanta ships).
+async fn connections(pool: &PgPool) -> Result<Vec<ProviderConnection>> {
+    let stored = provider_credentials::stored(pool).await?;
+    let from_env = ProviderConfigs::from_env();
     let mut out = Vec::new();
-    match MtnMomoConfig::from_env() {
-        Some(c) => out.push(ProviderConnection {
-            provider: "mtn_momo_ug".into(),
-            purpose: "payments".into(),
-            configured: true,
-            environment: Some(if c.target_environment == "sandbox" {
-                Environment::Sandbox
+    for provider in CredentialProvider::ALL {
+        for environment in [Environment::Sandbox, Environment::Live] {
+            let (code, purpose) = match provider {
+                CredentialProvider::MtnMomoUg => ("mtn_momo_ug", "payments"),
+                CredentialProvider::AfricasTalking => ("africastalking", "sms"),
+            };
+            let mut row = plain(code, purpose, false, String::new());
+            row.environment = Some(environment);
+            row.editable = true;
+            let env_detail = match provider {
+                CredentialProvider::MtnMomoUg => from_env
+                    .mtn(environment)
+                    .map(|c| format!("{} · target {}", host(&c.base_url), c.target_environment)),
+                CredentialProvider::AfricasTalking => from_env.sms(environment).map(|c| {
+                    format!(
+                        "{}{}",
+                        host(&c.base_url),
+                        c.sender_id
+                            .as_ref()
+                            .map(|s| format!(" · sender {s}"))
+                            .unwrap_or_default()
+                    )
+                }),
+            };
+            if let Some(s) = stored
+                .iter()
+                .find(|s| s.provider == *provider && s.environment == environment)
+            {
+                row.configured = true;
+                row.source = Some(CredentialSource::Control);
+                row.settings = Some(s.settings.clone());
+                row.updated_at = Some(s.updated_at);
+                row.updated_by = Some(s.updated_by.clone());
+                let get = |k: &str| {
+                    s.settings
+                        .get(k)
+                        .and_then(|v| v.as_str())
+                        .map(str::to_owned)
+                };
+                row.detail = match provider {
+                    CredentialProvider::MtnMomoUg => format!(
+                        "{} · target {}",
+                        host(match environment {
+                            Environment::Sandbox =>
+                                kivanta_providers::adapters::mtn::SANDBOX_BASE_URL,
+                            Environment::Live => kivanta_providers::adapters::mtn::LIVE_BASE_URL,
+                        }),
+                        get("target_environment").unwrap_or_default()
+                    ),
+                    CredentialProvider::AfricasTalking => format!(
+                        "{}{}",
+                        match environment {
+                            Environment::Sandbox => "api.sandbox.africastalking.com",
+                            Environment::Live => "api.africastalking.com",
+                        },
+                        get("sender_id")
+                            .map(|s| format!(" · sender {s}"))
+                            .unwrap_or_default()
+                    ),
+                };
+            } else if let Some(detail) = env_detail {
+                row.configured = true;
+                row.source = Some(CredentialSource::Environment);
+                row.detail = detail;
             } else {
-                Environment::Live
-            }),
-            detail: format!("{} · target {}", host(&c.base_url), c.target_environment),
-        }),
-        None => out.push(ProviderConnection {
-            provider: "mtn_momo_ug".into(),
-            purpose: "payments".into(),
-            configured: false,
-            environment: None,
-            detail: "MTN_MOMO_* not set".into(),
-        }),
+                row.detail = "Not set".into();
+            }
+            out.push(row);
+        }
     }
-    out.push(ProviderConnection {
-        provider: "airtel_money_ug".into(),
-        purpose: "payments".into(),
-        configured: false,
-        environment: None,
-        detail: "Not built yet: waiting for Airtel sandbox access".into(),
-    });
-    match AfricasTalkingConfig::from_env() {
-        Some(c) => out.push(ProviderConnection {
-            provider: "africastalking".into(),
-            purpose: "sms".into(),
-            configured: true,
-            environment: Some(if c.is_sandbox() {
-                Environment::Sandbox
-            } else {
-                Environment::Live
-            }),
-            detail: format!(
-                "{}{}",
-                host(&c.base_url),
-                c.sender_id
-                    .map(|s| format!(" · sender {s}"))
-                    .unwrap_or_default()
-            ),
-        }),
-        None => out.push(ProviderConnection {
-            provider: "africastalking".into(),
-            purpose: "sms".into(),
-            configured: false,
-            environment: None,
-            detail: "AFRICASTALKING_* not set".into(),
-        }),
-    }
+    let mut airtel = plain(
+        "airtel_money_ug",
+        "payments",
+        false,
+        "Not built yet: waiting for Airtel sandbox access".into(),
+    );
+    airtel.environment = None;
+    out.push(airtel);
     let transport = std::env::var("EMAIL_TRANSPORT").unwrap_or_else(|_| "log".into());
-    out.push(ProviderConnection {
-        provider: "email".into(),
-        purpose: "email".into(),
-        configured: transport == "smtp",
-        environment: None,
-        detail: if transport == "smtp" {
+    let mut email = plain(
+        "email",
+        "email",
+        transport == "smtp",
+        if transport == "smtp" {
             format!(
                 "SMTP {}",
                 std::env::var("SMTP_HOST").unwrap_or_else(|_| "?".into())
@@ -134,8 +194,12 @@ fn connections() -> Vec<ProviderConnection> {
         } else {
             "Log only: email is not delivered".into()
         },
-    });
-    out
+    );
+    if transport == "smtp" {
+        email.source = Some(CredentialSource::Environment);
+    }
+    out.push(email);
+    Ok(out)
 }
 
 pub async fn providers(pool: &PgPool) -> Result<ProvidersOverview> {
@@ -157,7 +221,7 @@ pub async fn providers(pool: &PgPool) -> Result<ProvidersOverview> {
     .fetch_all(pool)
     .await?;
     Ok(ProvidersOverview {
-        connections: connections(),
+        connections: connections(pool).await?,
         health,
     })
 }
@@ -430,7 +494,8 @@ pub async fn notifications(pool: &PgPool) -> Result<NotificationsOverview> {
     Ok(NotificationsOverview {
         stats,
         recent_failures,
-        connections: connections()
+        connections: connections(pool)
+            .await?
             .into_iter()
             .filter(|c| c.purpose != "payments")
             .collect(),

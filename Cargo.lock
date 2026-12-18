@@ -1081,6 +1081,7 @@ dependencies = [
 name = "kivanta-core"
 version = "0.1.0"
 dependencies = [
+ "aes-gcm",
  "anyhow",
  "serde",
  "serde_json",
@@ -1255,9 +1256,9 @@ dependencies = [
 name = "kivanta-webhooks"
 version = "0.1.0"
 dependencies = [
- "aes-gcm",
  "hex",
  "hmac",
+ "kivanta-core",
  "kivanta-identity",
  "sha2",
  "subtle",

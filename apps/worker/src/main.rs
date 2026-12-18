@@ -23,6 +23,7 @@ use std::sync::Arc;
 
 use anyhow::Context;
 use kivanta_config::WorkerConfig;
+use kivanta_payments::provider_credentials::ProviderRegistry;
 use tokio_util::sync::CancellationToken;
 
 #[tokio::main]
@@ -69,18 +70,31 @@ async fn main() -> anyhow::Result<()> {
         config.clone(),
         shutdown.clone(),
     ));
-    let providers = Arc::new(kivanta_payments::engine::Providers::from_env());
+    // Provider credentials from Control (encrypted) or the environment file,
+    // re-read every 10 seconds so changes apply without a restart.
+    let providers = Arc::new(ProviderRegistry::new(kivanta_webhooks::SecretsKey::new(
+        config.secrets_key.expose(),
+    )));
+    providers
+        .refresh(&pool)
+        .await
+        .context("loading provider credentials")?;
+    tasks.spawn(refresh_providers(
+        pool.clone(),
+        providers.clone(),
+        shutdown.clone(),
+    ));
     tasks.spawn(payments::reconcile(
         pool.clone(),
         config.clone(),
-        providers,
+        providers.clone(),
         shutdown.clone(),
     ));
     tasks.spawn(scheduler::risk(pool.clone(), shutdown.clone()));
     tasks.spawn(messages::run(
         pool.clone(),
         config.clone(),
-        messages::Senders::new(&config)?,
+        messages::Senders::new(&config, providers.clone())?,
         shutdown.clone(),
     ));
     tasks.spawn(payments::deliver(
@@ -123,5 +137,23 @@ async fn shutdown_signal() {
     tokio::select! {
         () = ctrl_c => {},
         () = terminate => {},
+    }
+}
+
+async fn refresh_providers(
+    pool: kivanta_database::PgPool,
+    providers: Arc<ProviderRegistry>,
+    shutdown: CancellationToken,
+) -> anyhow::Result<()> {
+    loop {
+        tokio::select! {
+            () = shutdown.cancelled() => return Ok(()),
+            () = tokio::time::sleep(std::time::Duration::from_secs(10)) => {}
+        }
+        match providers.refresh(&pool).await {
+            Ok(true) => tracing::info!("provider credentials reloaded"),
+            Ok(false) => {}
+            Err(err) => tracing::error!(error = ?err, "reloading provider credentials failed"),
+        }
     }
 }

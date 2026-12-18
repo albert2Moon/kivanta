@@ -11,9 +11,7 @@
 //! Delivery (queueing, retries, endpoint management) will run in the worker via the
 //! outbox; this crate holds the cryptographic contract.
 
-pub mod sealed;
-
-pub use sealed::{SealError, SecretsKey};
+pub use kivanta_core::sealed::{SealError, SecretsKey};
 
 use hmac::{Hmac, Mac};
 use sha2::Sha256;

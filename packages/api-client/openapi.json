@@ -920,6 +920,195 @@
         ]
       }
     },
+    "/v1/admin/providers/{provider}/{environment}/check": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Ask the provider whether the credentials in use work. Moves no money and\nsends no message.",
+        "operationId": "control_check_provider_connection",
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "path",
+            "description": "`mtn_momo_ug` or `africastalking`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "environment",
+            "in": "path",
+            "description": "`sandbox` or `live`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_ConnectionCheck"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/v1/admin/providers/{provider}/{environment}/credentials": {
+      "put": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Store credentials for a provider and environment (super admins). Secrets are\nencrypted and never returned; leave a secret out to keep the stored one.\nTakes effect within seconds, replacing the environment file's credentials.",
+        "operationId": "control_save_provider_credentials",
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "path",
+            "description": "`mtn_momo_ug` or `africastalking`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "environment",
+            "in": "path",
+            "description": "`sandbox` or `live`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveCredentialsInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_SavedCredentials"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Delete the stored credentials; the environment file's apply again, if any.",
+        "operationId": "control_remove_provider_credentials",
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "path",
+            "description": "`mtn_momo_ug` or `africastalking`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "environment",
+            "in": "path",
+            "description": "`sandbox` or `live`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/v1/admin/risk": {
       "get": {
         "tags": [
@@ -7851,6 +8040,22 @@
           }
         }
       },
+      "ConnectionCheck": {
+        "type": "object",
+        "description": "The result of asking the provider whether the credentials work.",
+        "required": [
+          "ok",
+          "message"
+        ],
+        "properties": {
+          "message": {
+            "type": "string"
+          },
+          "ok": {
+            "type": "boolean"
+          }
+        }
+      },
       "ControlBillingInvoice": {
         "allOf": [
           {
@@ -8326,6 +8531,13 @@
             "type": "string"
           }
         }
+      },
+      "CredentialSource": {
+        "type": "string",
+        "enum": [
+          "control",
+          "environment"
+        ]
       },
       "CreditKind": {
         "type": "string",
@@ -8969,6 +9181,31 @@
               },
               "status": {
                 "$ref": "#/components/schemas/BranchStatus"
+              }
+            }
+          }
+        }
+      },
+      "Data_ConnectionCheck": {
+        "type": "object",
+        "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "description": "The result of asking the provider whether the credentials work.",
+            "required": [
+              "ok",
+              "message"
+            ],
+            "properties": {
+              "message": {
+                "type": "string"
+              },
+              "ok": {
+                "type": "boolean"
               }
             }
           }
@@ -10565,6 +10802,30 @@
               },
               "secret": {
                 "type": "string"
+              }
+            }
+          }
+        }
+      },
+      "Data_SavedCredentials": {
+        "type": "object",
+        "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "changed"
+            ],
+            "properties": {
+              "changed": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Names of the fields that changed; empty when nothing did. Never values."
               }
             }
           }
@@ -14526,11 +14787,12 @@
       },
       "ProviderConnection": {
         "type": "object",
-        "description": "One configured (or missing) provider connection. Never includes secrets.",
+        "description": "One provider connection per environment. Never includes secrets.",
         "required": [
           "provider",
           "purpose",
           "configured",
+          "editable",
           "detail"
         ],
         "properties": {
@@ -14541,6 +14803,10 @@
             "type": "string",
             "description": "Non-secret details, e.g. the API host or SMTP host."
           },
+          "editable": {
+            "type": "boolean",
+            "description": "Whether credentials can be entered in Control for this connection."
+          },
           "environment": {
             "oneOf": [
               {
@@ -14548,7 +14814,7 @@
               },
               {
                 "$ref": "#/components/schemas/Environment",
-                "description": "Which Kivanta environment it serves, when configured."
+                "description": "Which Kivanta environment it serves; `null` for email (both)."
               }
             ]
           },
@@ -14559,6 +14825,34 @@
           "purpose": {
             "type": "string",
             "description": "`payments`, `sms` or `email`."
+          },
+          "settings": {
+            "description": "Non-secret settings stored from Control, to prefill the form."
+          },
+          "source": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CredentialSource",
+                "description": "Set when configured."
+              }
+            ]
+          },
+          "updated_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "updated_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Email of the staff member who last saved the credentials."
           }
         }
       },
@@ -15132,6 +15426,61 @@
           }
         }
       },
+      "SaveCredentialsInput": {
+        "type": "object",
+        "description": "Fields for one provider; the others must be left out. Secret fields\n(`subscription_key`, `api_key`) may be left out on an update to keep the\nstored value; they are never returned.",
+        "properties": {
+          "api_key": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "MTN API key or Africa's Talking API key (secret)."
+          },
+          "api_user": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "MTN: API user id (a UUID from MTN)."
+          },
+          "callback_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "MTN: optional https URL MTN calls after a payment."
+          },
+          "sender_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Africa's Talking: registered sender ID or short code; account default when empty."
+          },
+          "subscription_key": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "MTN: Collection product subscription key (secret)."
+          },
+          "target_environment": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "MTN: `sandbox` for the sandbox; the market name for live, e.g. `mtnuganda`."
+          },
+          "username": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Africa's Talking: `sandbox` for the sandbox, the app username for live."
+          }
+        }
+      },
       "SaveOnboardingInput": {
         "type": "object",
         "required": [
@@ -15155,6 +15504,21 @@
             "propertyNames": {
               "type": "string"
             }
+          }
+        }
+      },
+      "SavedCredentials": {
+        "type": "object",
+        "required": [
+          "changed"
+        ],
+        "properties": {
+          "changed": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Names of the fields that changed; empty when nothing did. Never values."
           }
         }
       },

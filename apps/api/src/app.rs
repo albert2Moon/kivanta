@@ -324,6 +324,14 @@ pub fn build_router(state: AppState) -> Router {
             post(billing::pay),
         )
         .route("/admin/providers", get(control::providers))
+        .route(
+            "/admin/providers/{provider}/{environment}/credentials",
+            put(control::save_provider_credentials).delete(control::remove_provider_credentials),
+        )
+        .route(
+            "/admin/providers/{provider}/{environment}/check",
+            post(control::check_provider_connection),
+        )
         .route("/admin/payments", get(control::payments))
         .route("/admin/payments/{payment_id}", get(control::payment))
         .route(
