@@ -128,4 +128,9 @@ pub trait MobileMoneyProvider: Send + Sync {
     ) -> Result<Option<AccountHolder>, ProviderError> {
         Err(ProviderError::NotImplemented(self.id()))
     }
+
+    /// The available balance of Kivanta's collection account (reconciliation).
+    async fn collection_balance(&self) -> Result<AccountBalance, ProviderError> {
+        Err(ProviderError::NotImplemented(self.id()))
+    }
 }

@@ -75,7 +75,8 @@ const SETTLEMENT_EVERY: Duration = Duration::from_secs(60);
 /// Makes held money available once its holding period ends, and applies
 /// payout number changes whose 48-hour wait is over.
 /// Settlement every minute: releases held money, applies payout number
-/// changes, queues the daily scheduled payouts, and sends and follows payouts.
+/// changes, queues the daily scheduled payouts, sends and follows payouts, and
+/// reconciles the previous day once a day.
 pub async fn settlement(
     pool: PgPool,
     providers: std::sync::Arc<kivanta_payments::provider_credentials::ProviderRegistry>,
@@ -107,6 +108,18 @@ pub async fn settlement(
                     Ok(s) if s == kivanta_payments::payouts::ProcessSummary::default() => {}
                     Ok(s) => tracing::info!(sent = s.sent, succeeded = s.succeeded, failed = s.failed, review = s.review, "payouts processed"),
                     Err(err) => tracing::error!(error = ?err, "processing payouts failed"),
+                }
+                match kivanta_payments::reconciliation::run_due(&pool, chrono::Utc::now(), |e| {
+                    kivanta_payments::reconciliation::adapters(&snapshot, e)
+                })
+                .await
+                {
+                    Ok(runs) => {
+                        for r in runs {
+                            tracing::info!(environment = %r.environment, day = %r.run_date, status = %r.status, "reconciliation finished");
+                        }
+                    }
+                    Err(err) => tracing::error!(error = ?err, "reconciliation failed"),
                 }
             }
         }

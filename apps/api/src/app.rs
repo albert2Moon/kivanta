@@ -375,6 +375,15 @@ pub fn build_router(state: AppState) -> Router {
             "/admin/organizations/{organization_id}/payouts/resume",
             post(control::payouts_resume),
         )
+        .route("/admin/reconciliation", get(control::reconciliation))
+        .route(
+            "/admin/reconciliation/{environment}/run",
+            post(control::reconciliation_run),
+        )
+        .route(
+            "/admin/reconciliation/{environment}/resume",
+            post(control::reconciliation_resume),
+        )
         .route("/admin/system/dead-events", get(admin::dead_events))
         .route(
             "/admin/system/dead-events/{event_id}/retry",

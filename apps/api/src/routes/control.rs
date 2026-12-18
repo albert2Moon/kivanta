@@ -287,3 +287,56 @@ pub async fn payouts_resume(
         .await?;
     Ok(StatusCode::NO_CONTENT)
 }
+
+/// Daily reconciliation runs and any environment-wide payout pauses.
+#[utoipa::path(get, operation_id = "control_reconciliation", path = "/v1/admin/reconciliation", tag = "admin",
+    security(("session" = [])),
+    responses((status = 200, body = Data<kivanta_payments::reconciliation::ReconciliationOverview>), (status = 404, body = ErrorBody)))]
+pub async fn reconciliation(
+    State(state): State<AppState>,
+    current: CurrentUser,
+) -> ApiResult<Json<Data<kivanta_payments::reconciliation::ReconciliationOverview>>> {
+    platform(&state, &current, PlatformPermission::OrganizationsManage).await?;
+    Ok(Data::new(
+        kivanta_payments::reconciliation::overview(&state.db).await?,
+    ))
+}
+
+/// Reconcile yesterday now (replaces that day's run). A mismatch pauses payouts.
+#[utoipa::path(post, operation_id = "control_reconciliation_run", path = "/v1/admin/reconciliation/{environment}/run", tag = "admin",
+    security(("session" = [])), params(("environment" = String, Path, description = "`sandbox` or `live`")),
+    responses((status = 200, body = Data<kivanta_payments::reconciliation::ReconciliationRun>), (status = 404, body = ErrorBody)))]
+pub async fn reconciliation_run(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path(environment): Path<Environment>,
+) -> ApiResult<Json<Data<kivanta_payments::reconciliation::ReconciliationRun>>> {
+    platform(&state, &current, PlatformPermission::OrganizationsManage).await?;
+    let snapshot = state.providers.snapshot();
+    let mtn = kivanta_payments::reconciliation::adapters(&snapshot, environment);
+    Ok(Data::new(
+        kivanta_payments::reconciliation::run(
+            &state.db,
+            environment,
+            chrono::Utc::now(),
+            &mtn,
+            Some((current.user.id, &current.ctx)),
+        )
+        .await?,
+    ))
+}
+
+/// Resume an environment's payouts after a reconciliation mismatch is resolved.
+#[utoipa::path(post, operation_id = "control_reconciliation_resume", path = "/v1/admin/reconciliation/{environment}/resume", tag = "admin",
+    security(("session" = [])), params(("environment" = String, Path, description = "`sandbox` or `live`")),
+    responses((status = 204), (status = 409, body = ErrorBody)))]
+pub async fn reconciliation_resume(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path(environment): Path<Environment>,
+) -> ApiResult<StatusCode> {
+    platform(&state, &current, PlatformPermission::OrganizationsManage).await?;
+    kivanta_payments::reconciliation::resume(&state.db, current.user.id, environment, &current.ctx)
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}

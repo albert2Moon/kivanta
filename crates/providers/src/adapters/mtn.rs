@@ -470,6 +470,13 @@ impl MobileMoneyProvider for MtnMomoAdapter {
         }))
     }
 
+    async fn collection_balance(&self) -> Result<AccountBalance, ProviderError> {
+        if let Some(e) = self.not_this_product(MtnProduct::Collection) {
+            return Err(e);
+        }
+        self.account_balance().await
+    }
+
     fn verify_callback(
         &self,
         _headers: &http::HeaderMap,
@@ -564,10 +571,18 @@ impl PayoutProvider for MtnMomoAdapter {
         if let Some(e) = self.not_this_product(MtnProduct::Disbursement) {
             return Err(e);
         }
+        self.account_balance().await
+    }
+}
+
+impl MtnMomoAdapter {
+    /// The balance of this product's account (`/{product}/v1_0/account/balance`).
+    pub async fn account_balance(&self) -> Result<AccountBalance, ProviderError> {
+        let path = format!("/{}/v1_0/account/balance", self.product.path());
         let res = self
             .send(|token| {
                 self.http
-                    .get(self.url("/disbursement/v1_0/account/balance"))
+                    .get(self.url(&path))
                     .bearer_auth(token)
                     .header("X-Target-Environment", &self.config.target_environment)
                     .header("Ocp-Apim-Subscription-Key", &self.config.subscription_key)

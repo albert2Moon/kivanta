@@ -5792,3 +5792,221 @@ async fn payouts_reserve_send_and_settle(pool: PgPool) {
         .fetch_one(&pool).await.expect("sum");
     assert_eq!(unbalanced, 0);
 }
+
+#[sqlx::test(migrator = "kivanta_database::MIGRATOR")]
+async fn reconciliation_checks_ledger_and_mtn_and_pauses_payouts(pool: PgPool) {
+    use kivanta_payments::{payouts, reconciliation};
+    use kivanta_projects::Environment;
+
+    let fake = std::sync::Arc::new(FakeProvider::default());
+    let app = app_with(pool.clone(), fake_providers(&fake));
+    let mtn = std::sync::Arc::new(FakePayouts::default());
+    let adapters = || reconciliation::Mtn {
+        collection: Some(fake.clone() as std::sync::Arc<dyn kivanta_providers::MobileMoneyProvider>),
+        payouts: Some(mtn.clone() as std::sync::Arc<dyn kivanta_providers::PayoutProvider>),
+    };
+    let send = {
+        let mtn = mtn.clone();
+        move |e: Environment| {
+            (e == Environment::Sandbox)
+                .then(|| mtn.clone() as std::sync::Arc<dyn kivanta_providers::PayoutProvider>)
+        }
+    };
+    let (dev, dev_org, project) = developer(&app, "dev@example.com", "Acme").await;
+    let control = staff(&app, &pool, "staff@kivanta.test", "platform_super_admin").await;
+    let payouts_url = format!("/v1/organizations/{dev_org}/payouts?project_id={project}");
+    call(
+        &app,
+        Method::PUT,
+        &format!("/v1/organizations/{dev_org}/payout-account?project_id={project}"),
+        Some(&dev),
+        Some(json!({ "phone": "0772123456" })),
+    )
+    .await;
+
+    // A completed payout today, confirmed by MTN.
+    seed_available(&pool, &dev_org, Some(&project), 30_000).await;
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        &payouts_url,
+        Some(&dev),
+        Some(json!({ "environment": "sandbox", "amount_minor": 20_000 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let payout_id = body["data"]["id"].as_str().expect("id").to_owned();
+    payouts::process(&pool, &send).await.expect("send");
+    mtn.outcomes.lock().expect("lock").insert(
+        payout_id.clone(),
+        kivanta_providers::ProviderOutcome::Successful {
+            provider_reference: "MTN-1".into(),
+        },
+    );
+    sqlx::query("UPDATE payouts SET next_attempt_at = now()")
+        .execute(&pool)
+        .await
+        .expect("due");
+    assert_eq!(
+        payouts::process(&pool, &send)
+            .await
+            .expect("confirm")
+            .succeeded,
+        1
+    );
+
+    // Tomorrow's run checks today: everything matches.
+    let tomorrow = chrono::Utc::now() + chrono::Duration::days(1);
+    let run = reconciliation::run(&pool, Environment::Sandbox, tomorrow, &adapters(), None)
+        .await
+        .expect("run");
+    assert_eq!(
+        run.status,
+        reconciliation::RunStatus::Matched,
+        "{:?}",
+        run.checks
+    );
+    let payouts_check = run
+        .checks
+        .iter()
+        .find(|c| c.key == "payouts_confirmed")
+        .expect("check");
+    assert_eq!(payouts_check.detail, "1 confirmed by MTN");
+    assert_eq!(
+        run.checks
+            .iter()
+            .find(|c| c.key == "funds_cover")
+            .expect("funds")
+            .outcome,
+        reconciliation::CheckOutcome::Skipped
+    );
+
+    // MTN now says the payout failed: mismatch, and every sandbox payout stops.
+    mtn.outcomes.lock().expect("lock").insert(
+        payout_id.clone(),
+        kivanta_providers::ProviderOutcome::Failed {
+            reason: "REVERSED".into(),
+        },
+    );
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        "/v1/admin/reconciliation/sandbox/run",
+        Some(&dev),
+        None,
+    )
+    .await;
+    assert!(
+        status == StatusCode::FORBIDDEN || status == StatusCode::NOT_FOUND,
+        "{status}: {body}"
+    );
+    let run = reconciliation::run(&pool, Environment::Sandbox, tomorrow, &adapters(), None)
+        .await
+        .expect("run");
+    assert_eq!(run.status, reconciliation::RunStatus::Mismatch);
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        &payouts_url,
+        Some(&dev),
+        Some(json!({ "environment": "sandbox" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert!(body.to_string().contains("checks its records"), "{body}");
+    let (status, body) = call(
+        &app,
+        Method::GET,
+        "/v1/admin/reconciliation",
+        Some(&control),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["pauses"][0]["environment"], "sandbox");
+    assert_eq!(
+        body["data"]["runs"].as_array().expect("runs").len(),
+        1,
+        "a rerun replaces the day"
+    );
+    let resume = "/v1/admin/reconciliation/sandbox/resume";
+    let (status, _) = call(&app, Method::POST, resume, Some(&control), None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (status, _) = call(&app, Method::POST, resume, Some(&control), None).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+
+    // A ledger movement with no payout behind it is caught.
+    mtn.outcomes.lock().expect("lock").insert(
+        payout_id.clone(),
+        kivanta_providers::ProviderOutcome::Successful {
+            provider_reference: "MTN-1".into(),
+        },
+    );
+    let transfer = uuid::Uuid::now_v7();
+    let org: uuid::Uuid = dev_org.parse().expect("org");
+    let proj: uuid::Uuid = project.parse().expect("project");
+    let mut tx = pool.begin().await.expect("tx");
+    for (account, amount) in [("payee_available", -5_000_i64), ("payee_paid_out", 5_000)] {
+        sqlx::query("INSERT INTO ledger_entries (id, transfer_id, environment, account, organization_id, project_id, amount_minor, kind) VALUES ($1, $2, 'sandbox', $3, $4, $5, $6, 'payout_paid')")
+            .bind(uuid::Uuid::now_v7()).bind(transfer).bind(account).bind(org).bind(proj).bind(amount)
+            .execute(&mut *tx).await.expect("entry");
+    }
+    tx.commit().await.expect("commit");
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        "/v1/admin/reconciliation/sandbox/run",
+        Some(&control),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["status"], "mismatch", "{body}");
+    let failed: Vec<&str> = body["data"]["checks"]
+        .as_array()
+        .expect("checks")
+        .iter()
+        .filter(|c| c["outcome"] == "failed")
+        .map(|c| c["key"].as_str().expect("key"))
+        .collect();
+    assert_eq!(failed, vec!["paid_out_matches"]);
+
+    // The worker runs once per day per environment, after 02:00 EAT.
+    sqlx::query("DELETE FROM payout_environment_pauses")
+        .execute(&pool)
+        .await
+        .expect("clear");
+    sqlx::query("DELETE FROM reconciliation_runs")
+        .execute(&pool)
+        .await
+        .expect("clear");
+    let day = (chrono::Utc::now() + chrono::Duration::hours(3)).date_naive();
+    let at =
+        |h: i64| day.and_hms_opt(0, 0, 0).expect("t").and_utc() + chrono::Duration::hours(h - 3);
+    let only_sandbox = |e: Environment| match e {
+        Environment::Sandbox => adapters(),
+        Environment::Live => reconciliation::Mtn {
+            collection: None,
+            payouts: None,
+        },
+    };
+    assert!(
+        reconciliation::run_due(&pool, at(1), only_sandbox)
+            .await
+            .expect("early")
+            .is_empty()
+    );
+    assert_eq!(
+        reconciliation::run_due(&pool, at(3), only_sandbox)
+            .await
+            .expect("run")
+            .len(),
+        1
+    );
+    assert!(
+        reconciliation::run_due(&pool, at(4), only_sandbox)
+            .await
+            .expect("again")
+            .is_empty()
+    );
+}

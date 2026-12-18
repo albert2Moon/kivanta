@@ -352,6 +352,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/reconciliation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Daily reconciliation runs and any environment-wide payout pauses. */
+        get: operations["control_reconciliation"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/reconciliation/{environment}/resume": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Resume an environment's payouts after a reconciliation mismatch is resolved. */
+        post: operations["control_reconciliation_resume"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/reconciliation/{environment}/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reconcile yesterday now (replaces that day's run). A mismatch pauses payouts. */
+        post: operations["control_reconciliation_run"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/risk": {
         parameters: {
             query?: never;
@@ -2227,6 +2278,14 @@ export interface components {
         };
         /** @enum {string} */
         Channel: "email" | "sms";
+        Check: {
+            detail: string;
+            key: string;
+            label: string;
+            outcome: components["schemas"]["CheckOutcome"];
+        };
+        /** @enum {string} */
+        CheckOutcome: "passed" | "failed" | "not_checked" | "skipped";
         ChoosePlanInput: {
             plan: string;
         };
@@ -3196,6 +3255,29 @@ export interface components {
             };
         };
         /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
+        Data_ReconciliationOverview: {
+            data: {
+                pauses: components["schemas"]["EnvironmentPause"][];
+                runs: components["schemas"]["ReconciliationRun"][];
+            };
+        };
+        /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
+        Data_ReconciliationRun: {
+            data: {
+                checks: components["schemas"]["Check"][];
+                environment: components["schemas"]["Environment"];
+                /** Format: date-time */
+                finished_at: string;
+                /** Format: uuid */
+                id: string;
+                /** Format: date */
+                run_date: string;
+                /** Format: date-time */
+                started_at: string;
+                status: components["schemas"]["RunStatus"];
+            };
+        };
+        /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
         Data_RiskOverview: {
             data: {
                 flags: components["schemas"]["RiskFlag"][];
@@ -3973,6 +4055,14 @@ export interface components {
         };
         /** @enum {string} */
         Environment: "sandbox" | "live";
+        EnvironmentPause: {
+            environment: components["schemas"]["Environment"];
+            /** Format: date-time */
+            paused_at: string;
+            reason: string;
+            /** Format: uuid */
+            reconciliation_run_id?: string | null;
+        };
         ErrorBody: {
             error: components["schemas"]["ErrorDetail"];
         };
@@ -4640,6 +4730,23 @@ export interface components {
             checks: components["schemas"]["ReadinessChecks"];
             status: string;
         };
+        ReconciliationOverview: {
+            pauses: components["schemas"]["EnvironmentPause"][];
+            runs: components["schemas"]["ReconciliationRun"][];
+        };
+        ReconciliationRun: {
+            checks: components["schemas"]["Check"][];
+            environment: components["schemas"]["Environment"];
+            /** Format: date-time */
+            finished_at: string;
+            /** Format: uuid */
+            id: string;
+            /** Format: date */
+            run_date: string;
+            /** Format: date-time */
+            started_at: string;
+            status: components["schemas"]["RunStatus"];
+        };
         RegisterInput: {
             email: string;
             full_name: string;
@@ -4749,6 +4856,8 @@ export interface components {
             endpoint: components["schemas"]["WebhookEndpoint"];
             secret: string;
         };
+        /** @enum {string} */
+        RunStatus: "matched" | "mismatch" | "incomplete";
         /**
          * @description Fields for one provider; the others must be left out. Secret fields
          *     (`subscription_key`, `api_key`) may be left out on an update to keep the
@@ -5777,6 +5886,91 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    control_reconciliation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_ReconciliationOverview"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    control_reconciliation_resume: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description `sandbox` or `live` */
+                environment: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    control_reconciliation_run: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description `sandbox` or `live` */
+                environment: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_ReconciliationRun"];
+                };
             };
             404: {
                 headers: {

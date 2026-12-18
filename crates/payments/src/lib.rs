@@ -24,6 +24,7 @@ pub mod overdue;
 pub mod payout_accounts;
 pub mod payouts;
 pub mod provider_credentials;
+pub mod reconciliation;
 pub mod reports;
 pub mod risk;
 pub mod settlement;

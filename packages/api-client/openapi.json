@@ -1209,6 +1209,129 @@
         ]
       }
     },
+    "/v1/admin/reconciliation": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Daily reconciliation runs and any environment-wide payout pauses.",
+        "operationId": "control_reconciliation",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_ReconciliationOverview"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/v1/admin/reconciliation/{environment}/resume": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Resume an environment's payouts after a reconciliation mismatch is resolved.",
+        "operationId": "control_reconciliation_resume",
+        "parameters": [
+          {
+            "name": "environment",
+            "in": "path",
+            "description": "`sandbox` or `live`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/v1/admin/reconciliation/{environment}/run": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Reconcile yesterday now (replaces that day's run). A mismatch pauses payouts.",
+        "operationId": "control_reconciliation_run",
+        "parameters": [
+          {
+            "name": "environment",
+            "in": "path",
+            "description": "`sandbox` or `live`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_ReconciliationRun"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/v1/admin/risk": {
       "get": {
         "tags": [
@@ -8642,6 +8765,38 @@
           "sms"
         ]
       },
+      "Check": {
+        "type": "object",
+        "required": [
+          "key",
+          "label",
+          "outcome",
+          "detail"
+        ],
+        "properties": {
+          "detail": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/CheckOutcome"
+          }
+        }
+      },
+      "CheckOutcome": {
+        "type": "string",
+        "enum": [
+          "passed",
+          "failed",
+          "not_checked",
+          "skipped"
+        ]
+      },
       "ChoosePlanInput": {
         "type": "object",
         "required": [
@@ -11617,6 +11772,87 @@
           }
         }
       },
+      "Data_ReconciliationOverview": {
+        "type": "object",
+        "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "pauses",
+              "runs"
+            ],
+            "properties": {
+              "pauses": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/EnvironmentPause"
+                }
+              },
+              "runs": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ReconciliationRun"
+                }
+              }
+            }
+          }
+        }
+      },
+      "Data_ReconciliationRun": {
+        "type": "object",
+        "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "id",
+              "environment",
+              "run_date",
+              "status",
+              "checks",
+              "started_at",
+              "finished_at"
+            ],
+            "properties": {
+              "checks": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/Check"
+                }
+              },
+              "environment": {
+                "$ref": "#/components/schemas/Environment"
+              },
+              "finished_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "run_date": {
+                "type": "string",
+                "format": "date"
+              },
+              "started_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "status": {
+                "$ref": "#/components/schemas/RunStatus"
+              }
+            }
+          }
+        }
+      },
       "Data_RiskOverview": {
         "type": "object",
         "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
@@ -14123,6 +14359,33 @@
           "live"
         ]
       },
+      "EnvironmentPause": {
+        "type": "object",
+        "required": [
+          "environment",
+          "reason",
+          "paused_at"
+        ],
+        "properties": {
+          "environment": {
+            "$ref": "#/components/schemas/Environment"
+          },
+          "paused_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "reconciliation_run_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
       "ErrorBody": {
         "type": "object",
         "required": [
@@ -16264,6 +16527,69 @@
           }
         }
       },
+      "ReconciliationOverview": {
+        "type": "object",
+        "required": [
+          "pauses",
+          "runs"
+        ],
+        "properties": {
+          "pauses": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EnvironmentPause"
+            }
+          },
+          "runs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReconciliationRun"
+            }
+          }
+        }
+      },
+      "ReconciliationRun": {
+        "type": "object",
+        "required": [
+          "id",
+          "environment",
+          "run_date",
+          "status",
+          "checks",
+          "started_at",
+          "finished_at"
+        ],
+        "properties": {
+          "checks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Check"
+            }
+          },
+          "environment": {
+            "$ref": "#/components/schemas/Environment"
+          },
+          "finished_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "run_date": {
+            "type": "string",
+            "format": "date"
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "status": {
+            "$ref": "#/components/schemas/RunStatus"
+          }
+        }
+      },
       "RegisterInput": {
         "type": "object",
         "required": [
@@ -16596,6 +16922,14 @@
             "type": "string"
           }
         }
+      },
+      "RunStatus": {
+        "type": "string",
+        "enum": [
+          "matched",
+          "mismatch",
+          "incomplete"
+        ]
       },
       "SaveCredentialsInput": {
         "type": "object",

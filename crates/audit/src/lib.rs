@@ -88,6 +88,9 @@ pub mod actions {
     pub const PAYOUT_NEEDS_REVIEW: &str = "payout.needs_review";
     pub const PAYOUTS_PAUSED: &str = "payouts.paused";
     pub const PAYOUTS_RESUMED: &str = "payouts.resumed";
+    pub const RECONCILIATION_MISMATCH: &str = "reconciliation.mismatch";
+    pub const RECONCILIATION_RUN: &str = "reconciliation.run";
+    pub const PAYOUTS_ENVIRONMENT_RESUMED: &str = "payouts.environment_resumed";
     pub const PAYMENT_RECHECK_REQUESTED: &str = "payment.recheck_requested";
     pub const WEBHOOK_REDELIVERY_REQUESTED: &str = "webhook_delivery.redelivery_requested";
     pub const PAYMENT_LINK_CREATED: &str = "payment_link.created";

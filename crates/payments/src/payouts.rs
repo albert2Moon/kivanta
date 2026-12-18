@@ -143,6 +143,16 @@ pub async fn paused_reason(
     organization_id: Uuid,
     environment: Environment,
 ) -> Result<Option<String>> {
+    let platform: Option<String> =
+        sqlx::query_scalar("SELECT reason FROM payout_environment_pauses WHERE environment = $1")
+            .bind(environment)
+            .fetch_optional(&mut *conn)
+            .await?;
+    if platform.is_some() {
+        return Ok(Some(
+            "payouts are paused while Kivanta checks its records with MTN".into(),
+        ));
+    }
     let (staff, hold, flags): (Option<String>, bool, i64) = sqlx::query_as(
         "SELECT o.payouts_paused_reason, o.billing_hold_since IS NOT NULL,
                 (SELECT COUNT(*) FROM risk_flags f
@@ -942,11 +952,17 @@ mod tests {
     fn schedule_is_daily_in_east_africa_time() {
         let hour = rules().scheduled_payout_hour_eat;
         // 05:00 UTC = 08:00 EAT.
-        let before = Utc.with_ymd_and_hms(2026, 12, 18, 5, 0, 0).unwrap();
+        let before = Utc
+            .with_ymd_and_hms(2026, 12, 18, 5, 0, 0)
+            .single()
+            .expect("valid");
         let next = next_scheduled_at(before);
         assert_eq!(
             next,
-            Utc.with_ymd_and_hms(2026, 12, 18, 0, 0, 0).unwrap() + Duration::hours(hour - 3)
+            Utc.with_ymd_and_hms(2026, 12, 18, 0, 0, 0)
+                .single()
+                .expect("valid")
+                + Duration::hours(hour - 3)
         );
         assert_eq!(next_scheduled_at(next), next + Duration::days(1));
     }
