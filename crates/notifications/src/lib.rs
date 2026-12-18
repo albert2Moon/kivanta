@@ -6,14 +6,16 @@
 //!   therefore never roll back or block a payment.
 //! - Delivery goes through the [`EmailSender`] / [`SmsSender`] traits so providers
 //!   can be swapped per country or per channel.
-//! - Usage is billed against organization-owned **credits**, purchased separately
-//!   per [`CreditKind`] and optionally allocated to projects. Credit accounting is
-//!   planned (tables `credit_accounts`, `credit_transactions`, `credit_allocations`)
-//!   and is not implemented in this phase; balances will be integer unit counts.
+//! - Usage is billed against organisation-owned **credits** ([`credits`]),
+//!   bought in fixed bundles per [`CreditKind`]; see [`messages`].
 //!
-//! Only [`LogSender`] exists today: it records that a message *would* be sent and
-//! delivers nothing. It is refused outside development/test by the worker.
+//! Senders: [`smtp::SmtpSender`] for email, [`africastalking::AfricasTalkingSms`]
+//! for SMS, and [`LogSender`], which delivers nothing and is refused outside
+//! development and test.
 
+pub mod africastalking;
+pub mod credits;
+pub mod messages;
 pub mod smtp;
 
 use async_trait::async_trait;
@@ -64,8 +66,12 @@ pub enum NotificationError {
     InvalidRecipient,
     #[error("insufficient {0} credits")]
     InsufficientCredits(CreditKind),
+    /// Refused for good; the message will not be retried.
     #[error("provider error: {0}")]
     Provider(String),
+    /// A temporary problem (network, provider outage); try again later.
+    #[error("temporary provider error: {0}")]
+    Temporary(String),
 }
 
 #[async_trait]

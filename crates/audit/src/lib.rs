@@ -67,6 +67,9 @@ pub mod actions {
     pub const PROJECT_RESTORED: &str = "project.restored";
     pub const INVOICE_CREATED: &str = "invoice.created";
     pub const INVOICE_VOIDED: &str = "invoice.voided";
+    pub const CREDIT_BUNDLE_PURCHASED: &str = "credit_bundle.purchase_started";
+    pub const MESSAGE_SENT: &str = "message.queued";
+    pub const NOTIFICATION_SETTINGS_UPDATED: &str = "notification_settings.updated";
     pub const PAYMENT_REQUESTED: &str = "payment.requested";
     pub const PAYMENT_LINK_CREATED: &str = "payment_link.created";
     pub const PAYMENT_LINK_ENABLED: &str = "payment_link.enabled";

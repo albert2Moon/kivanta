@@ -1787,6 +1787,118 @@
         ]
       }
     },
+    "/v1/messages": {
+      "post": {
+        "tags": [
+          "notifications"
+        ],
+        "summary": "Send an SMS or email. Uses the organisation's credits for the key's\nenvironment (a test key uses test credits and the provider's sandbox).\nThe response is `queued`; poll `GET /v1/messages/{id}` for delivery.",
+        "operationId": "messages_send",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SendMessageInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_Message"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Not enough credits",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "api_key": []
+          }
+        ]
+      }
+    },
+    "/v1/messages/{message_id}": {
+      "get": {
+        "tags": [
+          "notifications"
+        ],
+        "operationId": "messages_get",
+        "parameters": [
+          {
+            "name": "message_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_MessageDetail"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "api_key": []
+          }
+        ]
+      }
+    },
     "/v1/onboarding": {
       "get": {
         "tags": [
@@ -2462,6 +2574,254 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/v1/organizations/{organization_id}/credits": {
+      "get": {
+        "tags": [
+          "notifications"
+        ],
+        "operationId": "credits_overview",
+        "parameters": [
+          {
+            "name": "organization_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_CreditsOverview"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/v1/organizations/{organization_id}/credits/purchases": {
+      "get": {
+        "tags": [
+          "notifications"
+        ],
+        "operationId": "credits_purchases",
+        "parameters": [
+          {
+            "name": "organization_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_Vec_CreditPurchase"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "notifications"
+        ],
+        "summary": "Buy a bundle: a mobile money prompt is sent to `phone`. Credits are added\nonly when the provider confirms the payment. Requires an `Idempotency-Key`\nheader, so a repeated submission is not charged twice.",
+        "operationId": "credits_buy",
+        "parameters": [
+          {
+            "name": "organization_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BuyBundleInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Replay",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_CreditPurchase"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_CreditPurchase"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/v1/organizations/{organization_id}/credits/purchases/{purchase_id}": {
+      "get": {
+        "tags": [
+          "notifications"
+        ],
+        "operationId": "credits_purchase",
+        "parameters": [
+          {
+            "name": "organization_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "purchase_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_CreditPurchase"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/v1/organizations/{organization_id}/credits/transactions": {
+      "get": {
+        "tags": [
+          "notifications"
+        ],
+        "operationId": "credits_history",
+        "parameters": [
+          {
+            "name": "organization_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_Vec_CreditTransaction"
                 }
               }
             }
@@ -3156,6 +3516,321 @@
             }
           },
           "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/v1/organizations/{organization_id}/messages": {
+      "get": {
+        "tags": [
+          "notifications"
+        ],
+        "summary": "Messages of the organisation, newest first (all sources and environments).",
+        "operationId": "messages_list",
+        "parameters": [
+          {
+            "name": "organization_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "channel",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "$ref": "#/components/schemas/Channel"
+                }
+              ]
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "$ref": "#/components/schemas/MessageStatus"
+                }
+              ]
+            }
+          },
+          {
+            "name": "project_id",
+            "in": "query",
+            "description": "Only this project's messages (developer pages).",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1–100, default 50.",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "description": "Only messages created before this time (paging).",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "date-time"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_Vec_Message"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "notifications"
+        ],
+        "operationId": "messages_send_dashboard",
+        "parameters": [
+          {
+            "name": "organization_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SendMessageInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_Message"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Not enough credits",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/v1/organizations/{organization_id}/messages/{message_id}": {
+      "get": {
+        "tags": [
+          "notifications"
+        ],
+        "operationId": "messages_detail",
+        "parameters": [
+          {
+            "name": "organization_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "message_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_MessageDetail"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/v1/organizations/{organization_id}/notification-settings": {
+      "get": {
+        "tags": [
+          "notifications"
+        ],
+        "operationId": "notification_settings_get",
+        "parameters": [
+          {
+            "name": "organization_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_NotificationSettings"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "notifications"
+        ],
+        "operationId": "notification_settings_update",
+        "parameters": [
+          {
+            "name": "organization_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NotificationSettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_NotificationSettings"
+                }
+              }
+            }
+          },
+          "403": {
             "description": "",
             "content": {
               "application/json": {
@@ -5063,6 +5738,30 @@
         ]
       }
     },
+    "/v1/provider-callbacks/africastalking/sms": {
+      "post": {
+        "tags": [
+          "notifications"
+        ],
+        "summary": "Africa's Talking delivery report (form encoded: `id`, `status`,\n`failureReason`). Reports are unsigned, so they only change the shown status\nof a message that was sent, never credits. Always answers 200.",
+        "operationId": "sms_delivery_report",
+        "requestBody": {
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        }
+      }
+    },
     "/v1/provider-callbacks/{provider}": {
       "post": {
         "tags": [
@@ -5585,6 +6284,27 @@
           }
         }
       },
+      "Balances": {
+        "type": "object",
+        "required": [
+          "environment",
+          "sms",
+          "email"
+        ],
+        "properties": {
+          "email": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "environment": {
+            "$ref": "#/components/schemas/Environment"
+          },
+          "sms": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
       "Branch": {
         "type": "object",
         "required": [
@@ -5666,6 +6386,37 @@
           }
         }
       },
+      "Bundle": {
+        "type": "object",
+        "description": "A fixed pack of credits. Prices come from `config/credit-bundles.json`.",
+        "required": [
+          "code",
+          "kind",
+          "credits",
+          "amount_minor"
+        ],
+        "properties": {
+          "amount_minor": {
+            "type": "integer",
+            "format": "int64",
+            "description": "UGX, whole shillings."
+          },
+          "code": {
+            "type": "string",
+            "description": "e.g. `sms_500`."
+          },
+          "credits": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/CreditKind"
+          }
+        }
+      },
       "BusinessRegistrationType": {
         "type": "string",
         "enum": [
@@ -5675,6 +6426,23 @@
           "ngo",
           "other"
         ]
+      },
+      "BuyBundleInput": {
+        "type": "object",
+        "required": [
+          "bundle",
+          "phone"
+        ],
+        "properties": {
+          "bundle": {
+            "type": "string",
+            "description": "A bundle code from the overview, e.g. `sms_500`."
+          },
+          "phone": {
+            "type": "string",
+            "description": "The mobile money number that pays."
+          }
+        }
       },
       "ChangeRoleInput": {
         "type": "object",
@@ -5686,6 +6454,13 @@
             "$ref": "#/components/schemas/AssignableRole"
           }
         }
+      },
+      "Channel": {
+        "type": "string",
+        "enum": [
+          "email",
+          "sms"
+        ]
       },
       "CreateApiKeyInput": {
         "type": "object",
@@ -5905,6 +6680,143 @@
           },
           "secret": {
             "type": "string"
+          }
+        }
+      },
+      "CreditKind": {
+        "type": "string",
+        "enum": [
+          "email",
+          "sms"
+        ]
+      },
+      "CreditPurchase": {
+        "type": "object",
+        "required": [
+          "id",
+          "environment",
+          "bundle_code",
+          "kind",
+          "credits",
+          "amount_minor",
+          "currency",
+          "payment_id",
+          "payment_status",
+          "status",
+          "created_at"
+        ],
+        "properties": {
+          "amount_minor": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "bundle_code": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "credited_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "credits": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "environment": {
+            "$ref": "#/components/schemas/Environment"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/CreditKind"
+          },
+          "payment_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "payment_status": {
+            "$ref": "#/components/schemas/PaymentStatus",
+            "description": "The payment's status: credits are added when it is `succeeded`."
+          },
+          "status": {
+            "type": "string",
+            "description": "`awaiting_payment` or `credited`."
+          }
+        }
+      },
+      "CreditTransaction": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "delta",
+          "reason",
+          "created_at"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "delta": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Positive for purchases and refunds, negative for messages."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/CreditKind"
+          },
+          "message_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "purchase_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "reason": {
+            "type": "string",
+            "description": "`purchase`, `message` or `refund`."
+          }
+        }
+      },
+      "CreditsOverview": {
+        "type": "object",
+        "required": [
+          "balances",
+          "bundles"
+        ],
+        "properties": {
+          "balances": {
+            "$ref": "#/components/schemas/Balances"
+          },
+          "bundles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Bundle"
+            },
+            "description": "The bundles on sale."
           }
         }
       },
@@ -6274,6 +7186,108 @@
           }
         }
       },
+      "Data_CreditPurchase": {
+        "type": "object",
+        "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "id",
+              "environment",
+              "bundle_code",
+              "kind",
+              "credits",
+              "amount_minor",
+              "currency",
+              "payment_id",
+              "payment_status",
+              "status",
+              "created_at"
+            ],
+            "properties": {
+              "amount_minor": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "bundle_code": {
+                "type": "string"
+              },
+              "created_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "credited_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              },
+              "credits": {
+                "type": "integer",
+                "format": "int32"
+              },
+              "currency": {
+                "type": "string"
+              },
+              "environment": {
+                "$ref": "#/components/schemas/Environment"
+              },
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "kind": {
+                "$ref": "#/components/schemas/CreditKind"
+              },
+              "payment_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "payment_status": {
+                "$ref": "#/components/schemas/PaymentStatus",
+                "description": "The payment's status: credits are added when it is `succeeded`."
+              },
+              "status": {
+                "type": "string",
+                "description": "`awaiting_payment` or `credited`."
+              }
+            }
+          }
+        }
+      },
+      "Data_CreditsOverview": {
+        "type": "object",
+        "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "balances",
+              "bundles"
+            ],
+            "properties": {
+              "balances": {
+                "$ref": "#/components/schemas/Balances"
+              },
+              "bundles": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/Bundle"
+                },
+                "description": "The bundles on sale."
+              }
+            }
+          }
+        }
+      },
       "Data_DailyReport": {
         "type": "object",
         "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
@@ -6549,6 +7563,140 @@
               },
               "user": {
                 "$ref": "#/components/schemas/User"
+              }
+            }
+          }
+        }
+      },
+      "Data_Message": {
+        "type": "object",
+        "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "description": "A message as shown to API clients and the dashboard. The recipient is masked.",
+            "required": [
+              "id",
+              "environment",
+              "source",
+              "channel",
+              "recipient",
+              "body",
+              "credits",
+              "status",
+              "created_at",
+              "updated_at"
+            ],
+            "properties": {
+              "body": {
+                "type": "string"
+              },
+              "channel": {
+                "$ref": "#/components/schemas/Channel"
+              },
+              "created_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "credits": {
+                "type": "integer",
+                "format": "int32",
+                "description": "Credits used: one per email, one per SMS segment."
+              },
+              "environment": {
+                "$ref": "#/components/schemas/Environment"
+              },
+              "failure_reason": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "payment_id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid"
+              },
+              "recipient": {
+                "type": "string",
+                "description": "Masked, e.g. `256*******456` or `j***@example.com`."
+              },
+              "source": {
+                "$ref": "#/components/schemas/MessageSource"
+              },
+              "status": {
+                "$ref": "#/components/schemas/MessageStatus"
+              },
+              "subject": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "updated_at": {
+                "type": "string",
+                "format": "date-time"
+              }
+            }
+          }
+        }
+      },
+      "Data_MessageDetail": {
+        "type": "object",
+        "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Message"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "events"
+                ],
+                "properties": {
+                  "events": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/components/schemas/MessageEvent"
+                    },
+                    "description": "Oldest first."
+                  }
+                }
+              }
+            ]
+          }
+        }
+      },
+      "Data_NotificationSettings": {
+        "type": "object",
+        "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "sms_receipts"
+            ],
+            "properties": {
+              "sms_receipts": {
+                "type": "boolean",
+                "description": "Text the payer a receipt when a dashboard, link or QR payment succeeds.\nEach receipt uses one SMS credit."
               }
             }
           }
@@ -7702,6 +8850,141 @@
           }
         }
       },
+      "Data_Vec_CreditPurchase": {
+        "type": "object",
+        "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "environment",
+                "bundle_code",
+                "kind",
+                "credits",
+                "amount_minor",
+                "currency",
+                "payment_id",
+                "payment_status",
+                "status",
+                "created_at"
+              ],
+              "properties": {
+                "amount_minor": {
+                  "type": "integer",
+                  "format": "int64"
+                },
+                "bundle_code": {
+                  "type": "string"
+                },
+                "created_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "credited_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                },
+                "credits": {
+                  "type": "integer",
+                  "format": "int32"
+                },
+                "currency": {
+                  "type": "string"
+                },
+                "environment": {
+                  "$ref": "#/components/schemas/Environment"
+                },
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "kind": {
+                  "$ref": "#/components/schemas/CreditKind"
+                },
+                "payment_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "payment_status": {
+                  "$ref": "#/components/schemas/PaymentStatus",
+                  "description": "The payment's status: credits are added when it is `succeeded`."
+                },
+                "status": {
+                  "type": "string",
+                  "description": "`awaiting_payment` or `credited`."
+                }
+              }
+            }
+          }
+        }
+      },
+      "Data_Vec_CreditTransaction": {
+        "type": "object",
+        "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "kind",
+                "delta",
+                "reason",
+                "created_at"
+              ],
+              "properties": {
+                "created_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "delta": {
+                  "type": "integer",
+                  "format": "int32",
+                  "description": "Positive for purchases and refunds, negative for messages."
+                },
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "kind": {
+                  "$ref": "#/components/schemas/CreditKind"
+                },
+                "message_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid"
+                },
+                "purchase_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid"
+                },
+                "reason": {
+                  "type": "string",
+                  "description": "`purchase`, `message` or `refund`."
+                }
+              }
+            }
+          }
+        }
+      },
       "Data_Vec_DeadEvent": {
         "type": "object",
         "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
@@ -8048,6 +9331,91 @@
                 "user_id": {
                   "type": "string",
                   "format": "uuid"
+                }
+              }
+            }
+          }
+        }
+      },
+      "Data_Vec_Message": {
+        "type": "object",
+        "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "A message as shown to API clients and the dashboard. The recipient is masked.",
+              "required": [
+                "id",
+                "environment",
+                "source",
+                "channel",
+                "recipient",
+                "body",
+                "credits",
+                "status",
+                "created_at",
+                "updated_at"
+              ],
+              "properties": {
+                "body": {
+                  "type": "string"
+                },
+                "channel": {
+                  "$ref": "#/components/schemas/Channel"
+                },
+                "created_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "credits": {
+                  "type": "integer",
+                  "format": "int32",
+                  "description": "Credits used: one per email, one per SMS segment."
+                },
+                "environment": {
+                  "$ref": "#/components/schemas/Environment"
+                },
+                "failure_reason": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "payment_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid"
+                },
+                "recipient": {
+                  "type": "string",
+                  "description": "Masked, e.g. `256*******456` or `j***@example.com`."
+                },
+                "source": {
+                  "$ref": "#/components/schemas/MessageSource"
+                },
+                "status": {
+                  "$ref": "#/components/schemas/MessageStatus"
+                },
+                "subject": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "updated_at": {
+                  "type": "string",
+                  "format": "date-time"
                 }
               }
             }
@@ -9617,6 +10985,140 @@
           }
         }
       },
+      "Message": {
+        "type": "object",
+        "description": "A message as shown to API clients and the dashboard. The recipient is masked.",
+        "required": [
+          "id",
+          "environment",
+          "source",
+          "channel",
+          "recipient",
+          "body",
+          "credits",
+          "status",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "body": {
+            "type": "string"
+          },
+          "channel": {
+            "$ref": "#/components/schemas/Channel"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "credits": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Credits used: one per email, one per SMS segment."
+          },
+          "environment": {
+            "$ref": "#/components/schemas/Environment"
+          },
+          "failure_reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "payment_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "recipient": {
+            "type": "string",
+            "description": "Masked, e.g. `256*******456` or `j***@example.com`."
+          },
+          "source": {
+            "$ref": "#/components/schemas/MessageSource"
+          },
+          "status": {
+            "$ref": "#/components/schemas/MessageStatus"
+          },
+          "subject": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "MessageDetail": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Message"
+          },
+          {
+            "type": "object",
+            "required": [
+              "events"
+            ],
+            "properties": {
+              "events": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/MessageEvent"
+                },
+                "description": "Oldest first."
+              }
+            }
+          }
+        ]
+      },
+      "MessageEvent": {
+        "type": "object",
+        "required": [
+          "status",
+          "created_at"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "detail": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "$ref": "#/components/schemas/MessageStatus"
+          }
+        }
+      },
+      "MessageSource": {
+        "type": "string",
+        "enum": [
+          "api",
+          "dashboard",
+          "receipt"
+        ]
+      },
+      "MessageStatus": {
+        "type": "string",
+        "enum": [
+          "queued",
+          "sent",
+          "delivered",
+          "failed"
+        ]
+      },
       "Money": {
         "type": "object",
         "description": "An amount in the currency's minor unit (e.g. UGX 5,000 is `amount_minor = 5000`).",
@@ -9631,6 +11133,18 @@
           },
           "currency": {
             "$ref": "#/components/schemas/Currency"
+          }
+        }
+      },
+      "NotificationSettings": {
+        "type": "object",
+        "required": [
+          "sms_receipts"
+        ],
+        "properties": {
+          "sms_receipts": {
+            "type": "boolean",
+            "description": "Text the payer a receipt when a dashboard, link or QR payment succeeds.\nEach receipt uses one SMS credit."
           }
         }
       },
@@ -10151,7 +11665,8 @@
         "enum": [
           "api",
           "dashboard",
-          "payment_link"
+          "payment_link",
+          "bundle"
         ]
       },
       "PaymentStatus": {
@@ -10623,6 +12138,34 @@
             "propertyNames": {
               "type": "string"
             }
+          }
+        }
+      },
+      "SendMessageInput": {
+        "type": "object",
+        "required": [
+          "channel",
+          "to",
+          "body"
+        ],
+        "properties": {
+          "body": {
+            "type": "string",
+            "description": "1–1600 characters. Long SMS use several credits (one per segment)."
+          },
+          "channel": {
+            "$ref": "#/components/schemas/Channel"
+          },
+          "subject": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Email only; 1–150 characters."
+          },
+          "to": {
+            "type": "string",
+            "description": "A Ugandan mobile number for SMS, an email address for email."
           }
         }
       },
@@ -11252,6 +12795,10 @@
     {
       "name": "public",
       "description": "Public checkout for payment links (no authentication)"
+    },
+    {
+      "name": "notifications",
+      "description": "SMS and email messages, credit bundles and receipts"
     },
     {
       "name": "verification",

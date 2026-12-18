@@ -150,7 +150,7 @@ pub async fn list(
     access.require(Permission::TransactionsRead)?;
     Ok(sqlx::query_as::<_, PaymentRow>(&format!(
         "SELECT {COLUMNS} FROM payments
-          WHERE organization_id = $1 AND project_id IS NULL
+          WHERE organization_id = $1 AND project_id IS NULL AND source <> 'bundle'
             AND ($2::uuid IS NULL OR branch_id = $2)
             AND ($3::text IS NULL OR status = $3)
             AND ($4::timestamptz IS NULL OR created_at < $4)
@@ -175,7 +175,7 @@ pub async fn detail(
 ) -> Result<PaymentDetail> {
     access.require(Permission::TransactionsRead)?;
     let row = sqlx::query_as::<_, PaymentRow>(&format!(
-        "SELECT {COLUMNS} FROM payments WHERE id = $1 AND organization_id = $2 AND project_id IS NULL"
+        "SELECT {COLUMNS} FROM payments WHERE id = $1 AND organization_id = $2 AND project_id IS NULL AND source <> 'bundle'"
     ))
     .bind(payment_id)
     .bind(access.organization_id)
@@ -216,7 +216,7 @@ pub async fn summary(pool: &PgPool, access: &MembershipAccess) -> Result<Payment
            COUNT(*) FILTER (WHERE status IN ('succeeded', 'failed', 'expired')
              AND created_at > now() - interval '7 days') AS finished_7d
          FROM payments, today
-         WHERE organization_id = $1 AND project_id IS NULL AND environment = $2
+         WHERE organization_id = $1 AND project_id IS NULL AND source <> 'bundle' AND environment = $2
          GROUP BY today.d",
     )
     .bind(access.organization_id)

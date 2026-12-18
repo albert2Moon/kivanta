@@ -7,7 +7,7 @@ _Last updated: 2026-12-18._
 
 ## Current stage
 
-**Stage 5 (payments): steps 1 to 3 done for MTN; next is step 4, notifications and SMS/email bundles (needs an SMS provider and pricing).** MTN sandbox access exists; Airtel's does not yet.
+**Stage 5 (payments): steps 1 to 4 done for MTN and Africa's Talking; next is step 5, the Control tools for payments.** MTN sandbox access exists; Airtel's does not yet.
 Stage 4 is done in the repository; the first production server is not set up yet.
 
 Work goes **one workspace at a time**: finish one before touching the next.
@@ -104,7 +104,9 @@ MTN MoMo sandbox access exists since 2026-12-18; Airtel Money is still blocked. 
 3. Business features: request a payment, transactions, payment links, QR codes per branch, invoices, reports.
    - **Done (2026-12-19):** request a payment from the dashboard; Transactions with branch and status filters and KPIs (collected today, 7-day success rate, awaiting approval); payment links (fixed or customer-entered amount) with a public checkout at `/pay/<slug>`; one open-amount QR code per branch. A business works in test mode (MTN sandbox) until verified, then live. Dashboard requests and link changes are audited.
    - **Done (2026-12-19):** invoices (numbered per business, line items, due date, own payment link and QR, WhatsApp share, void), marked paid in the same transaction as the provider-confirmed payment; reports with daily totals in Kampala time and a CSV export (payers masked, spreadsheet formulas defused).
-4. Notifications, and SMS and email credit bundles (needs an SMS provider and pricing).
+4. Notifications, and SMS and email credit bundles.
+   - **Done (2026-12-19):** SMS through Africa's Talking (built and tested against a local fake; the real-sandbox test, `cargo test -p kivanta-notifications --test africastalking_sandbox -- --ignored`, does not pass yet: on 2026-12-19 the sandbox refused the configured key with 403), email through the existing SMTP sender. Fixed bundles bought with MTN MoMo through the payment engine; credits are added in the same transaction in which the provider confirms the payment. Bundle prices are **placeholders** in `config/credit-bundles.json`: set real prices before launch. Balances with a full ledger, kept apart for test and live; a debit never takes a balance below zero; a message the provider refuses is refunded. `POST /v1/messages` for developers; Notifications pages with a Submitted → Accepted → Delivered step trail; optional SMS receipts to payers. Test-mode email only goes to the organisation's own team.
+   - Not yet: templates, customer reminders, allocating credits to projects, live Africa's Talking credentials and sender ID.
 5. Control: providers, transactions, webhooks, notifications, credits, billing, risk.
 
 A payment is only marked successful when the provider confirms it.

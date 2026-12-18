@@ -42,6 +42,10 @@ Real values are never committed. `.env` files are git-ignored; `.env.example` fi
 | `MTN_MOMO_SUBSCRIPTION_KEY` | api, worker | unset (adapter off) | Collection product key (`Ocp-Apim-Subscription-Key`). Secret |
 | `MTN_MOMO_API_USER` / `MTN_MOMO_API_KEY` | api, worker | unset | Sandbox: created by `cargo run -p kivanta-providers --example mtn_sandbox_setup`. Live: issued by MTN. Secret |
 | `MTN_MOMO_TARGET_ENVIRONMENT` | api, worker | `sandbox` | `sandbox`, or the live market such as `mtnuganda` |
+| `AFRICASTALKING_USERNAME` | worker | unset (SMS off) | `sandbox` for the sandbox, else your Africa's Talking app username |
+| `AFRICASTALKING_API_KEY` | worker | unset | API key of that app. Secret |
+| `AFRICASTALKING_SENDER_ID` | worker | account default | Registered sender ID or short code (live only) |
+| `AFRICASTALKING_BASE_URL` | worker | from username | Override for tests |
 | `MTN_MOMO_BASE_URL` | api, worker | `https://sandbox.momodeveloper.mtn.com` | Live base URL comes from MTN |
 | `MTN_MOMO_CALLBACK_URL` | api, worker | unset | Optional. Callbacks are unsigned and only trigger a status query |
 

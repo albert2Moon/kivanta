@@ -16,6 +16,15 @@ use uuid::Uuid;
 
 use crate::emails::{self, Recipient};
 
+/// The configured email transport.
+pub fn email_sender(config: &WorkerConfig) -> anyhow::Result<Arc<dyn EmailSender>> {
+    Ok(match &config.email.transport {
+        EmailTransport::Smtp(smtp) => Arc::new(SmtpSender::new(smtp, &config.email.from)?),
+        // Configuration refuses the log transport in production.
+        EmailTransport::Log => Arc::new(LogSender),
+    })
+}
+
 #[async_trait]
 pub trait Handler: Send + Sync {
     async fn handle(&self, event: &ClaimedEvent) -> anyhow::Result<()>;
@@ -27,11 +36,7 @@ pub struct Registry {
 
 impl Registry {
     pub fn new(config: &WorkerConfig, pool: PgPool) -> anyhow::Result<Self> {
-        let sender: Arc<dyn EmailSender> = match &config.email.transport {
-            EmailTransport::Smtp(smtp) => Arc::new(SmtpSender::new(smtp, &config.email.from)?),
-            // Configuration refuses the log transport in production.
-            EmailTransport::Log => Arc::new(LogSender),
-        };
+        let sender = email_sender(config)?;
         let mailer = Arc::new(Mailer {
             pool,
             sender,

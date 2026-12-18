@@ -70,7 +70,7 @@ impl EmailSender for SmtpSender {
             .transport
             .send(email)
             .await
-            .map_err(|e| NotificationError::Provider(format!("SMTP send failed: {e}")))?;
+            .map_err(|e| NotificationError::Temporary(format!("SMTP send failed: {e}")))?;
         tracing::info!(to = %mask_email(&message.to), code = %response.code(), "email accepted by SMTP server");
         Ok(DeliveryReceipt {
             provider: "smtp",

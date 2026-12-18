@@ -3,6 +3,7 @@
 //! Runs independently of the API and of any browser request:
 //! - **outbox processor**: delivers events written transactionally by the API,
 //! - **payments**: checks pending payments with their provider and sends webhooks,
+//! - **messages**: sends queued SMS and email to the provider,
 //! - **scheduler**: periodic maintenance (session cleanup),
 //! - **health server** (optional): `/health` and `/ready` for orchestrators.
 //!
@@ -12,6 +13,7 @@
 mod emails;
 mod handlers;
 mod health;
+mod messages;
 mod payments;
 mod processor;
 mod scheduler;
@@ -71,6 +73,12 @@ async fn main() -> anyhow::Result<()> {
         pool.clone(),
         config.clone(),
         providers,
+        shutdown.clone(),
+    ));
+    tasks.spawn(messages::run(
+        pool.clone(),
+        config.clone(),
+        messages::Senders::new(&config)?,
         shutdown.clone(),
     ));
     tasks.spawn(payments::deliver(

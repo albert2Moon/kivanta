@@ -51,6 +51,8 @@ text_enum! {
         Dashboard => "dashboard",
         /// A customer, through a payment link or a branch QR code.
         PaymentLink => "payment_link",
+        /// An SMS or email credit bundle bought from Kivanta.
+        Bundle => "bundle",
     }
 }
 
@@ -150,7 +152,7 @@ pub(crate) struct PaymentRow {
     pub organization_id: Uuid,
     pub project_id: Option<Uuid>,
     pub environment: Environment,
-    source: PaymentSource,
+    pub source: PaymentSource,
     branch_id: Option<Uuid>,
     payment_link_id: Option<Uuid>,
     request_hash: Vec<u8>,
@@ -499,6 +501,28 @@ async fn transition(
         && let Some(link_id) = updated.payment_link_id
     {
         crate::invoices::settle(&mut tx, link_id, updated.id).await?;
+    }
+    if to == PaymentStatus::Succeeded {
+        match updated.source {
+            PaymentSource::Bundle => crate::credits::grant(&mut tx, updated.id).await?,
+            PaymentSource::Dashboard | PaymentSource::PaymentLink => {
+                let reference = updated
+                    .provider_reference
+                    .clone()
+                    .unwrap_or_else(|| updated.id.simple().to_string()[..8].to_owned());
+                kivanta_notifications::messages::queue_payment_receipt(
+                    &mut tx,
+                    updated.organization_id,
+                    updated.environment,
+                    updated.id,
+                    &updated.payer_msisdn,
+                    updated.amount_minor,
+                    &reference,
+                )
+                .await?;
+            }
+            PaymentSource::Api => {}
+        }
     }
     tx.commit().await?;
     tracing::info!(payment_id = %row.id, from = %row.status, to = %to, "payment status changed");

@@ -69,7 +69,7 @@ pub async fn daily(
               p AS (
                 SELECT (created_at AT TIME ZONE 'Africa/Kampala')::date AS date, status, amount_minor
                   FROM payments
-                 WHERE organization_id = $1 AND project_id IS NULL AND environment = $2
+                 WHERE organization_id = $1 AND project_id IS NULL AND source <> 'bundle' AND environment = $2
                    AND created_at >= ($3::date::timestamp AT TIME ZONE 'Africa/Kampala')
                    AND created_at < (($4::date + 1)::timestamp AT TIME ZONE 'Africa/Kampala'))
          SELECT days.date,
@@ -126,7 +126,7 @@ pub async fn transactions_csv(
         "SELECT p.created_at, p.id, p.description, p.payer_msisdn, p.amount_minor, p.status,
                 p.source, b.name AS branch, p.provider_reference, p.failure_reason
            FROM payments p LEFT JOIN branches b ON b.id = p.branch_id
-          WHERE p.organization_id = $1 AND p.project_id IS NULL AND p.environment = $2
+          WHERE p.organization_id = $1 AND p.project_id IS NULL AND p.source <> 'bundle' AND p.environment = $2
             AND p.created_at >= ($3::date::timestamp AT TIME ZONE 'Africa/Kampala')
             AND p.created_at < (($4::date + 1)::timestamp AT TIME ZONE 'Africa/Kampala')
           ORDER BY p.created_at",

@@ -557,6 +557,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send an SMS or email. Uses the organisation's credits for the key's
+         *     environment (a test key uses test credits and the provider's sandbox).
+         *     The response is `queued`; poll `GET /v1/messages/{id}` for delivery.
+         */
+        post: operations["messages_send"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/messages/{message_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["messages_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/onboarding": {
         parameters: {
             query?: never;
@@ -712,6 +749,75 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/organizations/{organization_id}/credits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["credits_overview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/organizations/{organization_id}/credits/purchases": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["credits_purchases"];
+        put?: never;
+        /**
+         * Buy a bundle: a mobile money prompt is sent to `phone`. Credits are added
+         *     only when the provider confirms the payment. Requires an `Idempotency-Key`
+         *     header, so a repeated submission is not charged twice.
+         */
+        post: operations["credits_buy"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/organizations/{organization_id}/credits/purchases/{purchase_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["credits_purchase"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/organizations/{organization_id}/credits/transactions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["credits_history"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/organizations/{organization_id}/invitations": {
         parameters: {
             query?: never;
@@ -844,6 +950,55 @@ export interface paths {
         head?: never;
         /** Change a member's role. The owner's role and your own can't be changed. */
         patch: operations["organizations_change_member_role"];
+        trace?: never;
+    };
+    "/v1/organizations/{organization_id}/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Messages of the organisation, newest first (all sources and environments). */
+        get: operations["messages_list"];
+        put?: never;
+        post: operations["messages_send_dashboard"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/organizations/{organization_id}/messages/{message_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["messages_detail"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/organizations/{organization_id}/notification-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["notification_settings_get"];
+        put: operations["notification_settings_update"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/v1/organizations/{organization_id}/payment-links": {
@@ -1238,6 +1393,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/provider-callbacks/africastalking/sms": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Africa's Talking delivery report (form encoded: `id`, `status`,
+         *     `failureReason`). Reports are unsigned, so they only change the shown status
+         *     of a message that was sent, never credits. Always answers 200.
+         */
+        post: operations["sms_delivery_report"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/provider-callbacks/{provider}": {
         parameters: {
             query?: never;
@@ -1409,6 +1585,13 @@ export interface components {
             token: string;
             user: components["schemas"]["User"];
         };
+        Balances: {
+            /** Format: int32 */
+            email: number;
+            environment: components["schemas"]["Environment"];
+            /** Format: int32 */
+            sms: number;
+        };
         Branch: {
             /** Format: date-time */
             archived_at?: string | null;
@@ -1431,11 +1614,33 @@ export interface components {
         BranchStatusInput: {
             status: components["schemas"]["BranchStatus"];
         };
+        /** @description A fixed pack of credits. Prices come from `config/credit-bundles.json`. */
+        Bundle: {
+            /**
+             * Format: int64
+             * @description UGX, whole shillings.
+             */
+            amount_minor: number;
+            /** @description e.g. `sms_500`. */
+            code: string;
+            /** Format: int32 */
+            credits: number;
+            currency?: string;
+            kind: components["schemas"]["CreditKind"];
+        };
         /** @enum {string} */
         BusinessRegistrationType: "sole_proprietorship" | "partnership" | "limited_company" | "ngo" | "other";
+        BuyBundleInput: {
+            /** @description A bundle code from the overview, e.g. `sms_500`. */
+            bundle: string;
+            /** @description The mobile money number that pays. */
+            phone: string;
+        };
         ChangeRoleInput: {
             role: components["schemas"]["AssignableRole"];
         };
+        /** @enum {string} */
+        Channel: "email" | "sms";
         CreateApiKeyInput: {
             environment: components["schemas"]["Environment"];
             name: string;
@@ -1500,6 +1705,53 @@ export interface components {
         CreatedEndpoint: {
             endpoint: components["schemas"]["WebhookEndpoint"];
             secret: string;
+        };
+        /** @enum {string} */
+        CreditKind: "email" | "sms";
+        CreditPurchase: {
+            /** Format: int64 */
+            amount_minor: number;
+            bundle_code: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            credited_at?: string | null;
+            /** Format: int32 */
+            credits: number;
+            currency: string;
+            environment: components["schemas"]["Environment"];
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["CreditKind"];
+            /** Format: uuid */
+            payment_id: string;
+            /** @description The payment's status: credits are added when it is `succeeded`. */
+            payment_status: components["schemas"]["PaymentStatus"];
+            /** @description `awaiting_payment` or `credited`. */
+            status: string;
+        };
+        CreditTransaction: {
+            /** Format: date-time */
+            created_at: string;
+            /**
+             * Format: int32
+             * @description Positive for purchases and refunds, negative for messages.
+             */
+            delta: number;
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["CreditKind"];
+            /** Format: uuid */
+            message_id?: string | null;
+            /** Format: uuid */
+            purchase_id?: string | null;
+            /** @description `purchase`, `message` or `refund`. */
+            reason: string;
+        };
+        CreditsOverview: {
+            balances: components["schemas"]["Balances"];
+            /** @description The bundles on sale. */
+            bundles: components["schemas"]["Bundle"][];
         };
         /**
          * @description ISO 4217 currencies supported (or planned) by the platform.
@@ -1627,6 +1879,39 @@ export interface components {
             };
         };
         /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
+        Data_CreditPurchase: {
+            data: {
+                /** Format: int64 */
+                amount_minor: number;
+                bundle_code: string;
+                /** Format: date-time */
+                created_at: string;
+                /** Format: date-time */
+                credited_at?: string | null;
+                /** Format: int32 */
+                credits: number;
+                currency: string;
+                environment: components["schemas"]["Environment"];
+                /** Format: uuid */
+                id: string;
+                kind: components["schemas"]["CreditKind"];
+                /** Format: uuid */
+                payment_id: string;
+                /** @description The payment's status: credits are added when it is `succeeded`. */
+                payment_status: components["schemas"]["PaymentStatus"];
+                /** @description `awaiting_payment` or `credited`. */
+                status: string;
+            };
+        };
+        /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
+        Data_CreditsOverview: {
+            data: {
+                balances: components["schemas"]["Balances"];
+                /** @description The bundles on sale. */
+                bundles: components["schemas"]["Bundle"][];
+            };
+        };
+        /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
         Data_DailyReport: {
             data: {
                 /** @description Every day of the range, including days without payments. */
@@ -1711,6 +1996,51 @@ export interface components {
                 /** @description Platform (staff) roles. Empty for ordinary users. */
                 platform: components["schemas"]["PlatformAccess"];
                 user: components["schemas"]["User"];
+            };
+        };
+        /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
+        Data_Message: {
+            /** @description A message as shown to API clients and the dashboard. The recipient is masked. */
+            data: {
+                body: string;
+                channel: components["schemas"]["Channel"];
+                /** Format: date-time */
+                created_at: string;
+                /**
+                 * Format: int32
+                 * @description Credits used: one per email, one per SMS segment.
+                 */
+                credits: number;
+                environment: components["schemas"]["Environment"];
+                failure_reason?: string | null;
+                /** Format: uuid */
+                id: string;
+                /** Format: uuid */
+                payment_id?: string | null;
+                /** @description Masked, e.g. `256*******456` or `j***@example.com`. */
+                recipient: string;
+                source: components["schemas"]["MessageSource"];
+                status: components["schemas"]["MessageStatus"];
+                subject?: string | null;
+                /** Format: date-time */
+                updated_at: string;
+            };
+        };
+        /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
+        Data_MessageDetail: {
+            data: components["schemas"]["Message"] & {
+                /** @description Oldest first. */
+                events: components["schemas"]["MessageEvent"][];
+            };
+        };
+        /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
+        Data_NotificationSettings: {
+            data: {
+                /**
+                 * @description Text the payer a receipt when a dashboard, link or QR payment succeeds.
+                 *     Each receipt uses one SMS credit.
+                 */
+                sms_receipts: boolean;
             };
         };
         /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
@@ -2063,6 +2393,52 @@ export interface components {
             }[];
         };
         /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
+        Data_Vec_CreditPurchase: {
+            data: {
+                /** Format: int64 */
+                amount_minor: number;
+                bundle_code: string;
+                /** Format: date-time */
+                created_at: string;
+                /** Format: date-time */
+                credited_at?: string | null;
+                /** Format: int32 */
+                credits: number;
+                currency: string;
+                environment: components["schemas"]["Environment"];
+                /** Format: uuid */
+                id: string;
+                kind: components["schemas"]["CreditKind"];
+                /** Format: uuid */
+                payment_id: string;
+                /** @description The payment's status: credits are added when it is `succeeded`. */
+                payment_status: components["schemas"]["PaymentStatus"];
+                /** @description `awaiting_payment` or `credited`. */
+                status: string;
+            }[];
+        };
+        /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
+        Data_Vec_CreditTransaction: {
+            data: {
+                /** Format: date-time */
+                created_at: string;
+                /**
+                 * Format: int32
+                 * @description Positive for purchases and refunds, negative for messages.
+                 */
+                delta: number;
+                /** Format: uuid */
+                id: string;
+                kind: components["schemas"]["CreditKind"];
+                /** Format: uuid */
+                message_id?: string | null;
+                /** Format: uuid */
+                purchase_id?: string | null;
+                /** @description `purchase`, `message` or `refund`. */
+                reason: string;
+            }[];
+        };
+        /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
         Data_Vec_DeadEvent: {
             data: {
                 /** Format: uuid */
@@ -2169,6 +2545,33 @@ export interface components {
                 status: string;
                 /** Format: uuid */
                 user_id: string;
+            }[];
+        };
+        /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
+        Data_Vec_Message: {
+            data: {
+                body: string;
+                channel: components["schemas"]["Channel"];
+                /** Format: date-time */
+                created_at: string;
+                /**
+                 * Format: int32
+                 * @description Credits used: one per email, one per SMS segment.
+                 */
+                credits: number;
+                environment: components["schemas"]["Environment"];
+                failure_reason?: string | null;
+                /** Format: uuid */
+                id: string;
+                /** Format: uuid */
+                payment_id?: string | null;
+                /** @description Masked, e.g. `256*******456` or `j***@example.com`. */
+                recipient: string;
+                source: components["schemas"]["MessageSource"];
+                status: components["schemas"]["MessageStatus"];
+                subject?: string | null;
+                /** Format: date-time */
+                updated_at: string;
             }[];
         };
         /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
@@ -2639,11 +3042,57 @@ export interface components {
             permissions: string[];
             role: string;
         };
+        /** @description A message as shown to API clients and the dashboard. The recipient is masked. */
+        Message: {
+            body: string;
+            channel: components["schemas"]["Channel"];
+            /** Format: date-time */
+            created_at: string;
+            /**
+             * Format: int32
+             * @description Credits used: one per email, one per SMS segment.
+             */
+            credits: number;
+            environment: components["schemas"]["Environment"];
+            failure_reason?: string | null;
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            payment_id?: string | null;
+            /** @description Masked, e.g. `256*******456` or `j***@example.com`. */
+            recipient: string;
+            source: components["schemas"]["MessageSource"];
+            status: components["schemas"]["MessageStatus"];
+            subject?: string | null;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        MessageDetail: components["schemas"]["Message"] & {
+            /** @description Oldest first. */
+            events: components["schemas"]["MessageEvent"][];
+        };
+        MessageEvent: {
+            /** Format: date-time */
+            created_at: string;
+            detail?: string | null;
+            status: components["schemas"]["MessageStatus"];
+        };
+        /** @enum {string} */
+        MessageSource: "api" | "dashboard" | "receipt";
+        /** @enum {string} */
+        MessageStatus: "queued" | "sent" | "delivered" | "failed";
         /** @description An amount in the currency's minor unit (e.g. UGX 5,000 is `amount_minor = 5000`). */
         Money: {
             /** Format: int64 */
             amount_minor: number;
             currency: components["schemas"]["Currency"];
+        };
+        NotificationSettings: {
+            /**
+             * @description Text the payer a receipt when a dashboard, link or QR payment succeeds.
+             *     Each receipt uses one SMS credit.
+             */
+            sms_receipts: boolean;
         };
         OnboardingCompletion: {
             organization: components["schemas"]["Organization"];
@@ -2801,7 +3250,7 @@ export interface components {
             title: string;
         };
         /** @enum {string} */
-        PaymentSource: "api" | "dashboard" | "payment_link";
+        PaymentSource: "api" | "dashboard" | "payment_link" | "bundle";
         /** @enum {string} */
         PaymentStatus: "created" | "pending" | "succeeded" | "failed" | "cancelled" | "expired";
         /** @description Figures for the business Home and Transactions pages. "Today" is Kampala time. */
@@ -2945,6 +3394,15 @@ export interface components {
             data: {
                 [key: string]: string;
             };
+        };
+        SendMessageInput: {
+            /** @description 1–1600 characters. Long SMS use several credits (one per segment). */
+            body: string;
+            channel: components["schemas"]["Channel"];
+            /** @description Email only; 1–150 characters. */
+            subject?: string | null;
+            /** @description A Ugandan mobile number for SMS, an email address for email. */
+            to: string;
         };
         SessionsEnded: {
             /** Format: int64 */
@@ -4296,6 +4754,83 @@ export interface operations {
             };
         };
     };
+    messages_send: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SendMessageInput"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_Message"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not enough credits */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    messages_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                message_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_MessageDetail"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     onboarding_get: {
         parameters: {
             query?: never;
@@ -4741,6 +5276,157 @@ export interface operations {
             };
         };
     };
+    credits_overview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organization_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_CreditsOverview"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    credits_purchases: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organization_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_Vec_CreditPurchase"];
+                };
+            };
+        };
+    };
+    credits_buy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organization_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BuyBundleInput"];
+            };
+        };
+        responses: {
+            /** @description Replay */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_CreditPurchase"];
+                };
+            };
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_CreditPurchase"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    credits_purchase: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organization_id: string;
+                purchase_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_CreditPurchase"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    credits_history: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organization_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_Vec_CreditTransaction"];
+                };
+            };
+        };
+    };
     organizations_list_invitations: {
         parameters: {
             query?: never;
@@ -5168,6 +5854,162 @@ export interface operations {
                 };
             };
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    messages_list: {
+        parameters: {
+            query?: {
+                channel?: null | components["schemas"]["Channel"];
+                status?: null | components["schemas"]["MessageStatus"];
+                /** @description Only this project's messages (developer pages). */
+                project_id?: string | null;
+                /** @description 1–100, default 50. */
+                limit?: number | null;
+                /** @description Only messages created before this time (paging). */
+                before?: string | null;
+            };
+            header?: never;
+            path: {
+                organization_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_Vec_Message"];
+                };
+            };
+        };
+    };
+    messages_send_dashboard: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organization_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SendMessageInput"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_Message"];
+                };
+            };
+            /** @description Not enough credits */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    messages_detail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organization_id: string;
+                message_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_MessageDetail"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    notification_settings_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organization_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_NotificationSettings"];
+                };
+            };
+        };
+    };
+    notification_settings_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organization_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NotificationSettings"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_NotificationSettings"];
+                };
+            };
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -6280,6 +7122,27 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
+            };
+        };
+    };
+    sms_delivery_report: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/x-www-form-urlencoded": string;
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

@@ -5,6 +5,7 @@ pub mod credentials;
 pub mod health;
 pub mod invitations;
 pub mod me;
+pub mod notifications;
 pub mod onboarding;
 pub mod organizations;
 pub mod payments;

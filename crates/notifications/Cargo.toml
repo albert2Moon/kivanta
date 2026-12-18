@@ -12,6 +12,12 @@ workspace = true
 
 [dependencies]
 async-trait.workspace = true
+chrono.workspace = true
+kivanta-projects.workspace = true
+kivanta-providers.workspace = true
+reqwest.workspace = true
+serde_json.workspace = true
+uuid.workspace = true
 kivanta-config.workspace = true
 kivanta-core.workspace = true
 lettre.workspace = true
@@ -21,3 +27,8 @@ sqlx.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
 utoipa.workspace = true
+
+[dev-dependencies]
+axum.workspace = true
+tokio.workspace = true
+dotenvy.workspace = true

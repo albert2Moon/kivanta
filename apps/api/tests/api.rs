@@ -3636,3 +3636,419 @@ async fn invoices_and_reports(pool: PgPool) {
     );
     assert!(csv.contains("\"succeeded\""));
 }
+
+async fn buy_bundle(
+    app: &Router,
+    token: &str,
+    base: &str,
+    idem: &str,
+    body: Value,
+) -> (StatusCode, Value) {
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri(format!("{base}/credits/purchases"))
+        .header("authorization", format!("Bearer {token}"))
+        .header("idempotency-key", idem)
+        .header("content-type", "application/json")
+        .body(Body::from(body.to_string()))
+        .expect("request");
+    let res = app.clone().oneshot(req).await.expect("response");
+    let status = res.status();
+    let bytes = res.into_body().collect().await.expect("body").to_bytes();
+    (
+        status,
+        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+    )
+}
+
+#[sqlx::test(migrator = "kivanta_database::MIGRATOR")]
+async fn credits_messages_and_receipts(pool: PgPool) {
+    let fake = std::sync::Arc::new(FakeProvider::default());
+    let providers = fake_providers(&fake);
+    let app = app_with(pool.clone(), fake_providers(&fake));
+    let (owner, org) = business(&app, "shop@example.com", "Shop").await;
+    let (other, _) = business(&app, "other@example.com", "Other").await;
+    let base = format!("/v1/organizations/{org}");
+
+    // Nothing to send with yet.
+    let (status, body) = call(
+        &app,
+        Method::GET,
+        &format!("{base}/credits"),
+        Some(&owner),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["balances"]["sms"], 0);
+    assert_eq!(body["data"]["balances"]["environment"], "sandbox");
+    assert!(
+        !body["data"]["bundles"]
+            .as_array()
+            .expect("bundles")
+            .is_empty()
+    );
+    let sms = json!({ "channel": "sms", "to": "0772123456", "body": "Hello from the shop" });
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        &format!("{base}/messages"),
+        Some(&owner),
+        Some(sms.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "no credits: {body}");
+    let (status, _) = call(
+        &app,
+        Method::GET,
+        &format!("{base}/credits"),
+        Some(&other),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "other tenants cannot see it");
+
+    // Buy a bundle: credits arrive only once the provider confirms.
+    let (status, body) = buy_bundle(
+        &app,
+        &owner,
+        &base,
+        "b-0",
+        json!({ "bundle": "nope", "phone": "0772123456" }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    let bundle = json!({ "bundle": "sms_100", "phone": "0772123456" });
+    let (status, body) = buy_bundle(&app, &owner, &base, "b-1", bundle.clone()).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let (status, again) = buy_bundle(&app, &owner, &base, "b-1", bundle).await;
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "same submission is not charged twice"
+    );
+    assert_eq!(again["data"]["id"], body["data"]["id"]);
+    assert_eq!(body["data"]["status"], "awaiting_payment");
+    let purchase = body["data"]["id"].as_str().expect("id").to_owned();
+    let payment = body["data"]["payment_id"]
+        .as_str()
+        .expect("payment")
+        .to_owned();
+    let (_, body) = call(
+        &app,
+        Method::GET,
+        &format!("{base}/credits"),
+        Some(&owner),
+        None,
+    )
+    .await;
+    assert_eq!(
+        body["data"]["balances"]["sms"], 0,
+        "not before confirmation"
+    );
+    fake.outcomes.lock().expect("lock").insert(
+        payment.clone(),
+        kivanta_providers::ProviderOutcome::Successful {
+            provider_reference: "FT-B1".into(),
+        },
+    );
+    sqlx::query("UPDATE payments SET next_check_at = now()")
+        .execute(&pool)
+        .await
+        .expect("due");
+    kivanta_payments::engine::reconcile_due(&pool, &providers, 10)
+        .await
+        .expect("reconcile");
+    let (_, body) = call(
+        &app,
+        Method::GET,
+        &format!("{base}/credits/purchases/{purchase}"),
+        Some(&owner),
+        None,
+    )
+    .await;
+    assert_eq!(body["data"]["status"], "credited", "{body}");
+    assert_eq!(body["data"]["payment_status"], "succeeded");
+    let (_, body) = call(
+        &app,
+        Method::GET,
+        &format!("{base}/credits"),
+        Some(&owner),
+        None,
+    )
+    .await;
+    assert_eq!(body["data"]["balances"]["sms"], 100);
+    // A bundle is a payment to Kivanta, not to the business.
+    let (_, body) = call(
+        &app,
+        Method::GET,
+        &format!("{base}/payments"),
+        Some(&owner),
+        None,
+    )
+    .await;
+    assert_eq!(body["data"].as_array().expect("list").len(), 0, "{body}");
+    let (_, body) = call(
+        &app,
+        Method::GET,
+        &format!("{base}/payment-summary"),
+        Some(&owner),
+        None,
+    )
+    .await;
+    assert_eq!(body["data"]["collected_today_minor"], 0);
+
+    // Send an SMS: 2 segments use 2 credits.
+    let long = json!({ "channel": "sms", "to": "0772123456", "body": "a".repeat(200) });
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        &format!("{base}/messages"),
+        Some(&owner),
+        Some(long),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    assert_eq!(body["data"]["status"], "queued");
+    assert_eq!(body["data"]["credits"], 2);
+    assert_eq!(body["data"]["recipient"], "256*******456");
+    let message = body["data"]["id"].as_str().expect("id").to_owned();
+    let (_, body) = call(
+        &app,
+        Method::GET,
+        &format!("{base}/credits"),
+        Some(&owner),
+        None,
+    )
+    .await;
+    assert_eq!(body["data"]["balances"]["sms"], 98);
+
+    // The provider refuses it for good: the credits come back.
+    let row = kivanta_notifications::messages::claim_due(&pool, 10)
+        .await
+        .expect("claim");
+    assert_eq!(row.len(), 1);
+    kivanta_notifications::messages::mark_failed(&pool, &row[0], "refused")
+        .await
+        .expect("fail");
+    let (_, body) = call(
+        &app,
+        Method::GET,
+        &format!("{base}/credits"),
+        Some(&owner),
+        None,
+    )
+    .await;
+    assert_eq!(body["data"]["balances"]["sms"], 100, "refunded");
+    let (_, body) = call(
+        &app,
+        Method::GET,
+        &format!("{base}/messages/{message}"),
+        Some(&owner),
+        None,
+    )
+    .await;
+    let trail: Vec<_> = body["data"]["events"]
+        .as_array()
+        .expect("events")
+        .iter()
+        .map(|e| e["status"].as_str().unwrap_or_default().to_owned())
+        .collect();
+    assert_eq!(trail, ["queued", "failed"], "{body}");
+
+    // Sent, then a delivery report from Africa's Talking.
+    let (_, body) = call(
+        &app,
+        Method::POST,
+        &format!("{base}/messages"),
+        Some(&owner),
+        Some(sms.clone()),
+    )
+    .await;
+    let message = body["data"]["id"].as_str().expect("id").to_owned();
+    let row = kivanta_notifications::messages::claim_due(&pool, 10)
+        .await
+        .expect("claim");
+    kivanta_notifications::messages::mark_sent(&pool, row[0].id, "africastalking", Some("ATXid_1"))
+        .await
+        .expect("sent");
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/v1/provider-callbacks/africastalking/sms")
+        .header("content-type", "application/x-www-form-urlencoded")
+        .body(Body::from(
+            "id=ATXid_1&status=Success&phoneNumber=%2B256772123456",
+        ))
+        .expect("request");
+    let res = app.clone().oneshot(req).await.expect("response");
+    assert_eq!(res.status(), StatusCode::OK);
+    let (_, body) = call(
+        &app,
+        Method::GET,
+        &format!("{base}/messages/{message}"),
+        Some(&owner),
+        None,
+    )
+    .await;
+    assert_eq!(body["data"]["status"], "delivered", "{body}");
+
+    // Test-mode email only goes to the team.
+    let email =
+        |to: &str| json!({ "channel": "email", "to": to, "subject": "Hi", "body": "Hello" });
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &format!("{base}/messages"),
+        Some(&owner),
+        Some(email("stranger@example.com")),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+
+    // Receipts: off by default; on, a successful payment texts the payer.
+    let (_, body) = call(
+        &app,
+        Method::GET,
+        &format!("{base}/notification-settings"),
+        Some(&owner),
+        None,
+    )
+    .await;
+    assert_eq!(body["data"]["sms_receipts"], false);
+    let (status, _) = call(
+        &app,
+        Method::PUT,
+        &format!("{base}/notification-settings"),
+        Some(&owner),
+        Some(json!({ "sms_receipts": true })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri(format!("{base}/payments"))
+        .header("authorization", format!("Bearer {owner}"))
+        .header("idempotency-key", "rcpt-1")
+        .header("content-type", "application/json")
+        .body(Body::from(
+            json!({ "amount_minor": 25000, "phone": "0772999456", "description": "Rice" })
+                .to_string(),
+        ))
+        .expect("request");
+    let res = app.clone().oneshot(req).await.expect("response");
+    let bytes = res.into_body().collect().await.expect("body").to_bytes();
+    let body: Value = serde_json::from_slice(&bytes).expect("json");
+    let paid = body["data"]["id"].as_str().expect("id").to_owned();
+    fake.outcomes.lock().expect("lock").insert(
+        paid.clone(),
+        kivanta_providers::ProviderOutcome::Successful {
+            provider_reference: "FT-R1".into(),
+        },
+    );
+    sqlx::query("UPDATE payments SET next_check_at = now()")
+        .execute(&pool)
+        .await
+        .expect("due");
+    kivanta_payments::engine::reconcile_due(&pool, &providers, 10)
+        .await
+        .expect("reconcile");
+    let (_, body) = call(
+        &app,
+        Method::GET,
+        &format!("{base}/messages"),
+        Some(&owner),
+        None,
+    )
+    .await;
+    let receipt = body["data"]
+        .as_array()
+        .expect("list")
+        .iter()
+        .find(|m| m["source"] == "receipt")
+        .cloned()
+        .expect("receipt");
+    assert_eq!(receipt["payment_id"], paid.as_str());
+    assert!(
+        receipt["body"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("UGX 25,000"),
+        "{receipt}"
+    );
+    assert!(
+        receipt["body"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("FT-R1")
+    );
+
+    // Ledger: purchase, the two messages, the refund, the receipt.
+    let (_, body) = call(
+        &app,
+        Method::GET,
+        &format!("{base}/credits/transactions"),
+        Some(&owner),
+        None,
+    )
+    .await;
+    assert_eq!(body["data"].as_array().expect("ledger").len(), 5, "{body}");
+}
+
+#[sqlx::test(migrator = "kivanta_database::MIGRATOR")]
+async fn developer_messages_api(pool: PgPool) {
+    let app = app_with(pool.clone(), kivanta_payments::engine::Providers::default());
+    let (token, org, project) = developer(&app, "dev@example.com", "Acme").await;
+    let key = sandbox_key(&app, &token, &project).await;
+    let send = |body: Value| {
+        let app = app.clone();
+        let key = key.clone();
+        async move {
+            let req = Request::builder()
+                .method(Method::POST)
+                .uri("/v1/messages")
+                .header("authorization", format!("Bearer {key}"))
+                .header("content-type", "application/json")
+                .body(Body::from(body.to_string()))
+                .expect("request");
+            let res = app.oneshot(req).await.expect("response");
+            let status = res.status();
+            let bytes = res.into_body().collect().await.expect("body").to_bytes();
+            (
+                status,
+                serde_json::from_slice::<Value>(&bytes).unwrap_or(Value::Null),
+            )
+        }
+    };
+    let sms = json!({ "channel": "sms", "to": "+256772123456", "body": "Your code is 1234" });
+    let (status, _) = send(sms.clone()).await;
+    assert_eq!(status, StatusCode::CONFLICT, "no credits yet");
+    sqlx::query("INSERT INTO credit_accounts (organization_id, environment, kind, balance) VALUES ($1::uuid, 'sandbox', 'sms', 5)")
+        .bind(&org)
+        .execute(&pool)
+        .await
+        .expect("credits");
+    let (status, body) = send(sms).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    assert_eq!(body["data"]["environment"], "sandbox");
+    assert_eq!(body["data"]["source"], "api");
+    let id = body["data"]["id"].as_str().expect("id").to_owned();
+    let req = Request::builder()
+        .uri(format!("/v1/messages/{id}"))
+        .header("authorization", format!("Bearer {key}"))
+        .body(Body::empty())
+        .expect("request");
+    let res = app.clone().oneshot(req).await.expect("response");
+    assert_eq!(res.status(), StatusCode::OK);
+    let (status, body) = send(json!({ "channel": "sms", "to": "12345", "body": "" })).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    // The dashboard lists it with the project.
+    let (_, body) = call(
+        &app,
+        Method::GET,
+        &format!("/v1/organizations/{org}/messages?project_id={project}"),
+        Some(&token),
+        None,
+    )
+    .await;
+    assert_eq!(body["data"].as_array().expect("list").len(), 1, "{body}");
+}

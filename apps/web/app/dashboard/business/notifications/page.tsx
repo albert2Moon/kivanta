@@ -1,5 +1,16 @@
-import { PlannedFeature } from "@/components/layout/planned-feature";
+import type { Metadata } from "next";
+
+import { MessagesView } from "@/features/notifications/messages-view";
+
+export const metadata: Metadata = { title: "Notifications" };
 
 export default function Page() {
-  return <PlannedFeature href="/dashboard/business/notifications" />;
+  return (
+    <MessagesView
+      title="Notifications"
+      description="SMS receipts for your customers and messages you send them, with delivery status for each."
+      creditsHref="/dashboard/business/credits"
+      showReceipts
+    />
+  );
 }

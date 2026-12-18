@@ -24,8 +24,8 @@ use crate::{
     error::ApiError,
     openapi,
     routes::{
-        admin, auth, business_payments, credentials, health, invitations, me, onboarding,
-        organizations, payments, projects, verification,
+        admin, auth, business_payments, credentials, health, invitations, me, notifications,
+        onboarding, organizations, payments, projects, verification,
     },
     state::AppState,
 };
@@ -202,6 +202,40 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/public/payment-links/{slug}/payments/{payment_id}",
             get(business_payments::public_status),
+        )
+        .route("/messages", post(notifications::api_send))
+        .route("/messages/{message_id}", get(notifications::api_get))
+        .route(
+            "/organizations/{organization_id}/credits",
+            get(notifications::overview),
+        )
+        .route(
+            "/organizations/{organization_id}/credits/transactions",
+            get(notifications::history),
+        )
+        .route(
+            "/organizations/{organization_id}/credits/purchases",
+            get(notifications::purchases).post(notifications::buy),
+        )
+        .route(
+            "/organizations/{organization_id}/credits/purchases/{purchase_id}",
+            get(notifications::purchase),
+        )
+        .route(
+            "/organizations/{organization_id}/messages",
+            get(notifications::list).post(notifications::send),
+        )
+        .route(
+            "/organizations/{organization_id}/messages/{message_id}",
+            get(notifications::detail),
+        )
+        .route(
+            "/organizations/{organization_id}/notification-settings",
+            get(notifications::get_settings).put(notifications::update_settings),
+        )
+        .route(
+            "/provider-callbacks/africastalking/sms",
+            post(notifications::africastalking_report),
         )
         .route("/payments/{payment_id}", get(payments::get))
         .route(

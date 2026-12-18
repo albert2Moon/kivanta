@@ -8,9 +8,11 @@
 //! - Terminal states are final, except that `expired` may move to `succeeded`
 //!   when the provider later confirms (late confirmation found by reconciliation).
 //! - Every collection request carries an [`IdempotencyKey`].
-//! - Kivanta never holds funds: there are no wallets or stored balances.
+//! - Kivanta never holds funds: there are no wallets or stored balances of
+//!   customer money. (SMS and email credits are Kivanta's own product.)
 
 pub mod business;
+pub mod credits;
 pub mod deliveries;
 pub mod endpoints;
 pub mod engine;
