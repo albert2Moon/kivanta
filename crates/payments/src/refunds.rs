@@ -24,6 +24,7 @@
 
 use std::sync::Arc;
 
+use chrono::{DateTime, Utc};
 use kivanta_access::{MembershipAccess, Permission};
 use kivanta_audit::{AuditEvent, actions};
 use kivanta_core::{
@@ -32,7 +33,7 @@ use kivanta_core::{
 };
 use kivanta_projects::Environment;
 use kivanta_providers::{Msisdn, PayoutProvider, ProviderError, ProviderOutcome, TransferRequest};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
@@ -307,6 +308,7 @@ async fn finish(
     outcome: Outcome,
     provider_reference: Option<&str>,
     reason: Option<&str>,
+    by: Option<(Uuid, &RequestContext)>,
 ) -> Result<bool> {
     let status = match outcome {
         Outcome::Succeeded => "succeeded",
@@ -423,10 +425,13 @@ async fn finish(
     }
     kivanta_audit::record(
         &mut *tx,
-        &AuditEvent::by_system(action)
-            .organization(organization_id)
-            .target("refund", id)
-            .metadata(json!({ "invoice_id": invoice_id, "reason": reason,
+        &match by {
+            Some((staff, ctx)) => AuditEvent::by_user(staff, action).context(ctx),
+            None => AuditEvent::by_system(action),
+        }
+        .organization(organization_id)
+        .target("refund", id)
+        .metadata(json!({ "invoice_id": invoice_id, "reason": reason,
                               "provider_reference": provider_reference })),
     )
     .await?;
@@ -512,7 +517,7 @@ pub async fn process(
             .await?;
             match send(adapter.as_ref(), id, &msisdn, amount).await? {
                 Some(code) => {
-                    finish(pool, id, Outcome::Failed, None, Some(&code)).await?;
+                    finish(pool, id, Outcome::Failed, None, Some(&code), None).await?;
                     summary.failed += 1;
                 }
                 None => summary.sent += 1,
@@ -534,12 +539,13 @@ pub async fn process(
                     Outcome::Succeeded,
                     Some(&provider_reference),
                     None,
+                    None,
                 )
                 .await?;
                 summary.succeeded += 1;
             }
             ProviderOutcome::Failed { reason } => {
-                finish(pool, id, Outcome::Failed, None, Some(&reason)).await?;
+                finish(pool, id, Outcome::Failed, None, Some(&reason), None).await?;
                 summary.failed += 1;
             }
             ProviderOutcome::Pending => {}
@@ -549,7 +555,7 @@ pub async fn process(
                     .execute(pool)
                     .await?;
                 if let Some(code) = send(adapter.as_ref(), id, &msisdn, amount).await? {
-                    finish(pool, id, Outcome::Failed, None, Some(&code)).await?;
+                    finish(pool, id, Outcome::Failed, None, Some(&code), None).await?;
                     summary.failed += 1;
                 }
             }
@@ -560,6 +566,7 @@ pub async fn process(
                     Outcome::Review,
                     None,
                     Some("MTN has no record of the refund after several tries"),
+                    None,
                 )
                 .await?;
                 summary.review += 1;
@@ -567,4 +574,160 @@ pub async fn process(
         }
     }
     Ok(summary)
+}
+
+// ---- Control ------------------------------------------------------------------------
+
+/// A refund as staff see it.
+#[derive(Debug, Clone, Serialize, sqlx::FromRow, utoipa::ToSchema)]
+pub struct ControlRefund {
+    pub id: Uuid,
+    pub organization_id: Uuid,
+    pub organization_name: String,
+    pub environment: Environment,
+    pub invoice_id: Uuid,
+    /// Shown as `INV-0001`.
+    pub invoice_number: i32,
+    /// Masked, e.g. `256*******456`.
+    pub msisdn: String,
+    pub amount_minor: i64,
+    pub mtn_fee_minor: i64,
+    /// `queued`, `submitted`, `succeeded`, `failed` or `review`.
+    pub status: String,
+    pub attempts: i32,
+    pub provider_reference: Option<String>,
+    pub failure_reason: Option<String>,
+    pub requested_by_name: String,
+    pub created_at: DateTime<Utc>,
+    pub completed_at: Option<DateTime<Utc>>,
+}
+
+/// The newest refunds (at most 200); `review` ones first.
+pub async fn control_list(pool: &PgPool) -> Result<Vec<ControlRefund>> {
+    Ok(sqlx::query_as(
+        "SELECT r.id, r.organization_id, o.name AS organization_name, r.environment,
+                r.invoice_id, i.number AS invoice_number,
+                '256*******' || right(r.msisdn, 3) AS msisdn,
+                r.amount_minor, r.mtn_fee_minor, r.status, r.attempts, r.provider_reference,
+                r.failure_reason, u.full_name AS requested_by_name, r.created_at, r.completed_at
+           FROM refunds r
+           JOIN organizations o ON o.id = r.organization_id
+           JOIN invoices i ON i.id = r.invoice_id
+           JOIN users u ON u.id = r.requested_by
+          ORDER BY (r.status = 'review') DESC, r.created_at DESC
+          LIMIT 200",
+    )
+    .fetch_all(pool)
+    .await?)
+}
+
+async fn review_environment(pool: &PgPool, id: Uuid) -> Result<Environment> {
+    let row: Option<(Environment, String)> =
+        sqlx::query_as("SELECT environment, status FROM refunds WHERE id = $1")
+            .bind(id)
+            .fetch_optional(pool)
+            .await?;
+    match row {
+        None => Err(Error::NotFound("refund")),
+        Some((e, status)) if status == "review" => Ok(e),
+        Some(_) => Err(Error::Conflict(
+            "only refunds under review can be handled here".into(),
+        )),
+    }
+}
+
+/// Staff ask MTN again about a refund under review. Returns its status after.
+pub async fn control_recheck(
+    pool: &PgPool,
+    staff_id: Uuid,
+    id: Uuid,
+    adapter: impl Fn(Environment) -> Option<Arc<dyn PayoutProvider>>,
+    ctx: &RequestContext,
+) -> Result<String> {
+    let environment = review_environment(pool, id).await?;
+    let adapter = adapter(environment).ok_or_else(|| {
+        Error::PreconditionFailed("MTN payouts are not set up for this environment".into())
+    })?;
+    let outcome = adapter
+        .transfer_status(&id.to_string())
+        .await
+        .map_err(|e| Error::PreconditionFailed(format!("MTN could not be reached: {e}")))?;
+    let by = Some((staff_id, ctx));
+    Ok(match outcome {
+        ProviderOutcome::Successful { provider_reference } => {
+            finish(
+                pool,
+                id,
+                Outcome::Succeeded,
+                Some(&provider_reference),
+                None,
+                by,
+            )
+            .await?;
+            "succeeded"
+        }
+        ProviderOutcome::Failed { reason } => {
+            finish(pool, id, Outcome::Failed, None, Some(&reason), by).await?;
+            "failed"
+        }
+        ProviderOutcome::Pending | ProviderOutcome::Unknown => "review",
+    }
+    .to_owned())
+}
+
+/// Staff settle a refund under review from MTN's own records, with the same
+/// input as payouts: `paid` (MTN's transaction id required) or `failed` (the
+/// money goes back to the business and the owner can decide again).
+pub async fn control_resolve(
+    pool: &PgPool,
+    staff_id: Uuid,
+    id: Uuid,
+    input: payouts::ResolvePayoutInput,
+    ctx: &RequestContext,
+) -> Result<()> {
+    let note = input.note.trim();
+    if note.is_empty() || note.chars().count() > 500 {
+        return Err(Error::validation("note", "must be 1 to 500 characters"));
+    }
+    let reference = input
+        .provider_reference
+        .as_deref()
+        .map(str::trim)
+        .filter(|r| !r.is_empty());
+    let (outcome, reference, reason) = match input.decision {
+        payouts::ReviewDecision::Paid => {
+            let r = reference.ok_or_else(|| {
+                Error::validation("provider_reference", "is required to mark a refund paid")
+            })?;
+            if r.chars().count() > 100 {
+                return Err(Error::validation("provider_reference", "is too long"));
+            }
+            (
+                Outcome::Succeeded,
+                Some(r),
+                format!("Marked paid by staff: {note}"),
+            )
+        }
+        payouts::ReviewDecision::Failed => (
+            Outcome::Failed,
+            None,
+            format!("Marked not sent by staff: {note}"),
+        ),
+    };
+    review_environment(pool, id).await?;
+    if !finish(
+        pool,
+        id,
+        outcome,
+        reference,
+        Some(&reason),
+        Some((staff_id, ctx)),
+    )
+    .await?
+    {
+        return Err(Error::Conflict(
+            "the refund changed; reload and try again".into(),
+        ));
+    }
+    Ok(())
 }

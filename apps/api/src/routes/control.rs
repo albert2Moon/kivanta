@@ -412,6 +412,73 @@ pub async fn payout_resolve(
     Ok(StatusCode::NO_CONTENT)
 }
 
+// ---- Refunds -------------------------------------------------------------------
+
+/// The newest refunds of invoices paid after voiding; those under review first.
+#[utoipa::path(get, operation_id = "control_refunds", path = "/v1/admin/refunds", tag = "admin",
+    security(("session" = [])),
+    responses((status = 200, body = Data<Vec<kivanta_payments::refunds::ControlRefund>>), (status = 404, body = ErrorBody)))]
+pub async fn refunds(
+    State(state): State<AppState>,
+    current: CurrentUser,
+) -> ApiResult<Json<Data<Vec<kivanta_payments::refunds::ControlRefund>>>> {
+    platform(&state, &current, PlatformPermission::TransactionsRead).await?;
+    Ok(Data::new(
+        kivanta_payments::refunds::control_list(&state.db).await?,
+    ))
+}
+
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+pub struct RefundRecheckResult {
+    /// `succeeded`, `failed`, or still `review`.
+    pub status: String,
+}
+
+/// Ask MTN again about a refund under review; settles it if MTN now knows.
+#[utoipa::path(post, operation_id = "control_refund_recheck", path = "/v1/admin/refunds/{refund_id}/recheck", tag = "admin",
+    security(("session" = [])), params(("refund_id" = Uuid, Path)),
+    responses((status = 200, body = Data<RefundRecheckResult>), (status = 409, body = ErrorBody)))]
+pub async fn refund_recheck(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path(refund_id): Path<Uuid>,
+) -> ApiResult<Json<Data<RefundRecheckResult>>> {
+    platform(&state, &current, PlatformPermission::OrganizationsManage).await?;
+    let snapshot = state.providers.snapshot();
+    let status = kivanta_payments::refunds::control_recheck(
+        &state.db,
+        current.user.id,
+        refund_id,
+        |e| snapshot.payouts(e),
+        &current.ctx,
+    )
+    .await?;
+    Ok(Data::new(RefundRecheckResult { status }))
+}
+
+/// Settle a refund under review from MTN's own records: paid (with MTN's
+/// transaction id) or not sent (the money returns to the business).
+#[utoipa::path(post, operation_id = "control_refund_resolve", path = "/v1/admin/refunds/{refund_id}/resolve", tag = "admin",
+    security(("session" = [])), params(("refund_id" = Uuid, Path)), request_body = kivanta_payments::payouts::ResolvePayoutInput,
+    responses((status = 204), (status = 409, body = ErrorBody), (status = 422, body = ErrorBody)))]
+pub async fn refund_resolve(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path(refund_id): Path<Uuid>,
+    Json(input): Json<kivanta_payments::payouts::ResolvePayoutInput>,
+) -> ApiResult<StatusCode> {
+    platform(&state, &current, PlatformPermission::OrganizationsManage).await?;
+    kivanta_payments::refunds::control_resolve(
+        &state.db,
+        current.user.id,
+        refund_id,
+        input,
+        &current.ctx,
+    )
+    .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 // ---- Message templates ---------------------------------------------------------
 
 /// Every organisation's message templates (at most 500).

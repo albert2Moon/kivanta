@@ -40,6 +40,10 @@ import { browserApi } from "@/lib/api/browser";
 import { formatDate, formatDateTimeEat } from "@/lib/format";
 
 type Payout = Schemas["ControlPayout"];
+type Refund = Schemas["ControlRefund"];
+
+/** What the settle dialog is settling. */
+type Settling = { kind: "payout" | "refund"; id: string; summary: React.ReactNode };
 type PlatformBalance = Schemas["PlatformBalance"];
 type Paused = Schemas["PausedOrganization"];
 type Run = Schemas["ReconciliationRun"];
@@ -236,34 +240,43 @@ function usePayoutColumns(actions?: (p: Payout) => React.ReactNode) {
   );
 }
 
-function ResolveDialog({ payout, onClose }: { payout: Payout | null; onClose: () => void }) {
+function ResolveDialog({ target, onClose }: { target: Settling | null; onClose: () => void }) {
   const queryClient = useQueryClient();
   const [decision, setDecision] = useState<"paid" | "failed">("paid");
   const [reference, setReference] = useState("");
   const [note, setNote] = useState("");
   const [error, setError] = useState<string | null>(null);
   const resolve = useMutation({
-    mutationFn: async () =>
-      ensureOk(
-        await browserApi.POST("/v1/admin/payouts/{payout_id}/resolve", {
-          params: { path: { payout_id: payout!.id } },
-          body: {
-            decision,
-            note,
-            provider_reference: decision === "paid" ? reference : undefined,
-          },
-        }),
-      ),
+    mutationFn: async () => {
+      const body = {
+        decision,
+        note,
+        provider_reference: decision === "paid" ? reference : undefined,
+      };
+      return ensureOk(
+        target!.kind === "payout"
+          ? await browserApi.POST("/v1/admin/payouts/{payout_id}/resolve", {
+              params: { path: { payout_id: target!.id } },
+              body,
+            })
+          : await browserApi.POST("/v1/admin/refunds/{refund_id}/resolve", {
+              params: { path: { refund_id: target!.id } },
+              body,
+            }),
+      );
+    },
     onSuccess: async () => {
       toast.success(decision === "paid" ? "Marked paid" : "Money returned to the balance");
-      await queryClient.invalidateQueries({ queryKey: ["admin", "payouts"] });
+      await queryClient.invalidateQueries({
+        queryKey: ["admin", target!.kind === "payout" ? "payouts" : "refunds"],
+      });
       onClose();
     },
     onError: (e) => setError(describe(e)),
   });
   return (
     <Dialog
-      open={payout !== null}
+      open={target !== null}
       onOpenChange={(o) => {
         if (!o) {
           setError(null);
@@ -276,13 +289,12 @@ function ResolveDialog({ payout, onClose }: { payout: Payout | null; onClose: ()
     >
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Settle payout</DialogTitle>
+          <DialogTitle>Settle {target?.kind ?? "payout"}</DialogTitle>
           <DialogDescription>
-            {payout ? (
+            {target ? (
               <>
-                <Amount value={payout.sent_minor} /> to {payout.number} ({payout.account_name}) for{" "}
-                {payout.organization_name}. MTN has no record of it under Kivanta&apos;s reference.
-                Check MTN&apos;s partner portal or statement first, then record what it shows.
+                {target.summary} MTN has no record of it under Kivanta&apos;s reference. Check
+                MTN&apos;s partner portal or statement first, then record what it shows.
               </>
             ) : null}
           </DialogDescription>
@@ -312,9 +324,13 @@ function ResolveDialog({ payout, onClose }: { payout: Payout | null; onClose: ()
               ]}
             />
             <FieldDescription>
-              {decision === "paid"
-                ? "The payout is marked paid and the owners are emailed."
-                : "The money goes back to the payee's available balance and the owners are emailed."}
+              {target?.kind === "refund"
+                ? decision === "paid"
+                  ? "The refund is marked done on the invoice."
+                  : "The money goes back to the business, which can decide again."
+                : decision === "paid"
+                  ? "The payout is marked paid and the owners are emailed."
+                  : "The money goes back to the payee's available balance and the owners are emailed."}
             </FieldDescription>
           </Field>
           {decision === "paid" ? (
@@ -342,7 +358,7 @@ function ResolveDialog({ payout, onClose }: { payout: Payout | null; onClose: ()
           <DialogFooter>
             <Button type="submit" disabled={resolve.isPending}>
               {resolve.isPending ? <Spinner data-icon="inline-start" /> : null}
-              Settle payout
+              Settle {target?.kind ?? "payout"}
             </Button>
           </DialogFooter>
         </form>
@@ -418,11 +434,143 @@ function PausedTable({ paused }: { paused: Paused[] }) {
   );
 }
 
+const refundStatus: Record<string, TransactionStatus> = {
+  queued: "pending",
+  submitted: "processing",
+  succeeded: "successful",
+  failed: "failed",
+  review: "pending",
+};
+
+function RefundsTable({ onSettle }: { onSettle: (s: Settling) => void }) {
+  const queryClient = useQueryClient();
+  const refunds = useQuery({
+    queryKey: ["admin", "refunds"],
+    refetchInterval: 30_000,
+    queryFn: async () => unwrap(await browserApi.GET("/v1/admin/refunds")),
+  });
+  const recheck = useMutation({
+    mutationFn: async (id: string) =>
+      unwrap(
+        await browserApi.POST("/v1/admin/refunds/{refund_id}/recheck", {
+          params: { path: { refund_id: id } },
+        }),
+      ),
+    onSuccess: async (r) => {
+      toast.success(
+        r.status === "succeeded"
+          ? "MTN confirmed it: refund done"
+          : r.status === "failed"
+            ? "MTN says it failed: money returned to the business"
+            : "MTN still has no record of it",
+      );
+      await queryClient.invalidateQueries({ queryKey: ["admin", "refunds"] });
+    },
+    onError: (e) => toast.error(describe(e)),
+  });
+  const columns = useMemo<ColumnDef<Refund>[]>(
+    () => [
+      {
+        accessorKey: "created_at",
+        header: "Asked",
+        cell: ({ row }) => formatDateTimeEat(row.original.created_at),
+      },
+      {
+        accessorKey: "organization_name",
+        header: "Organisation",
+        cell: ({ row }) => (
+          <span className="flex items-center gap-2">
+            {orgLink(row.original.organization_id, row.original.organization_name)}
+            {row.original.environment === "sandbox" ? <TestDataLabel /> : null}
+          </span>
+        ),
+      },
+      {
+        accessorKey: "invoice_number",
+        header: "Invoice",
+        cell: ({ row }) => `INV-${String(row.original.invoice_number).padStart(4, "0")}`,
+      },
+      {
+        accessorKey: "msisdn",
+        header: "To",
+        cell: ({ row }) => <span className="amount">{row.original.msisdn}</span>,
+      },
+      {
+        accessorKey: "amount_minor",
+        header: () => <div className="text-right">Amount</div>,
+        cell: ({ row }) => (
+          <div className="text-right">
+            <Amount value={row.original.amount_minor} />
+          </div>
+        ),
+      },
+      {
+        accessorKey: "status",
+        header: "Status",
+        cell: ({ row }) => (
+          <div className="grid gap-0.5">
+            <TransactionStatusBadge status={refundStatus[row.original.status] ?? "pending"} />
+            <span className="text-caption text-muted-foreground">
+              {row.original.status === "review"
+                ? `Under review · ${row.original.attempts} tries`
+                : (row.original.failure_reason ?? row.original.provider_reference ?? "")}
+            </span>
+          </div>
+        ),
+      },
+      {
+        id: "actions",
+        header: "",
+        cell: ({ row }) =>
+          row.original.status === "review" ? (
+            <div className="flex justify-end gap-2">
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={recheck.isPending}
+                onClick={() => recheck.mutate(row.original.id)}
+              >
+                Ask MTN again
+              </Button>
+              <Button
+                size="sm"
+                onClick={() =>
+                  onSettle({
+                    kind: "refund",
+                    id: row.original.id,
+                    summary: (
+                      <>
+                        <Amount value={row.original.amount_minor} /> back to {row.original.msisdn}{" "}
+                        for {row.original.organization_name}.
+                      </>
+                    ),
+                  })
+                }
+              >
+                Settle
+              </Button>
+            </div>
+          ) : null,
+      },
+    ],
+    [recheck, onSettle],
+  );
+  if (refunds.isPending) return <Skeleton className="h-32" />;
+  if (refunds.isError) return <Failed error={refunds.error} />;
+  return (
+    <DataTable
+      columns={columns}
+      data={refunds.data}
+      empty={<Nothing title="No refunds" description="No business has refunded a late payment." />}
+    />
+  );
+}
+
 export function PayoutsControl() {
   const queryClient = useQueryClient();
   const [status, setStatus] = useState("all");
   const [environment, setEnvironment] = useState("all");
-  const [settling, setSettling] = useState<Payout | null>(null);
+  const [settling, setSettling] = useState<Settling | null>(null);
   const overview = useQuery({
     queryKey: ["admin", "payouts", status, environment],
     refetchInterval: 30_000,
@@ -471,7 +619,21 @@ export function PayoutsControl() {
               >
                 Ask MTN again
               </Button>
-              <Button size="sm" onClick={() => setSettling(p)}>
+              <Button
+                size="sm"
+                onClick={() =>
+                  setSettling({
+                    kind: "payout",
+                    id: p.id,
+                    summary: (
+                      <>
+                        <Amount value={p.sent_minor} /> to {p.number} ({p.account_name}) for{" "}
+                        {p.organization_name}.
+                      </>
+                    ),
+                  })
+                }
+              >
                 Settle
               </Button>
             </>
@@ -527,7 +689,13 @@ export function PayoutsControl() {
           empty={<Nothing title="No payouts" description="None match these filters." />}
         />
       </Section>
-      <ResolveDialog payout={settling} onClose={() => setSettling(null)} />
+      <Section
+        title="Refunds"
+        description="Payments made after an invoice was voided, sent back to the payer. Those under review come first."
+      >
+        <RefundsTable onSettle={setSettling} />
+      </Section>
+      <ResolveDialog target={settling} onClose={() => setSettling(null)} />
     </>
   );
 }

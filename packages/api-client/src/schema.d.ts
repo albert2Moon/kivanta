@@ -550,6 +550,60 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/refunds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The newest refunds of invoices paid after voiding; those under review first. */
+        get: operations["control_refunds"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/refunds/{refund_id}/recheck": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Ask MTN again about a refund under review; settles it if MTN now knows. */
+        post: operations["control_refund_recheck"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/refunds/{refund_id}/resolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Settle a refund under review from MTN's own records: paid (with MTN's
+         *     transaction id) or not sent (the money returns to the business).
+         */
+        post: operations["control_refund_resolve"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/risk": {
         parameters: {
             query?: never;
@@ -2733,6 +2787,39 @@ export interface components {
             payment_status: components["schemas"]["PaymentStatus"];
             status: string;
         };
+        /** @description A refund as staff see it. */
+        ControlRefund: {
+            /** Format: int64 */
+            amount_minor: number;
+            /** Format: int32 */
+            attempts: number;
+            /** Format: date-time */
+            completed_at?: string | null;
+            /** Format: date-time */
+            created_at: string;
+            environment: components["schemas"]["Environment"];
+            failure_reason?: string | null;
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            invoice_id: string;
+            /**
+             * Format: int32
+             * @description Shown as `INV-0001`.
+             */
+            invoice_number: number;
+            /** @description Masked, e.g. `256*******456`. */
+            msisdn: string;
+            /** Format: int64 */
+            mtn_fee_minor: number;
+            /** Format: uuid */
+            organization_id: string;
+            organization_name: string;
+            provider_reference?: string | null;
+            requested_by_name: string;
+            /** @description `queued`, `submitted`, `succeeded`, `failed` or `review`. */
+            status: string;
+        };
         CountRule: {
             /** Format: int64 */
             count: number;
@@ -3768,6 +3855,13 @@ export interface components {
             };
         };
         /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
+        Data_RefundRecheckResult: {
+            data: {
+                /** @description `succeeded`, `failed`, or still `review`. */
+                status: string;
+            };
+        };
+        /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
         Data_RiskOverview: {
             data: {
                 flags: components["schemas"]["RiskFlag"][];
@@ -3959,6 +4053,41 @@ export interface components {
                 organization_id: string;
                 organization_name: string;
             })[];
+        };
+        /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
+        Data_Vec_ControlRefund: {
+            data: {
+                /** Format: int64 */
+                amount_minor: number;
+                /** Format: int32 */
+                attempts: number;
+                /** Format: date-time */
+                completed_at?: string | null;
+                /** Format: date-time */
+                created_at: string;
+                environment: components["schemas"]["Environment"];
+                failure_reason?: string | null;
+                /** Format: uuid */
+                id: string;
+                /** Format: uuid */
+                invoice_id: string;
+                /**
+                 * Format: int32
+                 * @description Shown as `INV-0001`.
+                 */
+                invoice_number: number;
+                /** @description Masked, e.g. `256*******456`. */
+                msisdn: string;
+                /** Format: int64 */
+                mtn_fee_minor: number;
+                /** Format: uuid */
+                organization_id: string;
+                organization_name: string;
+                provider_reference?: string | null;
+                requested_by_name: string;
+                /** @description `queued`, `submitted`, `succeeded`, `failed` or `review`. */
+                status: string;
+            }[];
         };
         /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
         Data_Vec_CreditPurchase: {
@@ -5458,6 +5587,10 @@ export interface components {
             /** Format: date-time */
             started_at: string;
             status: components["schemas"]["RunStatus"];
+        };
+        RefundRecheckResult: {
+            /** @description `succeeded`, `failed`, or still `review`. */
+            status: string;
         };
         RegisterInput: {
             email: string;
@@ -7087,6 +7220,101 @@ export interface operations {
                 };
             };
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    control_refunds: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_Vec_ControlRefund"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    control_refund_recheck: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                refund_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_RefundRecheckResult"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    control_refund_resolve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                refund_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResolvePayoutInput"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

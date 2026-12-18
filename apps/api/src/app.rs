@@ -421,6 +421,15 @@ pub fn build_router(state: AppState) -> Router {
         )
         .route("/admin/reconciliation", get(control::reconciliation))
         .route("/admin/payouts", get(control::payouts))
+        .route("/admin/refunds", get(control::refunds))
+        .route(
+            "/admin/refunds/{refund_id}/recheck",
+            post(control::refund_recheck),
+        )
+        .route(
+            "/admin/refunds/{refund_id}/resolve",
+            post(control::refund_resolve),
+        )
         .route(
             "/admin/payouts/{payout_id}/recheck",
             post(control::payout_recheck),

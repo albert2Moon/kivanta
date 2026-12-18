@@ -7243,3 +7243,180 @@ async fn invoices_paid_after_voiding_are_kept_or_refunded(pool: PgPool) {
     .await;
     assert_eq!(status, StatusCode::CONFLICT, "refunded only once");
 }
+
+#[sqlx::test(migrator = "kivanta_database::MIGRATOR")]
+async fn control_settles_refunds_under_review(pool: PgPool) {
+    use kivanta_projects::Environment;
+
+    let fake = std::sync::Arc::new(FakeProvider::default());
+    let providers = fake_providers(&fake);
+    let app = app_with(pool.clone(), fake_providers(&fake));
+    let mtn = std::sync::Arc::new(FakePayouts::default());
+    let adapter = {
+        let mtn = mtn.clone();
+        move |e: Environment| {
+            (e == Environment::Sandbox)
+                .then(|| mtn.clone() as std::sync::Arc<dyn kivanta_providers::PayoutProvider>)
+        }
+    };
+    let (owner, org) = business(&app, "shop@example.com", "Shop").await;
+    let control = staff(&app, &pool, "staff@kivanta.test", "platform_super_admin").await;
+    let invoices = format!("/v1/organizations/{org}/invoices");
+    let (_, body) = call(
+        &app,
+        Method::POST,
+        &invoices,
+        Some(&owner),
+        Some(json!({
+            "customer_name": "Late", "customer_phone": "0772123456",
+            "items": [{ "description": "X", "quantity": 1, "unit_amount_minor": 50_000 }]
+        })),
+    )
+    .await;
+    let invoice = body["data"]["id"].as_str().expect("id").to_owned();
+    let slug = body["data"]["link_slug"].as_str().expect("slug").to_owned();
+    let (_, body) = call(
+        &app,
+        Method::POST,
+        &format!("/v1/public/payment-links/{slug}/payments"),
+        None,
+        Some(json!({ "phone": "0772123456", "idempotency_key": "late" })),
+    )
+    .await;
+    let payment = body["data"]["id"].as_str().expect("id").to_owned();
+    call(
+        &app,
+        Method::POST,
+        &format!("{invoices}/{invoice}/void"),
+        Some(&owner),
+        None,
+    )
+    .await;
+    fake.outcomes.lock().expect("lock").insert(
+        payment,
+        kivanta_providers::ProviderOutcome::Successful {
+            provider_reference: "FT".into(),
+        },
+    );
+    sqlx::query("UPDATE payments SET next_check_at = now()")
+        .execute(&pool)
+        .await
+        .expect("due");
+    kivanta_payments::engine::reconcile_due(&pool, &providers, 10)
+        .await
+        .expect("reconcile");
+    let late = format!("{invoices}/{invoice}/late-payment");
+    let refund = |app: Router, owner: String, late: String| async move {
+        let (status, body) = call(
+            &app,
+            Method::POST,
+            &late,
+            Some(&owner),
+            Some(json!({ "decision": "refund" })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+    };
+    let to_review = || async {
+        kivanta_payments::refunds::process(&pool, &adapter)
+            .await
+            .expect("process");
+        sqlx::query("UPDATE refunds SET status = 'review' WHERE status = 'submitted'")
+            .execute(&pool)
+            .await
+            .expect("review");
+        sqlx::query_scalar::<_, String>("SELECT id::text FROM refunds WHERE status = 'review'")
+            .fetch_one(&pool)
+            .await
+            .expect("id")
+    };
+    refund(app.clone(), owner.clone(), late.clone()).await;
+    let id = to_review().await;
+
+    // Owners can't see Control; staff see the refund under review first.
+    let (status, _) = call(&app, Method::GET, "/v1/admin/refunds", Some(&owner), None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, body) = call(&app, Method::GET, "/v1/admin/refunds", Some(&control), None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"][0]["status"], "review");
+    assert_eq!(body["data"][0]["msisdn"], "256*******456");
+    assert_eq!(body["data"][0]["invoice_number"], 1);
+
+    // Marking it paid needs MTN's id and a note.
+    let resolve = format!("/v1/admin/refunds/{id}/resolve");
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &resolve,
+        Some(&control),
+        Some(json!({ "decision": "paid", "note": "checked" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    // Not sent: the money goes back and the owner can decide again.
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        &resolve,
+        Some(&control),
+        Some(json!({ "decision": "failed", "note": "Not in MTN's statement" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    let (_, body) = call(
+        &app,
+        Method::GET,
+        &format!("{invoices}/{invoice}"),
+        Some(&owner),
+        None,
+    )
+    .await;
+    assert_eq!(body["data"]["late_payment_state"], "refund_failed");
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &resolve,
+        Some(&control),
+        Some(json!({ "decision": "failed", "note": "again" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "only under review");
+
+    // Second try, marked paid with MTN's id.
+    refund(app.clone(), owner.clone(), late.clone()).await;
+    let id = to_review().await;
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        &format!("/v1/admin/refunds/{id}/resolve"),
+        Some(&control),
+        Some(
+            json!({ "decision": "paid", "provider_reference": "MTN-123", "note": "In statement" }),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    let (_, body) = call(
+        &app,
+        Method::GET,
+        &format!("{invoices}/{invoice}"),
+        Some(&owner),
+        None,
+    )
+    .await;
+    assert_eq!(body["data"]["late_payment_state"], "refunded");
+    let in_progress: i64 = sqlx::query_scalar(
+        "SELECT COALESCE(SUM(amount_minor), 0)::bigint FROM ledger_entries WHERE account = 'refunds_in_progress'",
+    )
+    .fetch_one(&pool)
+    .await
+    .expect("sum");
+    assert_eq!(in_progress, 0);
+    let audited: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM audit_logs WHERE action LIKE 'invoice.late_payment_refund%' AND actor_type = 'user' AND target_type = 'refund'",
+    )
+    .fetch_one(&pool)
+    .await
+    .expect("audit");
+    assert_eq!(audited, 2, "staff decisions are audited under their name");
+}

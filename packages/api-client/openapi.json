@@ -1919,6 +1919,149 @@
         ]
       }
     },
+    "/v1/admin/refunds": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "The newest refunds of invoices paid after voiding; those under review first.",
+        "operationId": "control_refunds",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_Vec_ControlRefund"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/v1/admin/refunds/{refund_id}/recheck": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Ask MTN again about a refund under review; settles it if MTN now knows.",
+        "operationId": "control_refund_recheck",
+        "parameters": [
+          {
+            "name": "refund_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_RefundRecheckResult"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/v1/admin/refunds/{refund_id}/resolve": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Settle a refund under review from MTN's own records: paid (with MTN's\ntransaction id) or not sent (the money returns to the business).",
+        "operationId": "control_refund_resolve",
+        "parameters": [
+          {
+            "name": "refund_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResolvePayoutInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/v1/admin/risk": {
       "get": {
         "tags": [
@@ -10548,6 +10691,96 @@
           }
         }
       },
+      "ControlRefund": {
+        "type": "object",
+        "description": "A refund as staff see it.",
+        "required": [
+          "id",
+          "organization_id",
+          "organization_name",
+          "environment",
+          "invoice_id",
+          "invoice_number",
+          "msisdn",
+          "amount_minor",
+          "mtn_fee_minor",
+          "status",
+          "attempts",
+          "requested_by_name",
+          "created_at"
+        ],
+        "properties": {
+          "amount_minor": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "attempts": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "completed_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "environment": {
+            "$ref": "#/components/schemas/Environment"
+          },
+          "failure_reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "invoice_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "invoice_number": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Shown as `INV-0001`."
+          },
+          "msisdn": {
+            "type": "string",
+            "description": "Masked, e.g. `256*******456`."
+          },
+          "mtn_fee_minor": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "organization_name": {
+            "type": "string"
+          },
+          "provider_reference": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "requested_by_name": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "description": "`queued`, `submitted`, `succeeded`, `failed` or `review`."
+          }
+        }
+      },
       "CountRule": {
         "type": "object",
         "required": [
@@ -13680,6 +13913,27 @@
           }
         }
       },
+      "Data_RefundRecheckResult": {
+        "type": "object",
+        "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "status"
+            ],
+            "properties": {
+              "status": {
+                "type": "string",
+                "description": "`succeeded`, `failed`, or still `review`."
+              }
+            }
+          }
+        }
+      },
       "Data_RiskOverview": {
         "type": "object",
         "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
@@ -14324,6 +14578,108 @@
                   }
                 }
               ]
+            }
+          }
+        }
+      },
+      "Data_Vec_ControlRefund": {
+        "type": "object",
+        "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "A refund as staff see it.",
+              "required": [
+                "id",
+                "organization_id",
+                "organization_name",
+                "environment",
+                "invoice_id",
+                "invoice_number",
+                "msisdn",
+                "amount_minor",
+                "mtn_fee_minor",
+                "status",
+                "attempts",
+                "requested_by_name",
+                "created_at"
+              ],
+              "properties": {
+                "amount_minor": {
+                  "type": "integer",
+                  "format": "int64"
+                },
+                "attempts": {
+                  "type": "integer",
+                  "format": "int32"
+                },
+                "completed_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                },
+                "created_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "environment": {
+                  "$ref": "#/components/schemas/Environment"
+                },
+                "failure_reason": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "invoice_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "invoice_number": {
+                  "type": "integer",
+                  "format": "int32",
+                  "description": "Shown as `INV-0001`."
+                },
+                "msisdn": {
+                  "type": "string",
+                  "description": "Masked, e.g. `256*******456`."
+                },
+                "mtn_fee_minor": {
+                  "type": "integer",
+                  "format": "int64"
+                },
+                "organization_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "organization_name": {
+                  "type": "string"
+                },
+                "provider_reference": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "requested_by_name": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string",
+                  "description": "`queued`, `submitted`, `succeeded`, `failed` or `review`."
+                }
+              }
             }
           }
         }
@@ -19033,6 +19389,18 @@
           },
           "status": {
             "$ref": "#/components/schemas/RunStatus"
+          }
+        }
+      },
+      "RefundRecheckResult": {
+        "type": "object",
+        "required": [
+          "status"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "description": "`succeeded`, `failed`, or still `review`."
           }
         }
       },
