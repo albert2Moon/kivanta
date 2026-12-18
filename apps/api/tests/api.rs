@@ -6010,3 +6010,159 @@ async fn reconciliation_checks_ledger_and_mtn_and_pauses_payouts(pool: PgPool) {
             .is_empty()
     );
 }
+
+#[sqlx::test(migrator = "kivanta_database::MIGRATOR")]
+async fn control_settles_payouts_under_review(pool: PgPool) {
+    let fake = std::sync::Arc::new(FakeProvider::default());
+    let app = app_with(pool.clone(), fake_providers(&fake));
+    let (dev, dev_org, project) = developer(&app, "dev@example.com", "Acme").await;
+    let control = staff(&app, &pool, "staff@kivanta.test", "platform_super_admin").await;
+    call(
+        &app,
+        Method::PUT,
+        &format!("/v1/organizations/{dev_org}/payout-account?project_id={project}"),
+        Some(&dev),
+        Some(json!({ "phone": "0772123456" })),
+    )
+    .await;
+    seed_available(&pool, &dev_org, Some(&project), 40_000).await;
+    let payouts_url = format!("/v1/organizations/{dev_org}/payouts?project_id={project}");
+    let review_one = || async {
+        let (status, body) = call(
+            &app,
+            Method::POST,
+            &payouts_url,
+            Some(&dev),
+            Some(json!({ "environment": "sandbox", "amount_minor": 15_000 })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        let id = body["data"]["id"].as_str().expect("id").to_owned();
+        // As if MTN never heard of it after every retry.
+        sqlx::query("UPDATE payouts SET status = 'review' WHERE id = $1::uuid")
+            .bind(&id)
+            .execute(&pool)
+            .await
+            .expect("review");
+        id
+    };
+    let first = review_one().await;
+
+    let (status, body) = call(&app, Method::GET, "/v1/admin/payouts", Some(&dev), None).await;
+    assert!(
+        status == StatusCode::FORBIDDEN || status == StatusCode::NOT_FOUND,
+        "{status}: {body}"
+    );
+    let (status, body) = call(&app, Method::GET, "/v1/admin/payouts", Some(&control), None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["review"].as_array().expect("review").len(), 1);
+    let sandbox = body["data"]["balances"]
+        .as_array()
+        .expect("b")
+        .iter()
+        .find(|b| b["environment"] == "sandbox")
+        .expect("sandbox")
+        .clone();
+    assert_eq!(
+        (
+            sandbox["available_minor"].as_i64(),
+            sandbox["in_payout_minor"].as_i64()
+        ),
+        (Some(25_000), Some(15_000))
+    );
+
+    // Paid needs MTN's transaction id and a note.
+    let resolve = |id: &str| format!("/v1/admin/payouts/{id}/resolve");
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &resolve(&first),
+        Some(&control),
+        Some(json!({ "decision": "paid", "note": "Found in MTN statement" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &resolve(&first),
+        Some(&control),
+        Some(json!({ "decision": "paid", "provider_reference": "MTN-55", "note": " " })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let (status, body) = call(&app, Method::POST, &resolve(&first), Some(&control), Some(json!({ "decision": "paid", "provider_reference": "MTN-55", "note": "Found in MTN statement" }))).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &resolve(&first),
+        Some(&control),
+        Some(json!({ "decision": "failed", "note": "again" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "settled once only");
+    let second = review_one().await;
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        &resolve(&second),
+        Some(&control),
+        Some(json!({ "decision": "failed", "note": "Not in MTN statement" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+
+    let (_, body) = call(&app, Method::GET, "/v1/admin/payouts", Some(&control), None).await;
+    assert!(
+        body["data"]["review"]
+            .as_array()
+            .expect("review")
+            .is_empty()
+    );
+    let sandbox = body["data"]["balances"]
+        .as_array()
+        .expect("b")
+        .iter()
+        .find(|b| b["environment"] == "sandbox")
+        .expect("sandbox")
+        .clone();
+    assert_eq!(
+        (
+            sandbox["available_minor"].as_i64(),
+            sandbox["in_payout_minor"].as_i64(),
+            sandbox["paid_out_minor"].as_i64()
+        ),
+        (Some(25_000), Some(0), Some(15_000))
+    );
+    let audited: i64 = sqlx::query_scalar("SELECT count(*) FROM audit_logs WHERE target_type = 'payout' AND actor_type = 'user' AND action IN ('payout.succeeded', 'payout.failed')")
+        .fetch_one(&pool).await.expect("audit");
+    assert_eq!(audited, 2, "staff decisions are audited under their name");
+    let finished: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM outbox_events WHERE topic = 'payouts.payout.finished'",
+    )
+    .fetch_one(&pool)
+    .await
+    .expect("emails");
+    assert_eq!(finished, 2, "owners are told either way");
+
+    // A staff pause shows in the overview.
+    call(
+        &app,
+        Method::POST,
+        &format!("/v1/admin/organizations/{dev_org}/payouts/pause"),
+        Some(&control),
+        Some(json!({ "reason": "Checking documents" })),
+    )
+    .await;
+    let (_, body) = call(
+        &app,
+        Method::GET,
+        &format!("/v1/admin/payouts?organization_id={dev_org}"),
+        Some(&control),
+        None,
+    )
+    .await;
+    assert_eq!(body["data"]["paused"][0]["reason"], "Checking documents");
+    assert_eq!(body["data"]["payouts"].as_array().expect("p").len(), 2);
+}

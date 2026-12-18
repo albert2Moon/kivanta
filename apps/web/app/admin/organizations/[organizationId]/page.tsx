@@ -7,6 +7,7 @@ import { StateLabel, sentenceCase } from "@/components/kivanta/status-text";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { AuditLogView, ProjectsControl } from "@/features/admin/control-views";
+import { OrganizationPayoutsPause } from "@/features/admin/payouts-control";
 import { SuspensionControl } from "@/features/admin/suspension-control";
 import { VerificationBadge } from "@/features/organizations/status";
 import { MembersTable } from "@/features/organizations/tables";
@@ -95,26 +96,31 @@ export default async function AdminOrganizationPage({
             </dl>
           </CardContent>
         </Card>
-        <Card>
-          <CardHeader>
-            <CardTitle>Verification</CardTitle>
-            <CardAction>
-              <VerificationBadge status={org.verification_status} />
-            </CardAction>
-          </CardHeader>
-          <CardContent className="text-ui">
-            {d.verification_id ? (
-              <Link
-                href={`/admin/verification/${d.verification_id}` as Route}
-                className="font-medium text-primary underline-offset-4 hover:underline"
-              >
-                Open the review ({sentenceCase(d.verification_review_status ?? "not_started")})
-              </Link>
-            ) : (
-              <span className="text-muted-foreground">Nothing submitted yet.</span>
-            )}
-          </CardContent>
-        </Card>
+        <div className="grid gap-6">
+          <Card>
+            <CardHeader>
+              <CardTitle>Verification</CardTitle>
+              <CardAction>
+                <VerificationBadge status={org.verification_status} />
+              </CardAction>
+            </CardHeader>
+            <CardContent className="text-ui">
+              {d.verification_id ? (
+                <Link
+                  href={`/admin/verification/${d.verification_id}` as Route}
+                  className="font-medium text-primary underline-offset-4 hover:underline"
+                >
+                  Open the review ({sentenceCase(d.verification_review_status ?? "not_started")})
+                </Link>
+              ) : (
+                <span className="text-muted-foreground">Nothing submitted yet.</span>
+              )}
+            </CardContent>
+          </Card>
+          {can("platform.transactions.read") ? (
+            <OrganizationPayoutsPause organizationId={org.id} />
+          ) : null}
+        </div>
       </div>
       <Section title="Members">
         <MembersTable members={d.members} />

@@ -927,7 +927,8 @@ export function RiskControl() {
       ) : null}
       <p className="text-ui text-muted-foreground">
         The worker checks every 5 minutes. Thresholds come from config/risk-rules.json. Flags never
-        block payments; to stop an organisation, suspend it from its Organisation page.
+        block payments, but an open or confirmed flag pauses that organisation&apos;s payouts in
+        that environment until it is dismissed. To stop an organisation, suspend it from its page.
       </p>
       <div className="w-44">
         <OptionSelect value={status} onValueChange={setStatus} options={reviewOptions} />

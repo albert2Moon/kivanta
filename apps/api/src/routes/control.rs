@@ -296,7 +296,7 @@ pub async fn reconciliation(
     State(state): State<AppState>,
     current: CurrentUser,
 ) -> ApiResult<Json<Data<kivanta_payments::reconciliation::ReconciliationOverview>>> {
-    platform(&state, &current, PlatformPermission::OrganizationsManage).await?;
+    platform(&state, &current, PlatformPermission::TransactionsRead).await?;
     Ok(Data::new(
         kivanta_payments::reconciliation::overview(&state.db).await?,
     ))
@@ -338,5 +338,70 @@ pub async fn reconciliation_resume(
     platform(&state, &current, PlatformPermission::OrganizationsManage).await?;
     kivanta_payments::reconciliation::resume(&state.db, current.user.id, environment, &current.ctx)
         .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Money held for payees, payouts under review, all payouts and paused organisations.
+#[utoipa::path(get, operation_id = "control_payouts", path = "/v1/admin/payouts", tag = "admin",
+    security(("session" = [])), params(kivanta_payments::payouts::ControlPayoutFilter),
+    responses((status = 200, body = Data<kivanta_payments::payouts::ControlPayoutsOverview>), (status = 404, body = ErrorBody)))]
+pub async fn payouts(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Query(filter): Query<kivanta_payments::payouts::ControlPayoutFilter>,
+) -> ApiResult<Json<Data<kivanta_payments::payouts::ControlPayoutsOverview>>> {
+    platform(&state, &current, PlatformPermission::TransactionsRead).await?;
+    Ok(Data::new(
+        kivanta_payments::payouts::control_overview(&state.db, &filter).await?,
+    ))
+}
+
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+pub struct RecheckResult {
+    pub status: kivanta_payments::payouts::PayoutStatus,
+}
+
+/// Ask MTN again about a payout under review; settles it if MTN now knows.
+#[utoipa::path(post, operation_id = "control_payout_recheck", path = "/v1/admin/payouts/{payout_id}/recheck", tag = "admin",
+    security(("session" = [])), params(("payout_id" = Uuid, Path)),
+    responses((status = 200, body = Data<RecheckResult>), (status = 409, body = ErrorBody)))]
+pub async fn payout_recheck(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path(payout_id): Path<Uuid>,
+) -> ApiResult<Json<Data<RecheckResult>>> {
+    platform(&state, &current, PlatformPermission::OrganizationsManage).await?;
+    let snapshot = state.providers.snapshot();
+    let status = kivanta_payments::payouts::control_recheck(
+        &state.db,
+        current.user.id,
+        payout_id,
+        |e| snapshot.payouts(e),
+        &current.ctx,
+    )
+    .await?;
+    Ok(Data::new(RecheckResult { status }))
+}
+
+/// Settle a payout under review from MTN's own records: paid (with MTN's
+/// transaction id) or not sent (the money returns to the payee's balance).
+#[utoipa::path(post, operation_id = "control_payout_resolve", path = "/v1/admin/payouts/{payout_id}/resolve", tag = "admin",
+    security(("session" = [])), params(("payout_id" = Uuid, Path)), request_body = kivanta_payments::payouts::ResolvePayoutInput,
+    responses((status = 204), (status = 409, body = ErrorBody), (status = 422, body = ErrorBody)))]
+pub async fn payout_resolve(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path(payout_id): Path<Uuid>,
+    Json(input): Json<kivanta_payments::payouts::ResolvePayoutInput>,
+) -> ApiResult<StatusCode> {
+    platform(&state, &current, PlatformPermission::OrganizationsManage).await?;
+    kivanta_payments::payouts::control_resolve(
+        &state.db,
+        current.user.id,
+        payout_id,
+        input,
+        &current.ctx,
+    )
+    .await?;
     Ok(StatusCode::NO_CONTENT)
 }

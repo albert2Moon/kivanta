@@ -555,7 +555,8 @@ async fn finish(
     status: PayoutStatus,
     provider_reference: Option<&str>,
     reason: Option<&str>,
-) -> Result<()> {
+    by: Option<(Uuid, &RequestContext)>,
+) -> Result<bool> {
     let mut tx = pool.begin().await?;
     let row: Option<(Uuid, Option<Uuid>, Environment, i64)> = sqlx::query_as(
         "UPDATE payouts SET status = $2, provider_reference = COALESCE($3, provider_reference),
@@ -570,7 +571,7 @@ async fn finish(
     .fetch_optional(&mut *tx)
     .await?;
     let Some((organization_id, project_id, environment, amount)) = row else {
-        return Ok(());
+        return Ok(false);
     };
     let (to, kind, action) = match status {
         PayoutStatus::Succeeded => ("payee_paid_out", "payout_paid", actions::PAYOUT_SUCCEEDED),
@@ -593,10 +594,13 @@ async fn finish(
     }
     kivanta_audit::record(
         &mut *tx,
-        &AuditEvent::by_system(action)
-            .organization(organization_id)
-            .target("payout", id)
-            .metadata(json!({ "reason": reason })),
+        &match by {
+            Some((staff, ctx)) => AuditEvent::by_user(staff, action).context(ctx),
+            None => AuditEvent::by_system(action),
+        }
+        .organization(organization_id)
+        .target("payout", id)
+        .metadata(json!({ "reason": reason, "provider_reference": provider_reference })),
     )
     .await?;
     if matches!(status, PayoutStatus::Succeeded | PayoutStatus::Failed) {
@@ -613,7 +617,7 @@ async fn finish(
         .await?;
     }
     tx.commit().await?;
-    Ok(())
+    Ok(true)
 }
 
 async fn send(
@@ -712,7 +716,7 @@ pub async fn process(
             .await?;
             match send(adapter.as_ref(), id, &msisdn, sent).await? {
                 Some(code) => {
-                    finish(pool, id, PayoutStatus::Failed, None, Some(&code)).await?;
+                    finish(pool, id, PayoutStatus::Failed, None, Some(&code), None).await?;
                     summary.failed += 1;
                 }
                 None => summary.sent += 1,
@@ -734,12 +738,13 @@ pub async fn process(
                     PayoutStatus::Succeeded,
                     Some(&provider_reference),
                     None,
+                    None,
                 )
                 .await?;
                 summary.succeeded += 1;
             }
             ProviderOutcome::Failed { reason } => {
-                finish(pool, id, PayoutStatus::Failed, None, Some(&reason)).await?;
+                finish(pool, id, PayoutStatus::Failed, None, Some(&reason), None).await?;
                 summary.failed += 1;
             }
             ProviderOutcome::Pending => {}
@@ -751,7 +756,7 @@ pub async fn process(
                     .execute(pool)
                     .await?;
                 if let Some(code) = send(adapter.as_ref(), id, &msisdn, sent).await? {
-                    finish(pool, id, PayoutStatus::Failed, None, Some(&code)).await?;
+                    finish(pool, id, PayoutStatus::Failed, None, Some(&code), None).await?;
                     summary.failed += 1;
                 }
             }
@@ -762,6 +767,7 @@ pub async fn process(
                     PayoutStatus::Review,
                     None,
                     Some("MTN has no record of the transfer after several tries"),
+                    None,
                 )
                 .await?;
                 summary.review += 1;
@@ -966,4 +972,261 @@ mod tests {
         );
         assert_eq!(next_scheduled_at(next), next + Duration::days(1));
     }
+}
+
+// ---- Control: all payouts ------------------------------------------------------------
+
+/// Money Kivanta holds for payees in one environment, across all payees.
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+pub struct PlatformBalance {
+    pub environment: Environment,
+    pub held_minor: i64,
+    pub available_minor: i64,
+    pub in_payout_minor: i64,
+    pub paid_out_minor: i64,
+    /// Kivanta's fees earned.
+    pub fees_minor: i64,
+}
+
+#[derive(Debug, Clone, Serialize, sqlx::FromRow, utoipa::ToSchema)]
+pub struct ControlPayout {
+    pub id: Uuid,
+    pub organization_id: Uuid,
+    pub organization_name: String,
+    pub project_id: Option<Uuid>,
+    pub project_name: Option<String>,
+    pub environment: Environment,
+    pub number: String,
+    pub account_name: String,
+    pub amount_minor: i64,
+    pub mtn_fee_minor: i64,
+    pub sent_minor: i64,
+    pub trigger: PayoutTrigger,
+    pub status: PayoutStatus,
+    pub attempts: i32,
+    pub provider_reference: Option<String>,
+    pub failure_reason: Option<String>,
+    pub created_at: DateTime<Utc>,
+    pub completed_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Debug, Clone, Serialize, sqlx::FromRow, utoipa::ToSchema)]
+pub struct PausedOrganization {
+    pub organization_id: Uuid,
+    pub organization_name: String,
+    pub reason: String,
+    pub paused_at: DateTime<Utc>,
+    pub paused_by_name: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+pub struct ControlPayoutsOverview {
+    pub balances: Vec<PlatformBalance>,
+    /// Payouts MTN has no record of, waiting for staff.
+    pub review: Vec<ControlPayout>,
+    pub payouts: Vec<ControlPayout>,
+    pub paused: Vec<PausedOrganization>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, utoipa::IntoParams)]
+pub struct ControlPayoutFilter {
+    pub status: Option<PayoutStatus>,
+    pub environment: Option<Environment>,
+    pub organization_id: Option<Uuid>,
+}
+
+const CONTROL_COLUMNS: &str = "p.id, p.organization_id, o.name AS organization_name, p.project_id,
+    pr.name AS project_name, p.environment, '256*******' || right(p.msisdn, 3) AS number,
+    p.account_name, p.amount_minor, p.mtn_fee_minor, p.sent_minor, p.trigger, p.status, p.attempts,
+    p.provider_reference, p.failure_reason, p.created_at, p.completed_at
+    FROM payouts p JOIN organizations o ON o.id = p.organization_id
+    LEFT JOIN projects pr ON pr.id = p.project_id";
+
+pub async fn control_overview(
+    pool: &PgPool,
+    filter: &ControlPayoutFilter,
+) -> Result<ControlPayoutsOverview> {
+    let sums: Vec<(Environment, String, i64)> = sqlx::query_as(
+        "SELECT environment, account, SUM(amount_minor)::bigint FROM ledger_entries
+          GROUP BY environment, account",
+    )
+    .fetch_all(pool)
+    .await?;
+    let balances = [Environment::Live, Environment::Sandbox]
+        .into_iter()
+        .map(|environment| {
+            let get = |account: &str| {
+                sums.iter()
+                    .find(|(e, a, _)| *e == environment && a == account)
+                    .map_or(0, |(_, _, v)| *v)
+            };
+            PlatformBalance {
+                environment,
+                held_minor: get("payee_pending"),
+                available_minor: get("payee_available"),
+                in_payout_minor: get("payee_in_payout"),
+                paid_out_minor: get("payee_paid_out"),
+                fees_minor: get("kivanta_fees"),
+            }
+        })
+        .collect();
+    let review = sqlx::query_as(&format!(
+        "SELECT {CONTROL_COLUMNS} WHERE p.status = 'review' ORDER BY p.created_at"
+    ))
+    .fetch_all(pool)
+    .await?;
+    let payouts = sqlx::query_as(&format!(
+        "SELECT {CONTROL_COLUMNS}
+          WHERE ($1::text IS NULL OR p.status = $1) AND ($2::text IS NULL OR p.environment = $2)
+            AND ($3::uuid IS NULL OR p.organization_id = $3)
+          ORDER BY p.created_at DESC LIMIT 200"
+    ))
+    .bind(filter.status)
+    .bind(filter.environment)
+    .bind(filter.organization_id)
+    .fetch_all(pool)
+    .await?;
+    let paused = sqlx::query_as(
+        "SELECT o.id AS organization_id, o.name AS organization_name,
+                o.payouts_paused_reason AS reason, o.payouts_paused_at AS paused_at,
+                u.full_name AS paused_by_name
+           FROM organizations o LEFT JOIN users u ON u.id = o.payouts_paused_by
+          WHERE o.payouts_paused_at IS NOT NULL AND ($1::uuid IS NULL OR o.id = $1)
+          ORDER BY o.payouts_paused_at DESC",
+    )
+    .bind(filter.organization_id)
+    .fetch_all(pool)
+    .await?;
+    Ok(ControlPayoutsOverview {
+        balances,
+        review,
+        payouts,
+        paused,
+    })
+}
+
+async fn review_environment(pool: &PgPool, id: Uuid) -> Result<Environment> {
+    let row: Option<(Environment, PayoutStatus)> =
+        sqlx::query_as("SELECT environment, status FROM payouts WHERE id = $1")
+            .bind(id)
+            .fetch_optional(pool)
+            .await?;
+    match row {
+        None => Err(Error::NotFound("payout")),
+        Some((e, PayoutStatus::Review)) => Ok(e),
+        Some(_) => Err(Error::Conflict(
+            "only payouts under review can be handled here".into(),
+        )),
+    }
+}
+
+/// Staff ask MTN again about a payout under review. Returns its status after.
+pub async fn control_recheck(
+    pool: &PgPool,
+    staff_id: Uuid,
+    id: Uuid,
+    adapter: impl Fn(Environment) -> Option<Arc<dyn PayoutProvider>>,
+    ctx: &RequestContext,
+) -> Result<PayoutStatus> {
+    let environment = review_environment(pool, id).await?;
+    let adapter = adapter(environment).ok_or_else(|| {
+        Error::PreconditionFailed("MTN payouts are not set up for this environment".into())
+    })?;
+    let outcome = adapter
+        .transfer_status(&id.to_string())
+        .await
+        .map_err(|e| Error::PreconditionFailed(format!("MTN could not be reached: {e}")))?;
+    let by = Some((staff_id, ctx));
+    Ok(match outcome {
+        ProviderOutcome::Successful { provider_reference } => {
+            finish(
+                pool,
+                id,
+                PayoutStatus::Succeeded,
+                Some(&provider_reference),
+                None,
+                by,
+            )
+            .await?;
+            PayoutStatus::Succeeded
+        }
+        ProviderOutcome::Failed { reason } => {
+            finish(pool, id, PayoutStatus::Failed, None, Some(&reason), by).await?;
+            PayoutStatus::Failed
+        }
+        ProviderOutcome::Pending | ProviderOutcome::Unknown => PayoutStatus::Review,
+    })
+}
+
+text_enum! {
+    pub enum ReviewDecision {
+        Paid => "paid",
+        Failed => "failed",
+    }
+}
+
+#[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
+pub struct ResolvePayoutInput {
+    /// `paid`: MTN's own records show the money arrived. `failed`: they show
+    /// nothing was sent, and the money goes back to the payee's balance.
+    pub decision: ReviewDecision,
+    /// Required when paid: MTN's transaction id from MTN's portal or statement.
+    pub provider_reference: Option<String>,
+    /// What was checked; kept in the audit log.
+    pub note: String,
+}
+
+/// Staff settle a payout under review after checking MTN's own records.
+pub async fn control_resolve(
+    pool: &PgPool,
+    staff_id: Uuid,
+    id: Uuid,
+    input: ResolvePayoutInput,
+    ctx: &RequestContext,
+) -> Result<()> {
+    let note = input.note.trim();
+    if note.is_empty() || note.chars().count() > 500 {
+        return Err(Error::validation("note", "must be 1 to 500 characters"));
+    }
+    let reference = input
+        .provider_reference
+        .as_deref()
+        .map(str::trim)
+        .filter(|r| !r.is_empty());
+    let (status, reference, reason) = match input.decision {
+        ReviewDecision::Paid => {
+            let r = reference.ok_or_else(|| {
+                Error::validation("provider_reference", "is required to mark a payout paid")
+            })?;
+            if r.chars().count() > 100 {
+                return Err(Error::validation("provider_reference", "is too long"));
+            }
+            (
+                PayoutStatus::Succeeded,
+                Some(r),
+                format!("Marked paid by staff: {note}"),
+            )
+        }
+        ReviewDecision::Failed => (
+            PayoutStatus::Failed,
+            None,
+            format!("Marked not sent by staff: {note}"),
+        ),
+    };
+    review_environment(pool, id).await?;
+    if !finish(
+        pool,
+        id,
+        status,
+        reference,
+        Some(&reason),
+        Some((staff_id, ctx)),
+    )
+    .await?
+    {
+        return Err(Error::Conflict(
+            "the payout changed; reload and try again".into(),
+        ));
+    }
+    Ok(())
 }

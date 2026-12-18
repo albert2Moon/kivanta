@@ -376,6 +376,15 @@ pub fn build_router(state: AppState) -> Router {
             post(control::payouts_resume),
         )
         .route("/admin/reconciliation", get(control::reconciliation))
+        .route("/admin/payouts", get(control::payouts))
+        .route(
+            "/admin/payouts/{payout_id}/recheck",
+            post(control::payout_recheck),
+        )
+        .route(
+            "/admin/payouts/{payout_id}/resolve",
+            post(control::payout_resolve),
+        )
         .route(
             "/admin/reconciliation/{environment}/run",
             post(control::reconciliation_run),

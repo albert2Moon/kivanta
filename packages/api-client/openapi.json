@@ -858,6 +858,193 @@
         ]
       }
     },
+    "/v1/admin/payouts": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Money held for payees, payouts under review, all payouts and paused organisations.",
+        "operationId": "control_payouts",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "$ref": "#/components/schemas/PayoutStatus"
+                }
+              ]
+            }
+          },
+          {
+            "name": "environment",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "$ref": "#/components/schemas/Environment"
+                }
+              ]
+            }
+          },
+          {
+            "name": "organization_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_ControlPayoutsOverview"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/v1/admin/payouts/{payout_id}/recheck": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Ask MTN again about a payout under review; settles it if MTN now knows.",
+        "operationId": "control_payout_recheck",
+        "parameters": [
+          {
+            "name": "payout_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_RecheckResult"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/v1/admin/payouts/{payout_id}/resolve": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Settle a payout under review from MTN's own records: paid (with MTN's\ntransaction id) or not sent (the money returns to the payee's balance).",
+        "operationId": "control_payout_resolve",
+        "parameters": [
+          {
+            "name": "payout_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResolvePayoutInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/v1/admin/projects": {
       "get": {
         "tags": [
@@ -9061,6 +9248,140 @@
           }
         ]
       },
+      "ControlPayout": {
+        "type": "object",
+        "required": [
+          "id",
+          "organization_id",
+          "organization_name",
+          "environment",
+          "number",
+          "account_name",
+          "amount_minor",
+          "mtn_fee_minor",
+          "sent_minor",
+          "trigger",
+          "status",
+          "attempts",
+          "created_at"
+        ],
+        "properties": {
+          "account_name": {
+            "type": "string"
+          },
+          "amount_minor": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "attempts": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "completed_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "environment": {
+            "$ref": "#/components/schemas/Environment"
+          },
+          "failure_reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "mtn_fee_minor": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "number": {
+            "type": "string"
+          },
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "organization_name": {
+            "type": "string"
+          },
+          "project_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "project_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "provider_reference": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sent_minor": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "status": {
+            "$ref": "#/components/schemas/PayoutStatus"
+          },
+          "trigger": {
+            "$ref": "#/components/schemas/PayoutTrigger"
+          }
+        }
+      },
+      "ControlPayoutsOverview": {
+        "type": "object",
+        "required": [
+          "balances",
+          "review",
+          "payouts",
+          "paused"
+        ],
+        "properties": {
+          "balances": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlatformBalance"
+            }
+          },
+          "paused": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PausedOrganization"
+            }
+          },
+          "payouts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ControlPayout"
+            }
+          },
+          "review": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ControlPayout"
+            },
+            "description": "Payouts MTN has no record of, waiting for staff."
+          }
+        }
+      },
       "ControlPurchase": {
         "type": "object",
         "required": [
@@ -10150,6 +10471,51 @@
                 "items": {
                   "$ref": "#/components/schemas/CreditTotals"
                 }
+              }
+            }
+          }
+        }
+      },
+      "Data_ControlPayoutsOverview": {
+        "type": "object",
+        "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "balances",
+              "review",
+              "payouts",
+              "paused"
+            ],
+            "properties": {
+              "balances": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/PlatformBalance"
+                }
+              },
+              "paused": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/PausedOrganization"
+                }
+              },
+              "payouts": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ControlPayout"
+                }
+              },
+              "review": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ControlPayout"
+                },
+                "description": "Payouts MTN has no record of, waiting for staff."
               }
             }
           }
@@ -11767,6 +12133,26 @@
               },
               "status": {
                 "$ref": "#/components/schemas/PaymentStatus"
+              }
+            }
+          }
+        }
+      },
+      "Data_RecheckResult": {
+        "type": "object",
+        "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "status"
+            ],
+            "properties": {
+              "status": {
+                "$ref": "#/components/schemas/PayoutStatus"
               }
             }
           }
@@ -15506,6 +15892,37 @@
           }
         }
       },
+      "PausedOrganization": {
+        "type": "object",
+        "required": [
+          "organization_id",
+          "organization_name",
+          "reason",
+          "paused_at"
+        ],
+        "properties": {
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "organization_name": {
+            "type": "string"
+          },
+          "paused_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "paused_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reason": {
+            "type": "string"
+          }
+        }
+      },
       "PayInvoiceInput": {
         "type": "object",
         "required": [
@@ -16074,6 +16491,44 @@
           }
         }
       },
+      "PlatformBalance": {
+        "type": "object",
+        "description": "Money Kivanta holds for payees in one environment, across all payees.",
+        "required": [
+          "environment",
+          "held_minor",
+          "available_minor",
+          "in_payout_minor",
+          "paid_out_minor",
+          "fees_minor"
+        ],
+        "properties": {
+          "available_minor": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "environment": {
+            "$ref": "#/components/schemas/Environment"
+          },
+          "fees_minor": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Kivanta's fees earned."
+          },
+          "held_minor": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "in_payout_minor": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "paid_out_minor": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "Project": {
         "type": "object",
         "required": [
@@ -16527,6 +16982,17 @@
           }
         }
       },
+      "RecheckResult": {
+        "type": "object",
+        "required": [
+          "status"
+        ],
+        "properties": {
+          "status": {
+            "$ref": "#/components/schemas/PayoutStatus"
+          }
+        }
+      },
       "ReconciliationOverview": {
         "type": "object",
         "required": [
@@ -16721,6 +17187,37 @@
             "$ref": "#/components/schemas/Environment"
           }
         }
+      },
+      "ResolvePayoutInput": {
+        "type": "object",
+        "required": [
+          "decision",
+          "note"
+        ],
+        "properties": {
+          "decision": {
+            "$ref": "#/components/schemas/ReviewDecision",
+            "description": "`paid`: MTN's own records show the money arrived. `failed`: they show\nnothing was sent, and the money goes back to the payee's balance."
+          },
+          "note": {
+            "type": "string",
+            "description": "What was checked; kept in the audit log."
+          },
+          "provider_reference": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Required when paid: MTN's transaction id from MTN's portal or statement."
+          }
+        }
+      },
+      "ReviewDecision": {
+        "type": "string",
+        "enum": [
+          "paid",
+          "failed"
+        ]
       },
       "ReviewInput": {
         "type": "object",
