@@ -17,6 +17,7 @@ pub mod africastalking;
 pub mod credits;
 pub mod messages;
 pub mod smtp;
+pub mod templates;
 
 use async_trait::async_trait;
 use kivanta_core::text_enum;

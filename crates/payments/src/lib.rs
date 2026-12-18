@@ -20,6 +20,7 @@ pub mod endpoints;
 pub mod engine;
 pub mod invoices;
 pub mod links;
+pub mod message_templates;
 pub mod overdue;
 pub mod payout_accounts;
 pub mod payouts;

@@ -6166,3 +6166,161 @@ async fn control_settles_payouts_under_review(pool: PgPool) {
     assert_eq!(body["data"]["paused"][0]["reason"], "Checking documents");
     assert_eq!(body["data"]["payouts"].as_array().expect("p").len(), 2);
 }
+
+#[sqlx::test(migrator = "kivanta_database::MIGRATOR")]
+async fn message_templates_fill_placeholders(pool: PgPool) {
+    let app = app(pool.clone());
+    let (owner, org) = business(&app, "shop@example.com", "Shop").await;
+    let (other, other_org) = business(&app, "other@example.com", "Other").await;
+    let base = format!("/v1/organizations/{org}");
+    sqlx::query(
+        "INSERT INTO credit_accounts (organization_id, environment, kind, balance)
+         VALUES ($1, 'sandbox', 'sms', 10)",
+    )
+    .bind(uuid::Uuid::parse_str(&org).expect("org"))
+    .execute(&pool)
+    .await
+    .expect("credits");
+
+    // Bad text and wrong subject use are refused.
+    for bad in [
+        json!({ "name": "x", "channel": "sms", "body": "Hi {{Name}}" }),
+        json!({ "name": "x", "channel": "sms", "body": "Hi {{name" }),
+        json!({ "name": "x", "channel": "sms", "subject": "S", "body": "Hi" }),
+        json!({ "name": "x", "channel": "email", "body": "Hi" }),
+    ] {
+        let (status, body) = call(
+            &app,
+            Method::POST,
+            &format!("{base}/message-templates"),
+            Some(&owner),
+            Some(bad),
+        )
+        .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    }
+    let reminder = json!({ "name": "Reminder", "channel": "sms",
+        "body": "Hi {{customer_name}}, UGX {{amount}} is due." });
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        &format!("{base}/message-templates"),
+        Some(&owner),
+        Some(reminder.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    assert_eq!(
+        body["data"]["placeholders"],
+        json!(["customer_name", "amount"])
+    );
+    let template = body["data"]["id"].as_str().expect("id").to_owned();
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &format!("{base}/message-templates"),
+        Some(&owner),
+        Some(reminder),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "names are unique");
+    let (status, _) = call(
+        &app,
+        Method::GET,
+        &format!("/v1/organizations/{other_org}/message-templates/{template}"),
+        Some(&other),
+        None,
+    )
+    .await;
+    assert_ne!(status, StatusCode::OK);
+    let (status, _) = call(
+        &app,
+        Method::GET,
+        &format!("{base}/message-templates"),
+        Some(&other),
+        None,
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::NOT_FOUND,
+        "other tenants cannot see them"
+    );
+
+    // Sending needs every value; the stored message has the filled text.
+    let send = |vars: Value| json!({ "channel": "sms", "to": "0772123456", "template_id": template, "variables": vars });
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        &format!("{base}/messages"),
+        Some(&owner),
+        Some(send(json!({ "customer_name": "Jane" }))),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        &format!("{base}/messages"),
+        Some(&owner),
+        Some(send(json!({ "customer_name": "Jane", "amount": "5,000" }))),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let message = body["data"]["id"].as_str().expect("id").to_owned();
+    let (_, body) = call(
+        &app,
+        Method::GET,
+        &format!("{base}/messages/{message}"),
+        Some(&owner),
+        None,
+    )
+    .await;
+    assert_eq!(body["data"]["body"], "Hi Jane, UGX 5,000 is due.", "{body}");
+    let (status, body) = call(&app, Method::POST, &format!("{base}/messages"), Some(&owner),
+        Some(json!({ "channel": "email", "to": "a@example.com", "template_id": template, "variables": {} }))).await;
+    assert_eq!(
+        status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "channel must match: {body}"
+    );
+
+    // Edit and delete; a deleted template can no longer be used.
+    let (status, body) = call(
+        &app,
+        Method::PUT,
+        &format!("{base}/message-templates/{template}"),
+        Some(&owner),
+        Some(json!({ "name": "Reminder", "channel": "sms", "body": "Pay {{amount}}" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["placeholders"], json!(["amount"]));
+    let (status, _) = call(
+        &app,
+        Method::DELETE,
+        &format!("{base}/message-templates/{template}"),
+        Some(&owner),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (_, body) = call(
+        &app,
+        Method::GET,
+        &format!("{base}/message-templates"),
+        Some(&owner),
+        None,
+    )
+    .await;
+    assert_eq!(body["data"], json!([]));
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &format!("{base}/messages"),
+        Some(&owner),
+        Some(send(json!({ "amount": "1" }))),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+}

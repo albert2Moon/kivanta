@@ -1419,6 +1419,38 @@ export interface paths {
         patch: operations["organizations_change_member_role"];
         trace?: never;
     };
+    "/v1/organizations/{organization_id}/message-templates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["message_templates_list"];
+        put?: never;
+        post: operations["message_templates_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/organizations/{organization_id}/message-templates/{template_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["message_templates_update"];
+        post?: never;
+        delete: operations["message_templates_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/organizations/{organization_id}/messages": {
         parameters: {
             query?: never;
@@ -3016,6 +3048,24 @@ export interface components {
             };
         };
         /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
+        Data_MessageTemplate: {
+            data: {
+                body: string;
+                channel: components["schemas"]["Channel"];
+                /** Format: date-time */
+                created_at: string;
+                /** Format: uuid */
+                id: string;
+                name: string;
+                /** @description Placeholders used in the subject and body, in order of first use. */
+                placeholders: string[];
+                /** @description Email subject; absent for SMS. */
+                subject?: string | null;
+                /** Format: date-time */
+                updated_at: string;
+            };
+        };
+        /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
         Data_NotificationSettings: {
             data: {
                 /**
@@ -3760,6 +3810,24 @@ export interface components {
             }[];
         };
         /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
+        Data_Vec_MessageTemplate: {
+            data: {
+                body: string;
+                channel: components["schemas"]["Channel"];
+                /** Format: date-time */
+                created_at: string;
+                /** Format: uuid */
+                id: string;
+                name: string;
+                /** @description Placeholders used in the subject and body, in order of first use. */
+                placeholders: string[];
+                /** @description Email subject; absent for SMS. */
+                subject?: string | null;
+                /** Format: date-time */
+                updated_at: string;
+            }[];
+        };
+        /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
         Data_Vec_OrganizationAdminView: {
             data: {
                 /** Format: int64 */
@@ -4401,6 +4469,28 @@ export interface components {
         };
         /** @enum {string} */
         MessageStatus: "queued" | "sent" | "delivered" | "failed";
+        MessageTemplate: {
+            body: string;
+            channel: components["schemas"]["Channel"];
+            /** Format: date-time */
+            created_at: string;
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /** @description Placeholders used in the subject and body, in order of first use. */
+            placeholders: string[];
+            /** @description Email subject; absent for SMS. */
+            subject?: string | null;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        MessageTemplateInput: {
+            body: string;
+            channel: components["schemas"]["Channel"];
+            name: string;
+            /** @description Required for email, not allowed for SMS. */
+            subject?: string | null;
+        };
         /** @description An amount in the currency's minor unit (e.g. UGX 5,000 is `amount_minor = 5000`). */
         Money: {
             /** Format: int64 */
@@ -5040,13 +5130,26 @@ export interface components {
             changed: string[];
         };
         SendMessageInput: {
-            /** @description 1–1600 characters. Long SMS use several credits (one per segment). */
-            body: string;
+            /**
+             * @description 1–1600 characters. Long SMS use several credits (one per segment).
+             *     Leave out when using a template.
+             */
+            body?: string;
             channel: components["schemas"]["Channel"];
-            /** @description Email only; 1–150 characters. */
+            /** @description Email only; 1–150 characters. Leave out when using a template. */
             subject?: string | null;
+            /**
+             * Format: uuid
+             * @description Send one of the organisation's templates instead of `subject` and `body`.
+             *     Its channel must match `channel`.
+             */
+            template_id?: string | null;
             /** @description A Ugandan mobile number for SMS, an email address for email. */
             to: string;
+            /** @description Values for the template's placeholders, e.g. `{"customer_name": "Jane"}`. */
+            variables?: {
+                [key: string]: string;
+            };
         };
         SessionsEnded: {
             /** Format: int64 */
@@ -8560,6 +8663,146 @@ export interface operations {
                 };
             };
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    message_templates_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organization_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_Vec_MessageTemplate"];
+                };
+            };
+        };
+    };
+    message_templates_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organization_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MessageTemplateInput"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_MessageTemplate"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    message_templates_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organization_id: string;
+                template_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MessageTemplateInput"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_MessageTemplate"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    message_templates_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organization_id: string;
+                template_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

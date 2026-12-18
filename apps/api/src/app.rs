@@ -242,6 +242,14 @@ pub fn build_router(state: AppState) -> Router {
             get(notifications::get_settings).put(notifications::update_settings),
         )
         .route(
+            "/organizations/{organization_id}/message-templates",
+            get(notifications::list_templates).post(notifications::create_template),
+        )
+        .route(
+            "/organizations/{organization_id}/message-templates/{template_id}",
+            put(notifications::update_template).delete(notifications::delete_template),
+        )
+        .route(
             "/provider-callbacks/africastalking/sms",
             post(notifications::africastalking_report),
         )

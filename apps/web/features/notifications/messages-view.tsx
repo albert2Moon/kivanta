@@ -47,11 +47,13 @@ import { Textarea } from "@/components/ui/textarea";
 import {
   useCredits,
   useMessage,
+  useMessageTemplates,
   useMessages,
   useNotificationSettings,
   useSendMessage,
   useUpdateNotificationSettings,
 } from "@/features/notifications/queries";
+import { TemplatesCard } from "@/features/notifications/templates-card";
 import { useActiveMembership, useCan } from "@/features/organizations/org-context";
 import { formatDateTime } from "@/lib/format";
 
@@ -78,6 +80,13 @@ function segments(body: string): number {
   const len = [...body].length;
   const [single, multi] = gsm ? [160, 153] : [70, 67];
   return len <= single ? 1 : Math.ceil(len / multi);
+}
+
+/** Fills {{placeholders}} for the preview; empty values show the placeholder. */
+function fill(text: string, values: Record<string, string>): string {
+  return text.replace(/\{\{\s*([a-z][a-z0-9_]*)\s*\}\}/g, (whole, name: string) =>
+    values[name]?.trim() ? values[name].trim() : whole,
+  );
 }
 
 export function MessagesView({
@@ -152,6 +161,7 @@ export function MessagesView({
         actions={messages.rows.length > 0 ? sendButton : null}
       />
       {showReceipts ? <ReceiptSettings creditsHref={creditsHref} /> : null}
+      <TemplatesCard />
       {messages.isPending ? (
         <Skeleton className="h-32" />
       ) : messages.isError ? (
@@ -238,22 +248,39 @@ function SendDialog({ creditsHref, onClose }: { creditsHref: Route; onClose: () 
   const { organization } = useActiveMembership();
   const credits = useCredits(organization.id).data?.balances;
   const send = useSendMessage(organization.id);
+  const templates = useMessageTemplates(organization.id).data ?? [];
   const [form, setForm] = useState({ channel: "sms", to: "", subject: "", body: "" });
+  const [templateId, setTemplateId] = useState("none");
+  const [variables, setVariables] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const sms = form.channel === "sms";
-  const cost = sms ? segments(form.body.trim()) : 1;
+  const choices = templates.filter((t) => t.channel === form.channel);
+  const template = choices.find((t) => t.id === templateId) ?? null;
+  const text = template ? fill(template.body, variables) : form.body;
+  const cost = sms ? segments(text.trim()) : 1;
   const balance = credits ? (sms ? credits.sms : credits.email) : null;
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     try {
-      await send.mutateAsync({
-        channel: sms ? "sms" : "email",
-        to: form.to,
-        subject: sms ? undefined : form.subject,
-        body: form.body,
-      });
+      await send.mutateAsync(
+        template
+          ? {
+              channel: template.channel,
+              to: form.to,
+              template_id: template.id,
+              variables: Object.fromEntries(
+                template.placeholders.map((p) => [p, variables[p] ?? ""]),
+              ),
+            }
+          : {
+              channel: sms ? "sms" : "email",
+              to: form.to,
+              subject: sms ? undefined : form.subject,
+              body: form.body,
+            },
+      );
       toast.success("Message queued");
       onClose();
     } catch (err) {
@@ -287,13 +314,33 @@ function SendDialog({ creditsHref, onClose }: { creditsHref: Route; onClose: () 
               <OptionSelect
                 id="msg-channel"
                 value={form.channel}
-                onValueChange={(channel) => setForm({ ...form, channel })}
+                onValueChange={(channel) => {
+                  setForm({ ...form, channel });
+                  setTemplateId("none");
+                }}
                 options={[
                   { value: "sms", label: "SMS" },
                   { value: "email", label: "Email" },
                 ]}
               />
             </Field>
+            {choices.length > 0 ? (
+              <Field>
+                <FieldLabel htmlFor="msg-template">Template</FieldLabel>
+                <OptionSelect
+                  id="msg-template"
+                  value={templateId}
+                  onValueChange={(id) => {
+                    setTemplateId(id);
+                    setVariables({});
+                  }}
+                  options={[
+                    { value: "none", label: "No template" },
+                    ...choices.map((t) => ({ value: t.id, label: t.name })),
+                  ]}
+                />
+              </Field>
+            ) : null}
             <Field>
               <FieldLabel htmlFor="msg-to">{sms ? "Phone number" : "Email address"}</FieldLabel>
               <Input
@@ -304,7 +351,38 @@ function SendDialog({ creditsHref, onClose }: { creditsHref: Route; onClose: () 
                 placeholder={sms ? "0772 123 456" : "customer@example.com"}
               />
             </Field>
-            {sms ? null : (
+            {template ? (
+              <>
+                {template.placeholders.map((p) => (
+                  <Field key={p}>
+                    <FieldLabel htmlFor={`msg-var-${p}`}>
+                      {p.charAt(0).toUpperCase() + p.slice(1).replaceAll("_", " ")}
+                    </FieldLabel>
+                    <Input
+                      id={`msg-var-${p}`}
+                      maxLength={200}
+                      value={variables[p] ?? ""}
+                      onChange={(e) => setVariables({ ...variables, [p]: e.target.value })}
+                    />
+                  </Field>
+                ))}
+                <Field>
+                  <FieldLabel>Preview</FieldLabel>
+                  <p className="whitespace-pre-wrap rounded-md border border-border p-3 text-body">
+                    {template.subject ? (
+                      <span className="mb-2 block font-medium">
+                        {fill(template.subject, variables)}
+                      </span>
+                    ) : null}
+                    {text}
+                  </p>
+                  <FieldDescription>
+                    Uses {cost} {sms ? "SMS" : "email"} credit{cost === 1 ? "" : "s"}.
+                  </FieldDescription>
+                </Field>
+              </>
+            ) : null}
+            {sms || template ? null : (
               <Field>
                 <FieldLabel htmlFor="msg-subject">Subject</FieldLabel>
                 <Input
@@ -315,20 +393,22 @@ function SendDialog({ creditsHref, onClose }: { creditsHref: Route; onClose: () 
                 />
               </Field>
             )}
-            <Field>
-              <FieldLabel htmlFor="msg-body">Message</FieldLabel>
-              <Textarea
-                id="msg-body"
-                rows={5}
-                maxLength={1600}
-                value={form.body}
-                onChange={(e) => setForm({ ...form, body: e.target.value })}
-              />
-              <FieldDescription>
-                Uses {cost} {sms ? "SMS" : "email"} credit{cost === 1 ? "" : "s"}.
-                {sms ? " One credit per 160 characters (70 with emoji or accents)." : ""}
-              </FieldDescription>
-            </Field>
+            {template ? null : (
+              <Field>
+                <FieldLabel htmlFor="msg-body">Message</FieldLabel>
+                <Textarea
+                  id="msg-body"
+                  rows={5}
+                  maxLength={1600}
+                  value={form.body}
+                  onChange={(e) => setForm({ ...form, body: e.target.value })}
+                />
+                <FieldDescription>
+                  Uses {cost} {sms ? "SMS" : "email"} credit{cost === 1 ? "" : "s"}.
+                  {sms ? " One credit per 160 characters (70 with emoji or accents)." : ""}
+                </FieldDescription>
+              </Field>
+            )}
             <DialogFooter>
               <Button type="button" variant="outline" onClick={onClose}>
                 Cancel

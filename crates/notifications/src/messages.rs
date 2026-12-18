@@ -48,15 +48,30 @@ text_enum! {
     }
 }
 
-#[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
+#[derive(Debug, Clone, Default, Deserialize, utoipa::ToSchema)]
 pub struct SendMessageInput {
     pub channel: Channel,
     /// A Ugandan mobile number for SMS, an email address for email.
     pub to: String,
-    /// Email only; 1–150 characters.
+    /// Email only; 1–150 characters. Leave out when using a template.
     pub subject: Option<String>,
     /// 1–1600 characters. Long SMS use several credits (one per segment).
+    /// Leave out when using a template.
+    #[serde(default)]
     pub body: String,
+    /// Send one of the organisation's templates instead of `subject` and `body`.
+    /// Its channel must match `channel`.
+    pub template_id: Option<Uuid>,
+    /// Values for the template's placeholders, e.g. `{"customer_name": "Jane"}`.
+    #[serde(default)]
+    pub variables: std::collections::HashMap<String, String>,
+}
+
+#[allow(clippy::derivable_impls)] // Channel comes from text_enum!, which has no #[default]
+impl Default for Channel {
+    fn default() -> Self {
+        Self::Sms
+    }
 }
 
 /// Who a new message belongs to.
@@ -200,6 +215,41 @@ pub async fn queue(
     sender: &Sender,
     input: &SendMessageInput,
 ) -> Result<MessageRow> {
+    let rendered;
+    let input = match input.template_id {
+        None => input,
+        Some(id) => {
+            let mut v = Validator::new();
+            v.check(
+                input.body.trim().is_empty(),
+                "body",
+                "leave out when using a template",
+            );
+            v.check(
+                input.subject.is_none(),
+                "subject",
+                "leave out when using a template",
+            );
+            v.finish()?;
+            let template = crate::templates::load(conn, sender.organization_id, id).await?;
+            if template.channel != input.channel {
+                return Err(Error::validation(
+                    "template_id",
+                    format!("is a {} template", template.channel),
+                ));
+            }
+            rendered = SendMessageInput {
+                body: crate::templates::render(&template.body, &input.variables)?,
+                subject: template
+                    .subject
+                    .as_deref()
+                    .map(|s| crate::templates::render(s, &input.variables))
+                    .transpose()?,
+                ..input.clone()
+            };
+            &rendered
+        }
+    };
     let (recipient, subject, body, credits) = validate(input)?;
     // Test credits cost nothing, so in test mode email only goes to the
     // organisation's own team. (Test SMS go to the provider's simulator.)
@@ -233,8 +283,8 @@ pub async fn queue(
     .await?;
     let row: MessageRow = sqlx::query_as(&format!(
         "INSERT INTO messages (id, organization_id, environment, project_id, source, channel,
-                               recipient, subject, body, credits, payment_id, created_by)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+                               recipient, subject, body, credits, payment_id, created_by, template_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
          RETURNING {COLUMNS}"
     ))
     .bind(Uuid::now_v7())
@@ -249,6 +299,7 @@ pub async fn queue(
     .bind(credits)
     .bind(sender.payment_id)
     .bind(sender.created_by)
+    .bind(input.template_id)
     .fetch_one(&mut *conn)
     .await?;
     credits::record(
@@ -291,6 +342,7 @@ pub async fn queue_payment_receipt(
         to: payer_msisdn.to_owned(),
         subject: None,
         body: receipt_text(&business, amount_minor, reference),
+        ..Default::default()
     };
     let sender = Sender {
         organization_id,
@@ -567,6 +619,7 @@ mod tests {
             to: "0772123456".into(),
             subject: None,
             body: "a".repeat(161),
+            ..Default::default()
         };
         let (to, subject, _, credits) = validate(&sms).expect("valid sms");
         assert_eq!((to.as_str(), subject, credits), ("256772123456", None, 2));
@@ -575,6 +628,7 @@ mod tests {
             to: "Someone@Example.com".into(),
             subject: None,
             body: "hi".into(),
+            ..Default::default()
         };
         assert!(validate(&email).is_err());
     }

@@ -70,6 +70,9 @@ pub mod actions {
     pub const CREDIT_BUNDLE_PURCHASED: &str = "credit_bundle.purchase_started";
     pub const MESSAGE_SENT: &str = "message.queued";
     pub const NOTIFICATION_SETTINGS_UPDATED: &str = "notification_settings.updated";
+    pub const MESSAGE_TEMPLATE_CREATED: &str = "message_template.created";
+    pub const MESSAGE_TEMPLATE_UPDATED: &str = "message_template.updated";
+    pub const MESSAGE_TEMPLATE_DELETED: &str = "message_template.deleted";
     pub const PAYMENT_REQUESTED: &str = "payment.requested";
     pub const RISK_FLAG_REVIEWED: &str = "risk_flag.reviewed";
     pub const BILLING_PLAN_CHOSEN: &str = "billing.plan_chosen";

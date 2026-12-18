@@ -13,8 +13,9 @@ use kivanta_notifications::{
         self, Message, MessageDetail, MessageFilter, MessageSource, SendMessageInput, Sender,
     },
 };
-use kivanta_payments::credits::{
-    self, BuyBundleInput, CreditPurchase, CreditsOverview, NotificationSettings,
+use kivanta_payments::{
+    credits::{self, BuyBundleInput, CreditPurchase, CreditsOverview, NotificationSettings},
+    message_templates::{self, MessageTemplate, MessageTemplateInput},
 };
 use uuid::Uuid;
 
@@ -304,4 +305,86 @@ pub async fn africastalking_report(State(state): State<AppState>, body: Bytes) -
 
 fn form_urlencoded_pairs(body: &[u8]) -> Vec<(String, String)> {
     serde_urlencoded::from_bytes(body).unwrap_or_default()
+}
+
+// ---- Message templates ---------------------------------------------------------
+
+#[utoipa::path(get, operation_id = "message_templates_list", path = "/v1/organizations/{organization_id}/message-templates", tag = "notifications",
+    security(("session" = [])), params(("organization_id" = Uuid, Path)),
+    responses((status = 200, body = Data<Vec<MessageTemplate>>)))]
+pub async fn list_templates(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path(organization_id): Path<Uuid>,
+) -> ApiResult<Json<Data<Vec<MessageTemplate>>>> {
+    let access = access(
+        &state,
+        &current,
+        organization_id,
+        Permission::NotificationsRead,
+    )
+    .await?;
+    Ok(Data::new(
+        message_templates::list(&state.db, &access).await?,
+    ))
+}
+
+#[utoipa::path(post, operation_id = "message_templates_create", path = "/v1/organizations/{organization_id}/message-templates", tag = "notifications",
+    security(("session" = [])), params(("organization_id" = Uuid, Path)), request_body = MessageTemplateInput,
+    responses((status = 201, body = Data<MessageTemplate>), (status = 409, body = ErrorBody), (status = 422, body = ErrorBody)))]
+pub async fn create_template(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path(organization_id): Path<Uuid>,
+    Json(input): Json<MessageTemplateInput>,
+) -> ApiResult<(StatusCode, Json<Data<MessageTemplate>>)> {
+    let access = access(
+        &state,
+        &current,
+        organization_id,
+        Permission::NotificationsManage,
+    )
+    .await?;
+    let row = message_templates::create(&state.db, &access, input, &current.ctx).await?;
+    Ok((StatusCode::CREATED, Data::new(row)))
+}
+
+#[utoipa::path(put, operation_id = "message_templates_update", path = "/v1/organizations/{organization_id}/message-templates/{template_id}", tag = "notifications",
+    security(("session" = [])), params(("organization_id" = Uuid, Path), ("template_id" = Uuid, Path)), request_body = MessageTemplateInput,
+    responses((status = 200, body = Data<MessageTemplate>), (status = 404, body = ErrorBody), (status = 409, body = ErrorBody), (status = 422, body = ErrorBody)))]
+pub async fn update_template(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path((organization_id, template_id)): Path<(Uuid, Uuid)>,
+    Json(input): Json<MessageTemplateInput>,
+) -> ApiResult<Json<Data<MessageTemplate>>> {
+    let access = access(
+        &state,
+        &current,
+        organization_id,
+        Permission::NotificationsManage,
+    )
+    .await?;
+    Ok(Data::new(
+        message_templates::update(&state.db, &access, template_id, input, &current.ctx).await?,
+    ))
+}
+
+#[utoipa::path(delete, operation_id = "message_templates_delete", path = "/v1/organizations/{organization_id}/message-templates/{template_id}", tag = "notifications",
+    security(("session" = [])), params(("organization_id" = Uuid, Path), ("template_id" = Uuid, Path)),
+    responses((status = 204), (status = 404, body = ErrorBody)))]
+pub async fn delete_template(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path((organization_id, template_id)): Path<(Uuid, Uuid)>,
+) -> ApiResult<StatusCode> {
+    let access = access(
+        &state,
+        &current,
+        organization_id,
+        Permission::NotificationsManage,
+    )
+    .await?;
+    message_templates::delete(&state.db, &access, template_id, &current.ctx).await?;
+    Ok(StatusCode::NO_CONTENT)
 }

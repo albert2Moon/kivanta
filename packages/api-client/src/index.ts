@@ -80,6 +80,7 @@ export type PublicPayment = Schemas["PublicPayment"];
 export type Invoice = Schemas["Invoice"];
 export type Message = Schemas["Message"];
 export type MessageDetail = Schemas["MessageDetail"];
+export type MessageTemplate = Schemas["MessageTemplate"];
 export type CreditBundle = Schemas["Bundle"];
 export type CreditPurchase = Schemas["CreditPurchase"];
 export type CreditTransaction = Schemas["CreditTransaction"];

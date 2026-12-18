@@ -125,7 +125,9 @@ export function useSendMessage(organizationId: string) {
       channel: "sms" | "email";
       to: string;
       subject?: string;
-      body: string;
+      body?: string;
+      template_id?: string;
+      variables?: Record<string, string>;
     }) =>
       unwrap(
         await browserApi.POST("/v1/organizations/{organization_id}/messages", {
@@ -162,5 +164,66 @@ export function useUpdateNotificationSettings(organizationId: string) {
       ),
     onSuccess: (data) =>
       queryClient.setQueryData(["organizations", organizationId, "notification-settings"], data),
+  });
+}
+
+export type TemplateInput = {
+  name: string;
+  channel: "sms" | "email";
+  subject?: string;
+  body: string;
+};
+
+export function useMessageTemplates(organizationId: string) {
+  return useQuery({
+    queryKey: ["organizations", organizationId, "message-templates"],
+    queryFn: async () =>
+      unwrap(
+        await browserApi.GET(
+          "/v1/organizations/{organization_id}/message-templates",
+          org(organizationId),
+        ),
+      ),
+  });
+}
+
+export function useSaveTemplate(organizationId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id, body }: { id?: string; body: TemplateInput }) =>
+      id
+        ? unwrap(
+            await browserApi.PUT(
+              "/v1/organizations/{organization_id}/message-templates/{template_id}",
+              { params: { path: { organization_id: organizationId, template_id: id } }, body },
+            ),
+          )
+        : unwrap(
+            await browserApi.POST("/v1/organizations/{organization_id}/message-templates", {
+              ...org(organizationId),
+              body,
+            }),
+          ),
+    onSuccess: () =>
+      queryClient.invalidateQueries({
+        queryKey: ["organizations", organizationId, "message-templates"],
+      }),
+  });
+}
+
+export function useDeleteTemplate(organizationId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (id: string) => {
+      const res = await browserApi.DELETE(
+        "/v1/organizations/{organization_id}/message-templates/{template_id}",
+        { params: { path: { organization_id: organizationId, template_id: id } } },
+      );
+      if (res.error) unwrap(res);
+    },
+    onSuccess: () =>
+      queryClient.invalidateQueries({
+        queryKey: ["organizations", organizationId, "message-templates"],
+      }),
   });
 }
