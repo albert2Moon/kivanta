@@ -48,6 +48,10 @@ pub struct SettlementRules {
     /// MTN's live payout fees by amount, from Kivanta's agreement with MTN.
     /// `null` until known: live payouts are refused, never guessed.
     pub mtn_payout_fee_tiers_live: Option<Vec<crate::payouts::FeeTier>>,
+    /// Airtel's live transfer fees by amount, from Kivanta's agreement with
+    /// Airtel. `null` until known: live Airtel payouts are refused.
+    #[serde(default)]
+    pub airtel_payout_fee_tiers_live: Option<Vec<crate::payouts::FeeTier>>,
 }
 
 pub fn rules() -> &'static SettlementRules {

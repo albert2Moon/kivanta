@@ -23,7 +23,7 @@ use kivanta_notifications::{
 };
 use kivanta_projects::Environment;
 use kivanta_providers::{
-    PayoutProvider,
+    PayoutProvider, ProviderId,
     adapters::{
         airtel::{self, AirtelMoneyAdapter, AirtelMoneyConfig},
         mtn::{self, MtnMomoAdapter, MtnMomoConfig},
@@ -383,14 +383,31 @@ pub struct Snapshot {
     pub sms_live: Option<Arc<dyn SmsSender>>,
     pub payouts_sandbox: Option<Arc<dyn PayoutProvider>>,
     pub payouts_live: Option<Arc<dyn PayoutProvider>>,
+    pub airtel_payouts_sandbox: Option<Arc<dyn PayoutProvider>>,
+    pub airtel_payouts_live: Option<Arc<dyn PayoutProvider>>,
 }
 
 impl Snapshot {
-    /// The payout (Disbursement) adapter for an environment, if configured.
+    /// MTN's payout (Disbursement) adapter for an environment, if configured.
     pub fn payouts(&self, environment: Environment) -> Option<Arc<dyn PayoutProvider>> {
         match environment {
             Environment::Sandbox => self.payouts_sandbox.clone(),
             Environment::Live => self.payouts_live.clone(),
+        }
+    }
+
+    /// The payout adapter for an environment and network, if configured.
+    pub fn payouts_for(
+        &self,
+        environment: Environment,
+        provider: ProviderId,
+    ) -> Option<Arc<dyn PayoutProvider>> {
+        match (provider, environment) {
+            (ProviderId::MtnMomoUg, e) => self.payouts(e),
+            (ProviderId::AirtelMoneyUg, Environment::Sandbox) => {
+                self.airtel_payouts_sandbox.clone()
+            }
+            (ProviderId::AirtelMoneyUg, Environment::Live) => self.airtel_payouts_live.clone(),
         }
     }
 }
@@ -404,11 +421,18 @@ impl Snapshot {
         if let Some(c) = configs.mtn_live {
             payments.register(Environment::Live, Arc::new(MtnMomoAdapter::new(c)));
         }
-        if let Some(c) = configs.airtel_sandbox {
-            payments.register(Environment::Sandbox, Arc::new(AirtelMoneyAdapter::new(c)));
+        // One Airtel adapter serves collections and transfers.
+        let airtel_sandbox = configs
+            .airtel_sandbox
+            .map(|c| Arc::new(AirtelMoneyAdapter::new(c)));
+        let airtel_live = configs
+            .airtel_live
+            .map(|c| Arc::new(AirtelMoneyAdapter::new(c)));
+        if let Some(a) = &airtel_sandbox {
+            payments.register(Environment::Sandbox, a.clone());
         }
-        if let Some(c) = configs.airtel_live {
-            payments.register(Environment::Live, Arc::new(AirtelMoneyAdapter::new(c)));
+        if let Some(a) = &airtel_live {
+            payments.register(Environment::Live, a.clone());
         }
         let payout =
             |c: MtnMomoConfig| Arc::new(MtnMomoAdapter::disbursement(c)) as Arc<dyn PayoutProvider>;
@@ -420,6 +444,8 @@ impl Snapshot {
             sms_live: configs.sms_live.map(sms),
             payouts_sandbox: configs.payouts_sandbox.map(payout),
             payouts_live: configs.payouts_live.map(payout),
+            airtel_payouts_sandbox: airtel_sandbox.map(|a| a as Arc<dyn PayoutProvider>),
+            airtel_payouts_live: airtel_live.map(|a| a as Arc<dyn PayoutProvider>),
         }
     }
 }

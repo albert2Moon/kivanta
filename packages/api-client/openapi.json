@@ -10510,6 +10510,7 @@
           "environment",
           "number",
           "account_name",
+          "provider",
           "amount_minor",
           "mtn_fee_minor",
           "sent_minor",
@@ -10580,6 +10581,9 @@
               "string",
               "null"
             ]
+          },
+          "provider": {
+            "$ref": "#/components/schemas/ProviderId"
           },
           "provider_reference": {
             "type": [
@@ -13354,6 +13358,7 @@
               "environment",
               "number",
               "account_name",
+              "provider",
               "amount_minor",
               "mtn_fee_minor",
               "sent_minor",
@@ -13397,7 +13402,7 @@
               "mtn_fee_minor": {
                 "type": "integer",
                 "format": "int64",
-                "description": "MTN's transfer fee, taken from `amount_minor`."
+                "description": "The network's transfer fee (MTN's or Airtel's), taken from `amount_minor`."
               },
               "number": {
                 "type": "string",
@@ -13409,6 +13414,10 @@
                   "null"
                 ],
                 "format": "uuid"
+              },
+              "provider": {
+                "$ref": "#/components/schemas/ProviderId",
+                "description": "The network that sends the money: `mtn_momo_ug` or `airtel_money_ug`."
               },
               "provider_reference": {
                 "type": [
@@ -18465,6 +18474,7 @@
           "environment",
           "number",
           "account_name",
+          "provider",
           "amount_minor",
           "mtn_fee_minor",
           "sent_minor",
@@ -18508,7 +18518,7 @@
           "mtn_fee_minor": {
             "type": "integer",
             "format": "int64",
-            "description": "MTN's transfer fee, taken from `amount_minor`."
+            "description": "The network's transfer fee (MTN's or Airtel's), taken from `amount_minor`."
           },
           "number": {
             "type": "string",
@@ -18520,6 +18530,10 @@
               "null"
             ],
             "format": "uuid"
+          },
+          "provider": {
+            "$ref": "#/components/schemas/ProviderId",
+            "description": "The network that sends the money: `mtn_momo_ug` or `airtel_money_ug`."
           },
           "provider_reference": {
             "type": [
@@ -18547,6 +18561,7 @@
           "id",
           "number",
           "account_name",
+          "provider",
           "status",
           "activates_at",
           "created_at"
@@ -18554,7 +18569,7 @@
         "properties": {
           "account_name": {
             "type": "string",
-            "description": "The name MTN has registered for the number."
+            "description": "The name the network has registered for the number."
           },
           "activates_at": {
             "type": "string",
@@ -18579,6 +18594,10 @@
               "null"
             ],
             "format": "uuid"
+          },
+          "provider": {
+            "$ref": "#/components/schemas/ProviderId",
+            "description": "`mtn_momo_ug` or `airtel_money_ug`."
           },
           "status": {
             "$ref": "#/components/schemas/PayoutAccountStatus"
@@ -19975,7 +19994,7 @@
         "properties": {
           "phone": {
             "type": "string",
-            "description": "An MTN Mobile Money number, e.g. `0772123456`."
+            "description": "An MTN MoMo or Airtel Money number, e.g. `0772123456` or `0752123456`."
           }
         }
       },
@@ -20093,6 +20112,16 @@
           "scheduled_payout_hour_eat"
         ],
         "properties": {
+          "airtel_payout_fee_tiers_live": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/FeeTier"
+            },
+            "description": "Airtel's live transfer fees by amount, from Kivanta's agreement with\nAirtel. `null` until known: live Airtel payouts are refused."
+          },
           "established_after_days": {
             "type": "integer",
             "format": "int64"

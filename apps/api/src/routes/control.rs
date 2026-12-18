@@ -382,7 +382,7 @@ pub async fn payout_recheck(
         &state.db,
         current.user.id,
         payout_id,
-        |e| snapshot.payouts(e),
+        |e, p| snapshot.payouts_for(e, p),
         &current.ctx,
     )
     .await?;
@@ -449,7 +449,7 @@ pub async fn refund_recheck(
         &state.db,
         current.user.id,
         refund_id,
-        |e| snapshot.payouts(e),
+        |e, p| snapshot.payouts_for(e, p),
         &current.ctx,
     )
     .await?;

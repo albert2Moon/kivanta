@@ -48,6 +48,11 @@ type Payout = Schemas["Payout"];
 
 /** Balance and payout number for a business (one payee) or a developer
  * project (one payee per project). */
+const networkName: Record<string, string> = {
+  mtn_momo_ug: "MTN MoMo",
+  airtel_money_ug: "Airtel Money",
+};
+
 export function BalanceView({ kind }: { kind: "business" | "developer" }) {
   const { organization } = useActiveMembership();
   const projects = useProjects(organization.id);
@@ -74,8 +79,8 @@ export function BalanceView({ kind }: { kind: "business" | "developer" }) {
         title="Balance"
         description={
           kind === "developer"
-            ? "Money your project's customers paid, held by Kivanta and paid out to the project's MTN MoMo number."
-            : "Money your customers paid, held by Kivanta and paid out to your MTN MoMo number."
+            ? "Money your project's customers paid, held by Kivanta and paid out to the project's mobile money number."
+            : "Money your customers paid, held by Kivanta and paid out to your mobile money number."
         }
       />
       {kind === "developer" && projects.data && projects.data.length > 0 ? (
@@ -264,7 +269,7 @@ function Payouts({
       },
       {
         accessorKey: "mtn_fee_minor",
-        header: "MTN fee",
+        header: "Network fee",
         meta: { numeric: true },
         cell: ({ row }) => <Amount value={row.original.mtn_fee_minor} />,
       },
@@ -366,8 +371,8 @@ function Payouts({
               {asking ? (
                 <>
                   <Amount value={asking.available_minor} /> is sent to your payout number
-                  {asking.environment === "sandbox" ? " in the MTN test environment" : ""}.
-                  MTN&apos;s transfer fee is taken from it.
+                  {asking.environment === "sandbox" ? " in the test environment" : ""}. The
+                  network&apos;s transfer fee (MTN or Airtel) is taken from it.
                 </>
               ) : null}
             </AlertDialogDescription>
@@ -452,7 +457,7 @@ function PayoutNumber({
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
-    if (!phone.trim()) return setError("Enter an MTN Mobile Money number.");
+    if (!phone.trim()) return setError("Enter an MTN MoMo or Airtel Money number.");
     if (active) setConfirming(true);
     else save.mutate();
   };
@@ -461,14 +466,19 @@ function PayoutNumber({
       <CardHeader>
         <CardTitle>Payout number</CardTitle>
         <CardDescription>
-          The MTN Mobile Money number your balance is paid out to. MTN confirms the number and the
-          name it is registered in.
+          The MTN MoMo or Airtel Money number your balance is paid out to. The network confirms the
+          number and the name it is registered in.
         </CardDescription>
       </CardHeader>
       <CardContent className="grid gap-4">
         {active ? (
           <div className="grid">
-            <span className="font-mono text-code">{active.number}</span>
+            <span className="font-mono text-code">
+              {active.number}{" "}
+              <span className="font-sans text-ui text-muted-foreground">
+                · {networkName[active.provider]}
+              </span>
+            </span>
             <span className="text-ui text-muted-foreground">
               Registered to {active.account_name}
             </span>
@@ -511,7 +521,7 @@ function PayoutNumber({
           <form onSubmit={submit} noValidate className="grid max-w-md gap-3">
             <Field data-invalid={error ? true : undefined}>
               <FieldLabel htmlFor="payout-phone">
-                {active ? "New MTN MoMo number" : "MTN MoMo number"}
+                {active ? "New payout number" : "MTN MoMo or Airtel Money number"}
               </FieldLabel>
               <Input
                 id="payout-phone"
@@ -641,8 +651,8 @@ function Rules({ rules }: { rules: Schemas["SettlementRules"] }) {
       Kivanta&apos;s fee is {pct}% of each payment. Payments are held {rules.hold_hours_new} hours
       during your first {rules.established_after_days} days of collections, then{" "}
       {rules.hold_hours_established} hours. Payouts are at least UGX{" "}
-      {rules.minimum_payout_minor.toLocaleString("en-UG")}, and MTN&apos;s transfer fee is taken
-      from each payout.
+      {rules.minimum_payout_minor.toLocaleString("en-UG")}, and the network&apos;s transfer fee (MTN
+      or Airtel) is taken from each payout.
     </p>
   );
 }

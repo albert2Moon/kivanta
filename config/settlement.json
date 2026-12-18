@@ -6,5 +6,6 @@
   "minimum_payout_minor": 10000,
   "payout_account_change_delay_hours": 48,
   "scheduled_payout_hour_eat": 9,
-  "mtn_payout_fee_tiers_live": null
+  "mtn_payout_fee_tiers_live": null,
+  "airtel_payout_fee_tiers_live": null
 }

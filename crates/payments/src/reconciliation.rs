@@ -359,7 +359,7 @@ pub async fn run(
 
     let collections: Vec<Uuid> = sqlx::query_scalar(
         "SELECT id FROM payments WHERE environment = $1 AND status = 'succeeded'
-            AND completed_at >= $2 AND completed_at < $3 ORDER BY completed_at LIMIT $4",
+            AND provider = 'mtn_momo_ug' AND completed_at >= $2 AND completed_at < $3 ORDER BY completed_at LIMIT $4",
     )
     .bind(environment)
     .bind(start)
@@ -387,7 +387,7 @@ pub async fn run(
 
     let payouts: Vec<Uuid> = sqlx::query_scalar(
         "SELECT id FROM payouts WHERE environment = $1 AND status = 'succeeded'
-            AND completed_at >= $2 AND completed_at < $3 ORDER BY completed_at LIMIT $4",
+            AND provider = 'mtn_momo_ug' AND completed_at >= $2 AND completed_at < $3 ORDER BY completed_at LIMIT $4",
     )
     .bind(environment)
     .bind(start)

@@ -31,7 +31,9 @@ use kivanta_core::{
 };
 use kivanta_outbox::{NewEvent, topics};
 use kivanta_projects::Environment;
-use kivanta_providers::{Msisdn, PayoutProvider, ProviderError, ProviderOutcome, TransferRequest};
+use kivanta_providers::{
+    Msisdn, PayoutProvider, ProviderError, ProviderId, ProviderOutcome, TransferRequest,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::{PgConnection, PgPool};
@@ -67,9 +69,11 @@ pub struct Payout {
     /// Masked, e.g. `256*******456`.
     pub number: String,
     pub account_name: String,
+    /// The network that sends the money: `mtn_momo_ug` or `airtel_money_ug`.
+    pub provider: ProviderId,
     /// Taken from the balance.
     pub amount_minor: i64,
-    /// MTN's transfer fee, taken from `amount_minor`.
+    /// The network's transfer fee (MTN's or Airtel's), taken from `amount_minor`.
     pub mtn_fee_minor: i64,
     /// What arrives on the payout number.
     pub sent_minor: i64,
@@ -83,7 +87,7 @@ pub struct Payout {
 }
 
 const COLUMNS: &str = "id, project_id, environment, '256*******' || right(msisdn, 3) AS number,
-    account_name, amount_minor, mtn_fee_minor, sent_minor, trigger, status,
+    account_name, provider, amount_minor, mtn_fee_minor, sent_minor, trigger, status,
     provider_reference, failure_reason, created_at, completed_at";
 
 #[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
@@ -104,23 +108,44 @@ pub struct FeeTier {
 /// from Kivanta's agreement with MTN (`mtn_payout_fee_tiers_live`); until they
 /// are set, live payouts are refused rather than guessed.
 pub fn mtn_fee(environment: Environment, amount: i64) -> Result<i64> {
+    transfer_fee(environment, ProviderId::MtnMomoUg, amount)
+}
+
+/// The network's fee for sending `amount` (MTN's or Airtel's). Free in the
+/// sandbox; live amounts come from Kivanta's agreement with each network and
+/// are refused until set.
+pub fn transfer_fee(environment: Environment, provider: ProviderId, amount: i64) -> Result<i64> {
+    let (network, tiers) = match provider {
+        ProviderId::MtnMomoUg => ("MTN", rules().mtn_payout_fee_tiers_live.as_ref()),
+        ProviderId::AirtelMoneyUg => ("Airtel", rules().airtel_payout_fee_tiers_live.as_ref()),
+    };
     match environment {
         Environment::Sandbox => Ok(0),
         Environment::Live => {
-            let tiers = rules().mtn_payout_fee_tiers_live.as_ref().ok_or_else(|| {
-                Error::PreconditionFailed(
-                    "live payouts are not available yet: MTN's payout fees have not been set up"
-                        .into(),
-                )
+            let tiers = tiers.ok_or_else(|| {
+                Error::PreconditionFailed(format!(
+                    "live payouts are not available yet: {network}'s payout fees have not been set up"
+                ))
             })?;
             tiers
                 .iter()
                 .find(|t| amount <= t.up_to_minor)
                 .map(|t| t.fee_minor)
                 .ok_or_else(|| {
-                    Error::validation("amount_minor", "is above MTN's largest payout amount")
+                    Error::validation(
+                        "amount_minor",
+                        format!("is above {network}'s largest payout amount"),
+                    )
                 })
         }
+    }
+}
+
+/// "MTN" or "Airtel", for messages.
+pub fn network_name(provider: ProviderId) -> &'static str {
+    match provider {
+        ProviderId::MtnMomoUg => "MTN",
+        ProviderId::AirtelMoneyUg => "Airtel",
     }
 }
 
@@ -299,15 +324,15 @@ async fn create(
             "a payout is already on its way; wait for it to finish".into(),
         ));
     }
-    let account: Option<(Uuid, String, String)> = sqlx::query_as(
-        "SELECT id, msisdn, account_name FROM payout_accounts
+    let account: Option<(Uuid, String, String, ProviderId)> = sqlx::query_as(
+        "SELECT id, msisdn, account_name, provider FROM payout_accounts
           WHERE organization_id = $1 AND project_id IS NOT DISTINCT FROM $2 AND status = 'active'",
     )
     .bind(organization_id)
     .bind(project_id)
     .fetch_optional(&mut *conn)
     .await?;
-    let (account_id, msisdn, account_name) = account.ok_or_else(|| {
+    let (account_id, msisdn, account_name, provider) = account.ok_or_else(|| {
         Error::PreconditionFailed("set a payout number before asking for a payout".into())
     })?;
     let balance = available(conn, organization_id, project_id, environment).await?;
@@ -325,18 +350,19 @@ async fn create(
             format!("is more than the available balance of {}", ugx(balance)),
         ));
     }
-    let fee = mtn_fee(environment, amount)?;
+    let fee = transfer_fee(environment, provider, amount)?;
     if fee >= amount {
         return Err(Error::validation(
             "amount_minor",
-            "is too small to cover MTN's payout fee",
+            "is too small to cover the network's payout fee",
         ));
     }
     let id = Uuid::new_v4();
     sqlx::query(
         "INSERT INTO payouts (id, organization_id, project_id, environment, payout_account_id,
-                msisdn, account_name, amount_minor, mtn_fee_minor, sent_minor, trigger, requested_by)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
+                msisdn, account_name, amount_minor, mtn_fee_minor, sent_minor, trigger, requested_by,
+                provider)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)",
     )
     .bind(id)
     .bind(organization_id)
@@ -354,6 +380,7 @@ async fn create(
         PayoutTrigger::Scheduled
     })
     .bind(requested_by.map(|(user, _)| user))
+    .bind(provider)
     .execute(&mut *conn)
     .await?;
     shift(
@@ -381,6 +408,7 @@ async fn create(
             "environment": environment,
             "amount_minor": amount,
             "mtn_fee_minor": fee,
+            "provider": provider,
         })),
     )
     .await?;
@@ -546,7 +574,12 @@ type Work = (
     i32,
     String,
     i64,
+    ProviderId,
 );
+
+/// The payout adapter for an environment and network, if configured.
+pub trait PayoutAdapters: Fn(Environment, ProviderId) -> Option<Arc<dyn PayoutProvider>> {}
+impl<F: Fn(Environment, ProviderId) -> Option<Arc<dyn PayoutProvider>>> PayoutAdapters for F {}
 
 /// Finishes a payout: moves its money on and records why. Idempotent.
 async fn finish(
@@ -626,6 +659,7 @@ async fn send(
     msisdn: &str,
     sent: i64,
 ) -> Result<Option<String>> {
+    // The same reference on retries: neither network pays it twice.
     let payee = Msisdn::parse_ug(msisdn).map_err(Error::internal)?;
     let request = TransferRequest {
         reference: id.to_string(),
@@ -655,22 +689,23 @@ pub struct ProcessSummary {
 }
 
 /// Worker job: sends queued payouts and follows submitted ones until MTN gives
-/// a final answer. `adapter` returns the payout adapter for an environment.
-pub async fn process(
-    pool: &PgPool,
-    adapter: impl Fn(Environment) -> Option<Arc<dyn PayoutProvider>>,
-) -> Result<ProcessSummary> {
+/// a final answer. `adapter` returns the payout adapter for an environment
+/// and network.
+pub async fn process(pool: &PgPool, adapter: impl PayoutAdapters) -> Result<ProcessSummary> {
     let mut summary = ProcessSummary::default();
     let due: Vec<Work> = sqlx::query_as(
-        "SELECT id, organization_id, project_id, environment, status, attempts, msisdn, sent_minor
+        "SELECT id, organization_id, project_id, environment, status, attempts, msisdn, sent_minor,
+                provider
            FROM payouts
           WHERE status IN ('queued', 'submitted') AND next_attempt_at <= now()
           ORDER BY next_attempt_at LIMIT 50",
     )
     .fetch_all(pool)
     .await?;
-    for (id, organization_id, _project, environment, status, attempts, msisdn, sent) in due {
-        let Some(adapter) = adapter(environment) else {
+    for (id, organization_id, _project, environment, status, attempts, msisdn, sent, provider) in
+        due
+    {
+        let Some(adapter) = adapter(environment, provider) else {
             continue;
         };
         // Claim it: only one worker handles a payout at a time. The new
@@ -793,6 +828,8 @@ pub struct FinishedEmail {
     pub mtn_fee_minor: i64,
     pub sent_minor: i64,
     pub provider_reference: Option<String>,
+    /// "MTN" or "Airtel".
+    pub network: &'static str,
     /// Active owners: `(email, full name)`.
     pub recipients: Vec<(String, String)>,
 }
@@ -811,11 +848,12 @@ pub async fn finished_email(pool: &PgPool, id: Uuid) -> Result<Option<FinishedEm
         i64,
         i64,
         Option<String>,
+        ProviderId,
     );
     let row: Option<Row> = sqlx::query_as(
         "SELECT o.id, o.name, o.kind, pr.name, p.environment, p.status,
                 '256*******' || right(p.msisdn, 3), p.account_name,
-                p.amount_minor, p.mtn_fee_minor, p.sent_minor, p.provider_reference
+                p.amount_minor, p.mtn_fee_minor, p.sent_minor, p.provider_reference, p.provider
            FROM payouts p JOIN organizations o ON o.id = p.organization_id
            LEFT JOIN projects pr ON pr.id = p.project_id
           WHERE p.id = $1 AND p.status IN ('succeeded', 'failed')",
@@ -836,6 +874,7 @@ pub async fn finished_email(pool: &PgPool, id: Uuid) -> Result<Option<FinishedEm
         mtn_fee_minor,
         sent_minor,
         provider_reference,
+        provider,
     )) = row
     else {
         return Ok(None);
@@ -860,6 +899,7 @@ pub async fn finished_email(pool: &PgPool, id: Uuid) -> Result<Option<FinishedEm
         mtn_fee_minor,
         sent_minor,
         provider_reference,
+        network: network_name(provider),
         recipients,
     }))
 }
@@ -998,6 +1038,7 @@ pub struct ControlPayout {
     pub environment: Environment,
     pub number: String,
     pub account_name: String,
+    pub provider: ProviderId,
     pub amount_minor: i64,
     pub mtn_fee_minor: i64,
     pub sent_minor: i64,
@@ -1037,7 +1078,7 @@ pub struct ControlPayoutFilter {
 
 const CONTROL_COLUMNS: &str = "p.id, p.organization_id, o.name AS organization_name, p.project_id,
     pr.name AS project_name, p.environment, '256*******' || right(p.msisdn, 3) AS number,
-    p.account_name, p.amount_minor, p.mtn_fee_minor, p.sent_minor, p.trigger, p.status, p.attempts,
+    p.account_name, p.provider, p.amount_minor, p.mtn_fee_minor, p.sent_minor, p.trigger, p.status, p.attempts,
     p.provider_reference, p.failure_reason, p.created_at, p.completed_at
     FROM payouts p JOIN organizations o ON o.id = p.organization_id
     LEFT JOIN projects pr ON pr.id = p.project_id";
@@ -1105,15 +1146,15 @@ pub async fn control_overview(
     })
 }
 
-async fn review_environment(pool: &PgPool, id: Uuid) -> Result<Environment> {
-    let row: Option<(Environment, PayoutStatus)> =
-        sqlx::query_as("SELECT environment, status FROM payouts WHERE id = $1")
+async fn review_environment(pool: &PgPool, id: Uuid) -> Result<(Environment, ProviderId)> {
+    let row: Option<(Environment, PayoutStatus, ProviderId)> =
+        sqlx::query_as("SELECT environment, status, provider FROM payouts WHERE id = $1")
             .bind(id)
             .fetch_optional(pool)
             .await?;
     match row {
         None => Err(Error::NotFound("payout")),
-        Some((e, PayoutStatus::Review)) => Ok(e),
+        Some((e, PayoutStatus::Review, p)) => Ok((e, p)),
         Some(_) => Err(Error::Conflict(
             "only payouts under review can be handled here".into(),
         )),
@@ -1125,17 +1166,20 @@ pub async fn control_recheck(
     pool: &PgPool,
     staff_id: Uuid,
     id: Uuid,
-    adapter: impl Fn(Environment) -> Option<Arc<dyn PayoutProvider>>,
+    adapter: impl PayoutAdapters,
     ctx: &RequestContext,
 ) -> Result<PayoutStatus> {
-    let environment = review_environment(pool, id).await?;
-    let adapter = adapter(environment).ok_or_else(|| {
-        Error::PreconditionFailed("MTN payouts are not set up for this environment".into())
+    let (environment, provider) = review_environment(pool, id).await?;
+    let network = network_name(provider);
+    let adapter = adapter(environment, provider).ok_or_else(|| {
+        Error::PreconditionFailed(format!(
+            "{network} payouts are not set up for this environment"
+        ))
     })?;
     let outcome = adapter
         .transfer_status(&id.to_string())
         .await
-        .map_err(|e| Error::PreconditionFailed(format!("MTN could not be reached: {e}")))?;
+        .map_err(|e| Error::PreconditionFailed(format!("{network} could not be reached: {e}")))?;
     let by = Some((staff_id, ctx));
     Ok(match outcome {
         ProviderOutcome::Successful { provider_reference } => {

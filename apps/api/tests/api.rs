@@ -5260,10 +5260,23 @@ async fn settlement_ledger_and_payout_numbers(pool: PgPool) {
         (Some(0), Some(9900))
     );
 
-    // Payout numbers: MTN only, active accounts only, owners only.
+    // Payout numbers: MTN or Airtel, active accounts only, owners only.
     let account = format!("/v1/organizations/{dev_org}/payout-account?project_id={project}");
+    let (status, body) = call(
+        &app,
+        Method::PUT,
+        &account,
+        Some(&dev),
+        Some(json!({ "phone": "0702123456" })),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::CONFLICT,
+        "Airtel isn't set up here: {body}"
+    );
     for (phone, why) in [
-        ("0702123456", "Airtel"),
+        ("0712123456", "neither network"),
         ("0772123999", "inactive"),
         ("123", "invalid"),
     ] {
@@ -5473,7 +5486,7 @@ async fn payouts_reserve_send_and_settle(pool: PgPool) {
     let mtn = std::sync::Arc::new(FakePayouts::default());
     let adapter = {
         let mtn = mtn.clone();
-        move |e: Environment| {
+        move |e: Environment, _: kivanta_providers::ProviderId| {
             (e == Environment::Sandbox)
                 .then(|| mtn.clone() as std::sync::Arc<dyn kivanta_providers::PayoutProvider>)
         }
@@ -5809,7 +5822,7 @@ async fn reconciliation_checks_ledger_and_mtn_and_pauses_payouts(pool: PgPool) {
     };
     let send = {
         let mtn = mtn.clone();
-        move |e: Environment| {
+        move |e: Environment, _: kivanta_providers::ProviderId| {
             (e == Environment::Sandbox)
                 .then(|| mtn.clone() as std::sync::Arc<dyn kivanta_providers::PayoutProvider>)
         }
@@ -7028,7 +7041,7 @@ async fn invoices_paid_after_voiding_are_kept_or_refunded(pool: PgPool) {
     let mtn = std::sync::Arc::new(FakePayouts::default());
     let adapter = {
         let mtn = mtn.clone();
-        move |e: Environment| {
+        move |e: Environment, _: kivanta_providers::ProviderId| {
             (e == Environment::Sandbox)
                 .then(|| mtn.clone() as std::sync::Arc<dyn kivanta_providers::PayoutProvider>)
         }
@@ -7254,7 +7267,7 @@ async fn control_settles_refunds_under_review(pool: PgPool) {
     let mtn = std::sync::Arc::new(FakePayouts::default());
     let adapter = {
         let mtn = mtn.clone();
-        move |e: Environment| {
+        move |e: Environment, _: kivanta_providers::ProviderId| {
             (e == Environment::Sandbox)
                 .then(|| mtn.clone() as std::sync::Arc<dyn kivanta_providers::PayoutProvider>)
         }
@@ -7508,4 +7521,184 @@ async fn airtel_credentials_from_control(pool: PgPool) {
 
     let (status, _) = call(&app, Method::DELETE, url, Some(&admin), None).await;
     assert_eq!(status, StatusCode::NO_CONTENT);
+}
+
+/// The fake collection provider, answering as Airtel.
+struct AsAirtel(std::sync::Arc<FakeProvider>);
+
+#[async_trait::async_trait]
+impl kivanta_providers::MobileMoneyProvider for AsAirtel {
+    fn id(&self) -> kivanta_providers::ProviderId {
+        kivanta_providers::ProviderId::AirtelMoneyUg
+    }
+    async fn request_collection(
+        &self,
+        request: &kivanta_providers::CollectionRequest,
+    ) -> Result<kivanta_providers::CollectionAccepted, kivanta_providers::ProviderError> {
+        self.0.request_collection(request).await
+    }
+    async fn collection_status(
+        &self,
+        reference: &str,
+    ) -> Result<kivanta_providers::ProviderOutcome, kivanta_providers::ProviderError> {
+        self.0.collection_status(reference).await
+    }
+    fn verify_callback(
+        &self,
+        headers: &axum::http::HeaderMap,
+        body: &[u8],
+    ) -> Result<kivanta_providers::VerifiedCallback, kivanta_providers::ProviderError> {
+        self.0.verify_callback(headers, body)
+    }
+    async fn account_holder(
+        &self,
+        msisdn: &kivanta_providers::Msisdn,
+    ) -> Result<Option<kivanta_providers::AccountHolder>, kivanta_providers::ProviderError> {
+        Ok(self
+            .0
+            .account_holder(msisdn)
+            .await?
+            .map(|_| kivanta_providers::AccountHolder {
+                name: "Okello Airtel".into(),
+            }))
+    }
+}
+
+#[sqlx::test(migrator = "kivanta_database::MIGRATOR")]
+async fn payouts_to_airtel_numbers(pool: PgPool) {
+    use kivanta_projects::Environment;
+    use kivanta_providers::ProviderId;
+
+    let fake = std::sync::Arc::new(FakeProvider::default());
+    let mut providers = fake_providers(&fake);
+    providers.register(
+        Environment::Sandbox,
+        std::sync::Arc::new(AsAirtel(fake.clone())),
+    );
+    let app = app_with(pool.clone(), providers);
+    let airtel = std::sync::Arc::new(FakePayouts::default());
+    let mtn = std::sync::Arc::new(FakePayouts::default());
+    let adapter = {
+        let (airtel, mtn) = (airtel.clone(), mtn.clone());
+        move |e: Environment, p: ProviderId| {
+            (e == Environment::Sandbox).then(|| match p {
+                ProviderId::AirtelMoneyUg => {
+                    airtel.clone() as std::sync::Arc<dyn kivanta_providers::PayoutProvider>
+                }
+                ProviderId::MtnMomoUg => {
+                    mtn.clone() as std::sync::Arc<dyn kivanta_providers::PayoutProvider>
+                }
+            })
+        }
+    };
+    let (dev, dev_org, project) = developer(&app, "dev@example.com", "Acme").await;
+    let account_url = format!("/v1/organizations/{dev_org}/payout-account?project_id={project}");
+
+    // Neither network: refused before asking anyone.
+    let (status, body) = call(
+        &app,
+        Method::PUT,
+        &account_url,
+        Some(&dev),
+        Some(json!({ "phone": "0712345678" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert!(
+        body.to_string().contains("MTN MoMo or Airtel Money"),
+        "{body}"
+    );
+    // Airtel checks the number and gives its registered name.
+    let (status, body) = call(
+        &app,
+        Method::PUT,
+        &account_url,
+        Some(&dev),
+        Some(json!({ "phone": "0752604392" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["active"]["provider"], "airtel_money_ug");
+    assert_eq!(body["data"]["active"]["account_name"], "Okello Airtel");
+    let (status, body) = call(
+        &app,
+        Method::PUT,
+        &account_url,
+        Some(&dev),
+        Some(json!({ "phone": "0752604999" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert!(body.to_string().contains("Airtel Money account"), "{body}");
+
+    // The payout goes through Airtel, never MTN.
+    seed_available(&pool, &dev_org, Some(&project), 25_000).await;
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        &format!("/v1/organizations/{dev_org}/payouts?project_id={project}"),
+        Some(&dev),
+        Some(json!({ "environment": "sandbox" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    assert_eq!(body["data"]["provider"], "airtel_money_ug");
+    assert_eq!(body["data"]["sent_minor"], 25_000, "no fee in the sandbox");
+    let id = body["data"]["id"].as_str().expect("id").to_owned();
+    let s = kivanta_payments::payouts::process(&pool, &adapter)
+        .await
+        .expect("process");
+    assert_eq!(s.sent, 1);
+    let sent = airtel.transfers.lock().expect("lock").clone();
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].payee.as_str(), "256752604392");
+    assert_eq!(sent[0].reference, id);
+    assert!(mtn.transfers.lock().expect("lock").is_empty());
+    airtel.outcomes.lock().expect("lock").insert(
+        id.clone(),
+        kivanta_providers::ProviderOutcome::Successful {
+            provider_reference: "AM-1".into(),
+        },
+    );
+    sqlx::query("UPDATE payouts SET next_attempt_at = now()")
+        .execute(&pool)
+        .await
+        .expect("due");
+    let s = kivanta_payments::payouts::process(&pool, &adapter)
+        .await
+        .expect("process");
+    assert_eq!(s.succeeded, 1);
+    let (_, body) = call(
+        &app,
+        Method::GET,
+        &format!("/v1/organizations/{dev_org}/payouts?project_id={project}"),
+        Some(&dev),
+        None,
+    )
+    .await;
+    assert_eq!(body["data"]["payouts"][0]["status"], "succeeded");
+    assert_eq!(body["data"]["payouts"][0]["provider_reference"], "AM-1");
+
+    // Without an Airtel payout adapter the payout waits; nothing goes to MTN.
+    seed_available(&pool, &dev_org, Some(&project), 20_000).await;
+    call(
+        &app,
+        Method::POST,
+        &format!("/v1/organizations/{dev_org}/payouts?project_id={project}"),
+        Some(&dev),
+        Some(json!({ "environment": "sandbox" })),
+    )
+    .await;
+    let mtn_only = {
+        let mtn = mtn.clone();
+        move |_: Environment, p: ProviderId| {
+            (p == ProviderId::MtnMomoUg)
+                .then(|| mtn.clone() as std::sync::Arc<dyn kivanta_providers::PayoutProvider>)
+        }
+    };
+    let s = kivanta_payments::payouts::process(&pool, &mtn_only)
+        .await
+        .expect("process");
+    assert_eq!(s, kivanta_payments::payouts::ProcessSummary::default());
+    assert!(mtn.transfers.lock().expect("lock").is_empty());
 }

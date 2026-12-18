@@ -110,12 +110,12 @@ pub async fn settlement(
                     Err(err) => tracing::error!(error = ?err, "queuing scheduled payouts failed"),
                 }
                 let snapshot = providers.snapshot();
-                match kivanta_payments::payouts::process(&pool, |e| snapshot.payouts(e)).await {
+                match kivanta_payments::payouts::process(&pool, |e, p| snapshot.payouts_for(e, p)).await {
                     Ok(s) if s == kivanta_payments::payouts::ProcessSummary::default() => {}
                     Ok(s) => tracing::info!(sent = s.sent, succeeded = s.succeeded, failed = s.failed, review = s.review, "payouts processed"),
                     Err(err) => tracing::error!(error = ?err, "processing payouts failed"),
                 }
-                match kivanta_payments::refunds::process(&pool, |e| snapshot.payouts(e)).await {
+                match kivanta_payments::refunds::process(&pool, |e, p| snapshot.payouts_for(e, p)).await {
                     Ok(s) if s == kivanta_payments::refunds::ProcessSummary::default() => {}
                     Ok(s) => tracing::info!(sent = s.sent, succeeded = s.succeeded, failed = s.failed, review = s.review, "refunds processed"),
                     Err(err) => tracing::error!(error = ?err, "processing refunds failed"),

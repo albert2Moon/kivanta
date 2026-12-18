@@ -435,6 +435,7 @@ impl Handler for SendPayoutFinished {
             fee: &fee,
             sent: &sent,
             reference: d.provider_reference.as_deref(),
+            network: d.network,
         };
         for (email, name) in &d.recipients {
             let message = emails::payout_finished(&Recipient { email, name }, &finished, &link);

@@ -22,8 +22,6 @@
 //! Sending works like payouts: the refund id is MTN's reference, so a resend
 //! after an unknown outcome cannot pay twice.
 
-use std::sync::Arc;
-
 use chrono::{DateTime, Utc};
 use kivanta_access::{MembershipAccess, Permission};
 use kivanta_audit::{AuditEvent, actions};
@@ -32,13 +30,18 @@ use kivanta_core::{
     money::{Currency, Money},
 };
 use kivanta_projects::Environment;
-use kivanta_providers::{Msisdn, PayoutProvider, ProviderError, ProviderOutcome, TransferRequest};
+use kivanta_providers::{
+    Msisdn, PayoutProvider, ProviderError, ProviderId, ProviderOutcome, TransferRequest,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
-use crate::{invoices::Invoice, payouts};
+use crate::{
+    invoices::Invoice,
+    payouts::{self, PayoutAdapters},
+};
 
 const MAX_ATTEMPTS: i32 = 5;
 
@@ -170,10 +173,19 @@ async fn reserve(
     invoice_id: Uuid,
     payment_id: Uuid,
 ) -> Result<()> {
-    type Item = (Option<Uuid>, Environment, i64, i64, i64, bool, String);
+    type Item = (
+        Option<Uuid>,
+        Environment,
+        i64,
+        i64,
+        i64,
+        bool,
+        String,
+        ProviderId,
+    );
     let item: Option<Item> = sqlx::query_as(
         "SELECT s.project_id, s.environment, s.gross_minor, s.fee_minor, s.net_minor,
-                s.released_at IS NULL, p.payer_msisdn
+                s.released_at IS NULL, p.payer_msisdn, p.provider
            FROM settlement_items s JOIN payments p ON p.id = s.payment_id
           WHERE s.payment_id = $1 AND s.organization_id = $2 FOR UPDATE OF s",
     )
@@ -181,7 +193,7 @@ async fn reserve(
     .bind(access.organization_id)
     .fetch_optional(&mut *conn)
     .await?;
-    let Some((project_id, environment, gross, fee, net, held, msisdn)) = item else {
+    let Some((project_id, environment, gross, fee, net, held, msisdn, provider)) = item else {
         return Err(Error::PreconditionFailed(
             "this payment has not been recorded yet; try again in a minute".into(),
         ));
@@ -194,7 +206,7 @@ async fn reserve(
         ))
         .execute(&mut *conn)
         .await?;
-    let mtn_fee = payouts::mtn_fee(environment, gross)?;
+    let mtn_fee = payouts::transfer_fee(environment, provider, gross)?;
     let needed = mtn_fee + if held { 0 } else { net };
     let balance = available(conn, access.organization_id, project_id, environment).await?;
     if needed > balance {
@@ -207,8 +219,8 @@ async fn reserve(
     sqlx::query(
         "INSERT INTO refunds (id, organization_id, environment, invoice_id, payment_id, msisdn,
                 amount_minor, business_minor, from_held, kivanta_fee_minor, mtn_fee_minor,
-                requested_by)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
+                requested_by, provider)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)",
     )
     .bind(id)
     .bind(access.organization_id)
@@ -222,6 +234,7 @@ async fn reserve(
     .bind(fee)
     .bind(mtn_fee)
     .bind(access.user_id)
+    .bind(provider)
     .execute(&mut *conn)
     .await?;
     if held {
@@ -472,20 +485,18 @@ pub struct ProcessSummary {
 }
 
 /// Worker job: sends queued refunds and follows them until MTN answers.
-pub async fn process(
-    pool: &PgPool,
-    adapter: impl Fn(Environment) -> Option<Arc<dyn PayoutProvider>>,
-) -> Result<ProcessSummary> {
+pub async fn process(pool: &PgPool, adapter: impl PayoutAdapters) -> Result<ProcessSummary> {
     let mut summary = ProcessSummary::default();
-    let due: Vec<(Uuid, Environment, String, i32, String, i64)> = sqlx::query_as(
-        "SELECT id, environment, status, attempts, msisdn, amount_minor FROM refunds
+    type Due = (Uuid, Environment, String, i32, String, i64, ProviderId);
+    let due: Vec<Due> = sqlx::query_as(
+        "SELECT id, environment, status, attempts, msisdn, amount_minor, provider FROM refunds
           WHERE status IN ('queued', 'submitted') AND next_attempt_at <= now()
           ORDER BY next_attempt_at LIMIT 50",
     )
     .fetch_all(pool)
     .await?;
-    for (id, environment, status, attempts, msisdn, amount) in due {
-        let Some(adapter) = adapter(environment) else {
+    for (id, environment, status, attempts, msisdn, amount, provider) in due {
+        let Some(adapter) = adapter(environment, provider) else {
             continue;
         };
         let queued = status == "queued";
@@ -621,15 +632,15 @@ pub async fn control_list(pool: &PgPool) -> Result<Vec<ControlRefund>> {
     .await?)
 }
 
-async fn review_environment(pool: &PgPool, id: Uuid) -> Result<Environment> {
-    let row: Option<(Environment, String)> =
-        sqlx::query_as("SELECT environment, status FROM refunds WHERE id = $1")
+async fn review_environment(pool: &PgPool, id: Uuid) -> Result<(Environment, ProviderId)> {
+    let row: Option<(Environment, String, ProviderId)> =
+        sqlx::query_as("SELECT environment, status, provider FROM refunds WHERE id = $1")
             .bind(id)
             .fetch_optional(pool)
             .await?;
     match row {
         None => Err(Error::NotFound("refund")),
-        Some((e, status)) if status == "review" => Ok(e),
+        Some((e, status, p)) if status == "review" => Ok((e, p)),
         Some(_) => Err(Error::Conflict(
             "only refunds under review can be handled here".into(),
         )),
@@ -641,17 +652,20 @@ pub async fn control_recheck(
     pool: &PgPool,
     staff_id: Uuid,
     id: Uuid,
-    adapter: impl Fn(Environment) -> Option<Arc<dyn PayoutProvider>>,
+    adapter: impl PayoutAdapters,
     ctx: &RequestContext,
 ) -> Result<String> {
-    let environment = review_environment(pool, id).await?;
-    let adapter = adapter(environment).ok_or_else(|| {
-        Error::PreconditionFailed("MTN payouts are not set up for this environment".into())
+    let (environment, provider) = review_environment(pool, id).await?;
+    let network = payouts::network_name(provider);
+    let adapter = adapter(environment, provider).ok_or_else(|| {
+        Error::PreconditionFailed(format!(
+            "{network} payouts are not set up for this environment"
+        ))
     })?;
     let outcome = adapter
         .transfer_status(&id.to_string())
         .await
-        .map_err(|e| Error::PreconditionFailed(format!("MTN could not be reached: {e}")))?;
+        .map_err(|e| Error::PreconditionFailed(format!("{network} could not be reached: {e}")))?;
     let by = Some((staff_id, ctx));
     Ok(match outcome {
         ProviderOutcome::Successful { provider_reference } => {

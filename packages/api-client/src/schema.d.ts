@@ -2756,6 +2756,7 @@ export interface components {
             /** Format: uuid */
             project_id?: string | null;
             project_name?: string | null;
+            provider: components["schemas"]["ProviderId"];
             provider_reference?: string | null;
             /** Format: int64 */
             sent_minor: number;
@@ -3688,13 +3689,15 @@ export interface components {
                 id: string;
                 /**
                  * Format: int64
-                 * @description MTN's transfer fee, taken from `amount_minor`.
+                 * @description The network's transfer fee (MTN's or Airtel's), taken from `amount_minor`.
                  */
                 mtn_fee_minor: number;
                 /** @description Masked, e.g. `256*******456`. */
                 number: string;
                 /** Format: uuid */
                 project_id?: string | null;
+                /** @description The network that sends the money: `mtn_momo_ug` or `airtel_money_ug`. */
+                provider: components["schemas"]["ProviderId"];
                 /** @description MTN's transaction id once paid. */
                 provider_reference?: string | null;
                 /**
@@ -5301,13 +5304,15 @@ export interface components {
             id: string;
             /**
              * Format: int64
-             * @description MTN's transfer fee, taken from `amount_minor`.
+             * @description The network's transfer fee (MTN's or Airtel's), taken from `amount_minor`.
              */
             mtn_fee_minor: number;
             /** @description Masked, e.g. `256*******456`. */
             number: string;
             /** Format: uuid */
             project_id?: string | null;
+            /** @description The network that sends the money: `mtn_momo_ug` or `airtel_money_ug`. */
+            provider: components["schemas"]["ProviderId"];
             /** @description MTN's transaction id once paid. */
             provider_reference?: string | null;
             /**
@@ -5319,7 +5324,7 @@ export interface components {
             trigger: components["schemas"]["PayoutTrigger"];
         };
         PayoutAccount: {
-            /** @description The name MTN has registered for the number. */
+            /** @description The name the network has registered for the number. */
             account_name: string;
             /**
              * Format: date-time
@@ -5334,6 +5339,8 @@ export interface components {
             number: string;
             /** Format: uuid */
             project_id?: string | null;
+            /** @description `mtn_momo_ug` or `airtel_money_ug`. */
+            provider: components["schemas"]["ProviderId"];
             status: components["schemas"]["PayoutAccountStatus"];
         };
         /** @enum {string} */
@@ -5786,7 +5793,7 @@ export interface components {
             ended: number;
         };
         SetPayoutAccountInput: {
-            /** @description An MTN Mobile Money number, e.g. `0772123456`. */
+            /** @description An MTN MoMo or Airtel Money number, e.g. `0772123456` or `0752123456`. */
             phone: string;
         };
         /** @description One collected payment and its settlement. */
@@ -5824,6 +5831,11 @@ export interface components {
             rules: components["schemas"]["SettlementRules"];
         };
         SettlementRules: {
+            /**
+             * @description Airtel's live transfer fees by amount, from Kivanta's agreement with
+             *     Airtel. `null` until known: live Airtel payouts are refused.
+             */
+            airtel_payout_fee_tiers_live?: components["schemas"]["FeeTier"][] | null;
             /** Format: int64 */
             established_after_days: number;
             /**

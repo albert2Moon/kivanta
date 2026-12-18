@@ -117,7 +117,7 @@ const payoutStatus: Record<Payout["status"], TransactionStatus> = {
 const statusOptions = [
   { value: "all", label: "All statuses" },
   { value: "queued", label: "Queued" },
-  { value: "submitted", label: "With MTN" },
+  { value: "submitted", label: "With the network" },
   { value: "succeeded", label: "Paid" },
   { value: "failed", label: "Not paid" },
   { value: "review", label: "Under review" },
@@ -293,8 +293,9 @@ function ResolveDialog({ target, onClose }: { target: Settling | null; onClose: 
           <DialogDescription>
             {target ? (
               <>
-                {target.summary} MTN has no record of it under Kivanta&apos;s reference. Check
-                MTN&apos;s partner portal or statement first, then record what it shows.
+                {target.summary} The network (MTN or Airtel) has no record of it under
+                Kivanta&apos;s reference. Check its partner portal or statement first, then record
+                what it shows.
               </>
             ) : null}
           </DialogDescription>
@@ -314,7 +315,7 @@ function ResolveDialog({ target, onClose }: { target: Settling | null; onClose: 
             </Alert>
           ) : null}
           <Field>
-            <FieldLabel>What MTN&apos;s records show</FieldLabel>
+            <FieldLabel>What the network&apos;s records show</FieldLabel>
             <OptionSelect
               value={decision}
               onValueChange={(v) => setDecision(v as "paid" | "failed")}
@@ -335,7 +336,7 @@ function ResolveDialog({ target, onClose }: { target: Settling | null; onClose: 
           </Field>
           {decision === "paid" ? (
             <Field>
-              <FieldLabel htmlFor="resolve-reference">MTN transaction id</FieldLabel>
+              <FieldLabel htmlFor="resolve-reference">Network transaction id</FieldLabel>
               <Input
                 id="resolve-reference"
                 value={reference}
@@ -351,7 +352,7 @@ function ResolveDialog({ target, onClose }: { target: Settling | null; onClose: 
               id="resolve-note"
               value={note}
               onChange={(e) => setNote(e.target.value)}
-              placeholder="e.g. Found on MTN's statement for 18 Dec"
+              placeholder="e.g. Found on the statement for 18 Dec"
             />
             <FieldDescription>Kept in the audit log.</FieldDescription>
           </Field>
@@ -459,10 +460,10 @@ function RefundsTable({ onSettle }: { onSettle: (s: Settling) => void }) {
     onSuccess: async (r) => {
       toast.success(
         r.status === "succeeded"
-          ? "MTN confirmed it: refund done"
+          ? "The network confirmed it: refund done"
           : r.status === "failed"
-            ? "MTN says it failed: money returned to the business"
-            : "MTN still has no record of it",
+            ? "The network says it failed: money returned to the business"
+            : "The network still has no record of it",
       );
       await queryClient.invalidateQueries({ queryKey: ["admin", "refunds"] });
     },
@@ -530,7 +531,7 @@ function RefundsTable({ onSettle }: { onSettle: (s: Settling) => void }) {
                 disabled={recheck.isPending}
                 onClick={() => recheck.mutate(row.original.id)}
               >
-                Ask MTN again
+                Ask the network again
               </Button>
               <Button
                 size="sm"
@@ -596,10 +597,10 @@ export function PayoutsControl() {
     onSuccess: async (r) => {
       toast.success(
         r.status === "succeeded"
-          ? "MTN confirmed it: marked paid"
+          ? "The network confirmed it: marked paid"
           : r.status === "failed"
-            ? "MTN says it failed: money returned to the balance"
-            : "MTN still has no record of it",
+            ? "The network says it failed: money returned to the balance"
+            : "The network still has no record of it",
       );
       await queryClient.invalidateQueries({ queryKey: ["admin", "payouts"] });
     },
@@ -617,7 +618,7 @@ export function PayoutsControl() {
                 disabled={recheck.isPending}
                 onClick={() => recheck.mutate(p.id)}
               >
-                Ask MTN again
+                Ask the network again
               </Button>
               <Button
                 size="sm"
@@ -651,7 +652,7 @@ export function PayoutsControl() {
       <PlatformBalances balances={data.balances} />
       <Section
         title="Under review"
-        description="Payouts MTN had no record of after 5 tries. Their money stays set aside until settled."
+        description="Payouts the network (MTN or Airtel) had no record of after 5 tries. Their money stays set aside until settled."
       >
         <DataTable
           columns={reviewColumns}
@@ -659,14 +660,14 @@ export function PayoutsControl() {
           empty={
             <Nothing
               title="Nothing to review"
-              description="Every payout has a final answer from MTN."
+              description="Every payout has a final answer from its network."
             />
           }
         />
       </Section>
       <Section
         title="Paused organisations"
-        description="Pause an organisation from its page. Payouts already with MTN still finish."
+        description="Pause an organisation from its page. Payouts already with the network still finish."
       >
         <PausedTable paused={data.paused} />
       </Section>

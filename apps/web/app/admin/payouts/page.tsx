@@ -10,7 +10,7 @@ export default function Page() {
     <div className="grid gap-6">
       <PageHeader
         title="Payouts"
-        description="Money Kivanta holds for businesses and developer projects, and every payout to their MTN MoMo numbers."
+        description="Money Kivanta holds for businesses and developer projects, and every payout to their MTN MoMo and Airtel Money numbers."
       />
       <PayoutsControl />
     </div>

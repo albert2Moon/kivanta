@@ -1,9 +1,9 @@
-//! Where a payee's money is paid out: one MTN MoMo number per business or
-//! developer project.
+//! Where a payee's money is paid out: one MTN MoMo or Airtel Money number per
+//! business or developer project. The network follows the number's prefix.
 //!
-//! - Only owners (`payouts.manage`) set it. MTN is asked first whether the
-//!   number is an active account and whose name it is registered in; the name
-//!   is stored and shown so the owner can confirm it is theirs.
+//! - Only owners (`payouts.manage`) set it. The number's network is asked first
+//!   whether it is an active account and whose name it is registered in; the
+//!   name is stored and shown so the owner can confirm it is theirs.
 //! - The first number applies at once (nothing has been paid out yet). A
 //!   change waits `payout_account_change_delay_hours` (48 h) and every owner is
 //!   emailed, so a taken-over account cannot redirect money unnoticed. Owners
@@ -38,8 +38,10 @@ pub struct PayoutAccount {
     pub project_id: Option<Uuid>,
     /// Masked, e.g. `256*******456`.
     pub number: String,
-    /// The name MTN has registered for the number.
+    /// The name the network has registered for the number.
     pub account_name: String,
+    /// `mtn_momo_ug` or `airtel_money_ug`.
+    pub provider: ProviderId,
     pub status: PayoutAccountStatus,
     /// When a pending change takes effect.
     pub activates_at: DateTime<Utc>,
@@ -47,7 +49,7 @@ pub struct PayoutAccount {
 }
 
 const COLUMNS: &str = "id, project_id,
-    '256*******' || right(msisdn, 3) AS number, account_name, status, activates_at, created_at";
+    '256*******' || right(msisdn, 3) AS number, account_name, provider, status, activates_at, created_at";
 
 #[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
 pub struct PayoutAccounts {
@@ -58,7 +60,7 @@ pub struct PayoutAccounts {
 
 #[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
 pub struct SetPayoutAccountInput {
-    /// An MTN Mobile Money number, e.g. `0772123456`.
+    /// An MTN MoMo or Airtel Money number, e.g. `0772123456` or `0752123456`.
     pub phone: String,
 }
 
@@ -98,26 +100,51 @@ pub async fn get(
     current(pool, access.organization_id, project_id).await
 }
 
-/// Asks MTN who holds the number: live adapter when configured, else sandbox.
-async fn holder_name(providers: &Providers, msisdn: &Msisdn) -> Result<String> {
+/// The network a payout number belongs to, from its prefix. MTN: 076, 077,
+/// 078 and 039 (fixed-mobile); Airtel: 070, 074, 075.
+fn network(msisdn: &Msisdn) -> Option<ProviderId> {
+    let n = msisdn.as_str();
+    if ["25676", "25677", "25678", "25639"]
+        .iter()
+        .any(|p| n.starts_with(p))
+    {
+        Some(ProviderId::MtnMomoUg)
+    } else if ["25670", "25674", "25675"].iter().any(|p| n.starts_with(p)) {
+        Some(ProviderId::AirtelMoneyUg)
+    } else {
+        None
+    }
+}
+
+/// Asks the number's network who holds it: live adapter when configured,
+/// else sandbox.
+async fn holder_name(
+    providers: &Providers,
+    provider: ProviderId,
+    msisdn: &Msisdn,
+) -> Result<String> {
+    let (name, wallet) = match provider {
+        ProviderId::MtnMomoUg => ("MTN", "MTN Mobile Money"),
+        ProviderId::AirtelMoneyUg => ("Airtel", "Airtel Money"),
+    };
     let adapter = [Environment::Live, Environment::Sandbox]
         .into_iter()
-        .find_map(|e| providers.router(e).provider(ProviderId::MtnMomoUg))
+        .find_map(|e| providers.router(e).provider(provider))
         .ok_or_else(|| {
-            Error::PreconditionFailed(
-                "MTN MoMo is not set up, so the number can't be checked".into(),
-            )
+            Error::PreconditionFailed(format!(
+                "{wallet} is not set up, so the number can't be checked"
+            ))
         })?;
     match adapter.account_holder(msisdn).await {
         Ok(Some(holder)) => Ok(holder.name),
         Ok(None) => Err(Error::validation(
             "phone",
-            "is not an active MTN Mobile Money account",
+            format!("is not an active {wallet} account"),
         )),
         Err(ProviderError::Timeout | ProviderError::Transport(_)) => {
-            Err(Error::PreconditionFailed(
-                "MTN could not be reached to check the number; try again in a moment".into(),
-            ))
+            Err(Error::PreconditionFailed(format!(
+                "{name} could not be reached to check the number; try again in a moment"
+            )))
         }
         Err(err) => Err(Error::internal(err)),
     }
@@ -135,16 +162,8 @@ pub async fn set(
     settlement::ensure_payee(pool, access, project_id).await?;
     let msisdn = Msisdn::parse_ug(&input.phone)
         .map_err(|_| Error::validation("phone", "must be a Ugandan mobile number"))?;
-    // MTN Uganda prefixes (076, 077, 078 and 039 fixed-mobile).
-    if !["25676", "25677", "25678", "25639"]
-        .iter()
-        .any(|p| msisdn.as_str().starts_with(p))
-    {
-        return Err(Error::validation(
-            "phone",
-            "must be an MTN Mobile Money number",
-        ));
-    }
+    let provider = network(&msisdn)
+        .ok_or_else(|| Error::validation("phone", "must be an MTN MoMo or Airtel Money number"))?;
     let existing = current(pool, access.organization_id, project_id).await?;
     let already: bool = sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM payout_accounts
@@ -161,7 +180,7 @@ pub async fn set(
             "this number is already the payout number".into(),
         ));
     }
-    let account_name = holder_name(providers, &msisdn).await?;
+    let account_name = holder_name(providers, provider, &msisdn).await?;
     let delay = settlement::rules().payout_account_change_delay_hours;
     let first = existing.active.is_none();
     let mut tx = pool.begin().await?;
@@ -177,8 +196,8 @@ pub async fn set(
     let id = Uuid::now_v7();
     sqlx::query(
         "INSERT INTO payout_accounts (id, organization_id, project_id, msisdn, account_name,
-                status, activates_at, created_by)
-         VALUES ($1, $2, $3, $4, $5, $6, now() + make_interval(hours => $7), $8)",
+                status, activates_at, created_by, provider)
+         VALUES ($1, $2, $3, $4, $5, $6, now() + make_interval(hours => $7), $8, $9)",
     )
     .bind(id)
     .bind(access.organization_id)
@@ -192,6 +211,7 @@ pub async fn set(
         i32::try_from(delay).unwrap_or(48)
     })
     .bind(access.user_id)
+    .bind(provider)
     .execute(&mut *tx)
     .await?;
     kivanta_audit::record(
@@ -203,6 +223,7 @@ pub async fn set(
             .metadata(json!({
                 "project_id": project_id,
                 "number": format!("256*******{}", &msisdn.as_str()[9..]),
+                "provider": provider,
                 "takes_effect": if first { "now".to_owned() } else { format!("in {delay} hours") },
             })),
     )
