@@ -1,5 +1,9 @@
-import { PlannedFeature } from "@/components/layout/planned-feature";
+import type { Metadata } from "next";
+
+import { BillingView } from "@/features/billing/billing-view";
+
+export const metadata: Metadata = { title: "Billing" };
 
 export default function Page() {
-  return <PlannedFeature href="/dashboard/developer/billing" />;
+  return <BillingView settingsHref="/dashboard/developer/verification" />;
 }

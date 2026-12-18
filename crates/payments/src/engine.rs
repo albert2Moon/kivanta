@@ -53,6 +53,8 @@ text_enum! {
         PaymentLink => "payment_link",
         /// An SMS or email credit bundle bought from Kivanta.
         Bundle => "bundle",
+        /// A Kivanta subscription invoice.
+        Billing => "billing",
     }
 }
 
@@ -505,6 +507,7 @@ async fn transition(
     if to == PaymentStatus::Succeeded {
         match updated.source {
             PaymentSource::Bundle => crate::credits::grant(&mut tx, updated.id).await?,
+            PaymentSource::Billing => crate::billing::settle(&mut tx, updated.id).await?,
             PaymentSource::Dashboard | PaymentSource::PaymentLink => {
                 let reference = updated
                     .provider_reference

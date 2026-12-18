@@ -182,6 +182,100 @@
         ]
       }
     },
+    "/v1/admin/billing": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "control_billing",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_ControlBillingOverview"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/v1/admin/billing/invoices/{invoice_id}/void": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "control_billing_void",
+        "parameters": [
+          {
+            "name": "invoice_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VoidBillingInvoiceInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/v1/admin/credits": {
       "get": {
         "tags": [
@@ -2685,6 +2779,285 @@
             }
           },
           "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/v1/organizations/{organization_id}/billing": {
+      "get": {
+        "tags": [
+          "billing"
+        ],
+        "operationId": "billing_overview",
+        "parameters": [
+          {
+            "name": "organization_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_BillingOverview"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/v1/organizations/{organization_id}/billing/invoices/{invoice_id}": {
+      "get": {
+        "tags": [
+          "billing"
+        ],
+        "operationId": "billing_invoice",
+        "parameters": [
+          {
+            "name": "organization_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "invoice_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_BillingInvoice"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/v1/organizations/{organization_id}/billing/invoices/{invoice_id}/pay": {
+      "post": {
+        "tags": [
+          "billing"
+        ],
+        "summary": "Pay an open invoice with MTN Mobile Money. Requires an `Idempotency-Key`.\nThe invoice is marked paid only when MTN confirms the payment.",
+        "operationId": "billing_pay_invoice",
+        "parameters": [
+          {
+            "name": "organization_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "invoice_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PayInvoiceInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_BillingInvoice"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/v1/organizations/{organization_id}/billing/subscription": {
+      "put": {
+        "tags": [
+          "billing"
+        ],
+        "summary": "Choose or change the plan. A changed plan applies from the next invoice.",
+        "operationId": "billing_choose_plan",
+        "parameters": [
+          {
+            "name": "organization_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChoosePlanInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_BillingOverview"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "billing"
+        ],
+        "summary": "Cancel the plan: no further invoices. Open invoices stay payable.",
+        "operationId": "billing_cancel",
+        "parameters": [
+          {
+            "name": "organization_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_BillingOverview"
+                }
+              }
+            }
+          },
+          "409": {
             "description": "",
             "content": {
               "application/json": {
@@ -6758,6 +7131,143 @@
           }
         }
       },
+      "BillingInvoice": {
+        "type": "object",
+        "required": [
+          "id",
+          "organization_id",
+          "number",
+          "plan_code",
+          "plan_name",
+          "period_start",
+          "period_end",
+          "amount_minor",
+          "currency",
+          "due_date",
+          "status",
+          "overdue",
+          "created_at"
+        ],
+        "properties": {
+          "amount_minor": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "due_date": {
+            "type": "string",
+            "format": "date"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "number": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Shown as `KV-000123`."
+          },
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "overdue": {
+            "type": "boolean",
+            "description": "Open and past its due date."
+          },
+          "paid_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "payment_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The latest payment attempt, if any."
+          },
+          "payment_status": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PaymentStatus"
+              }
+            ]
+          },
+          "period_end": {
+            "type": "string",
+            "format": "date"
+          },
+          "period_start": {
+            "type": "string",
+            "format": "date"
+          },
+          "plan_code": {
+            "type": "string"
+          },
+          "plan_name": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "description": "`open`, `paid` or `void`."
+          },
+          "void_reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "BillingOverview": {
+        "type": "object",
+        "required": [
+          "plans",
+          "billed",
+          "invoices"
+        ],
+        "properties": {
+          "billed": {
+            "type": "boolean",
+            "description": "False until the organisation is verified: nothing is invoiced before."
+          },
+          "invoices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BillingInvoice"
+            }
+          },
+          "plans": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Plan"
+            }
+          },
+          "subscription": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/Subscription"
+              }
+            ]
+          }
+        }
+      },
       "Branch": {
         "type": "object",
         "required": [
@@ -6914,6 +7424,81 @@
           "email",
           "sms"
         ]
+      },
+      "ChoosePlanInput": {
+        "type": "object",
+        "required": [
+          "plan"
+        ],
+        "properties": {
+          "plan": {
+            "type": "string"
+          }
+        }
+      },
+      "ControlBillingInvoice": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/BillingInvoice"
+          },
+          {
+            "type": "object",
+            "required": [
+              "organization_name"
+            ],
+            "properties": {
+              "organization_name": {
+                "type": "string"
+              }
+            }
+          }
+        ]
+      },
+      "ControlBillingOverview": {
+        "type": "object",
+        "required": [
+          "plans",
+          "subscriptions",
+          "open_minor",
+          "overdue_minor",
+          "paid_this_month_minor",
+          "invoices"
+        ],
+        "properties": {
+          "invoices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ControlBillingInvoice"
+            }
+          },
+          "open_minor": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Open invoices, UGX."
+          },
+          "overdue_minor": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Open and past due, UGX."
+          },
+          "paid_this_month_minor": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Paid in the current Kampala month, UGX."
+          },
+          "plans": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Plan"
+            }
+          },
+          "subscriptions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlanCount"
+            }
+          }
+        }
       },
       "ControlCreditsOverview": {
         "type": "object",
@@ -7751,6 +8336,161 @@
           }
         }
       },
+      "Data_BillingInvoice": {
+        "type": "object",
+        "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "id",
+              "organization_id",
+              "number",
+              "plan_code",
+              "plan_name",
+              "period_start",
+              "period_end",
+              "amount_minor",
+              "currency",
+              "due_date",
+              "status",
+              "overdue",
+              "created_at"
+            ],
+            "properties": {
+              "amount_minor": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "created_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "currency": {
+                "type": "string"
+              },
+              "due_date": {
+                "type": "string",
+                "format": "date"
+              },
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "number": {
+                "type": "integer",
+                "format": "int64",
+                "description": "Shown as `KV-000123`."
+              },
+              "organization_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "overdue": {
+                "type": "boolean",
+                "description": "Open and past its due date."
+              },
+              "paid_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              },
+              "payment_id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid",
+                "description": "The latest payment attempt, if any."
+              },
+              "payment_status": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/PaymentStatus"
+                  }
+                ]
+              },
+              "period_end": {
+                "type": "string",
+                "format": "date"
+              },
+              "period_start": {
+                "type": "string",
+                "format": "date"
+              },
+              "plan_code": {
+                "type": "string"
+              },
+              "plan_name": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "description": "`open`, `paid` or `void`."
+              },
+              "void_reason": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          }
+        }
+      },
+      "Data_BillingOverview": {
+        "type": "object",
+        "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "plans",
+              "billed",
+              "invoices"
+            ],
+            "properties": {
+              "billed": {
+                "type": "boolean",
+                "description": "False until the organisation is verified: nothing is invoiced before."
+              },
+              "invoices": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/BillingInvoice"
+                }
+              },
+              "plans": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/Plan"
+                }
+              },
+              "subscription": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/Subscription"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      },
       "Data_Branch": {
         "type": "object",
         "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
@@ -7797,6 +8537,61 @@
               },
               "status": {
                 "$ref": "#/components/schemas/BranchStatus"
+              }
+            }
+          }
+        }
+      },
+      "Data_ControlBillingOverview": {
+        "type": "object",
+        "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "plans",
+              "subscriptions",
+              "open_minor",
+              "overdue_minor",
+              "paid_this_month_minor",
+              "invoices"
+            ],
+            "properties": {
+              "invoices": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ControlBillingInvoice"
+                }
+              },
+              "open_minor": {
+                "type": "integer",
+                "format": "int64",
+                "description": "Open invoices, UGX."
+              },
+              "overdue_minor": {
+                "type": "integer",
+                "format": "int64",
+                "description": "Open and past due, UGX."
+              },
+              "paid_this_month_minor": {
+                "type": "integer",
+                "format": "int64",
+                "description": "Paid in the current Kampala month, UGX."
+              },
+              "plans": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/Plan"
+                }
+              },
+              "subscriptions": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/PlanCount"
+                }
               }
             }
           }
@@ -12573,6 +13368,18 @@
           }
         }
       },
+      "PayInvoiceInput": {
+        "type": "object",
+        "required": [
+          "phone"
+        ],
+        "properties": {
+          "phone": {
+            "type": "string",
+            "description": "The MTN Mobile Money number that pays."
+          }
+        }
+      },
       "Payment": {
         "type": "object",
         "description": "A payment as shown to API clients and the dashboard. The payer's number is masked.",
@@ -12791,7 +13598,8 @@
           "api",
           "dashboard",
           "payment_link",
-          "bundle"
+          "bundle",
+          "billing"
         ]
       },
       "PaymentStatus": {
@@ -12847,6 +13655,47 @@
           "succeeded_today": {
             "type": "integer",
             "format": "int64"
+          }
+        }
+      },
+      "Plan": {
+        "type": "object",
+        "required": [
+          "code",
+          "name",
+          "monthly_amount_minor",
+          "description"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "monthly_amount_minor": {
+            "type": "integer",
+            "format": "int64",
+            "description": "UGX per month, whole shillings."
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "PlanCount": {
+        "type": "object",
+        "required": [
+          "plan_code",
+          "active"
+        ],
+        "properties": {
+          "active": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "plan_code": {
+            "type": "string"
           }
         }
       },
@@ -13464,6 +14313,34 @@
           "platform_support"
         ]
       },
+      "Subscription": {
+        "type": "object",
+        "required": [
+          "plan_code",
+          "status",
+          "started_at"
+        ],
+        "properties": {
+          "cancelled_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "plan_code": {
+            "type": "string"
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "status": {
+            "type": "string",
+            "description": "`active` or `cancelled`."
+          }
+        }
+      },
       "SuspensionInput": {
         "type": "object",
         "required": [
@@ -13942,6 +14819,18 @@
           "rejected"
         ]
       },
+      "VoidBillingInvoiceInput": {
+        "type": "object",
+        "required": [
+          "reason"
+        ],
+        "properties": {
+          "reason": {
+            "type": "string",
+            "description": "Why it is voided; 3–300 characters. Shown to the organisation."
+          }
+        }
+      },
       "WebhookEndpoint": {
         "type": "object",
         "required": [
@@ -14038,6 +14927,10 @@
     {
       "name": "notifications",
       "description": "SMS and email messages, credit bundles and receipts"
+    },
+    {
+      "name": "billing",
+      "description": "Kivanta plans and invoices"
     },
     {
       "name": "verification",

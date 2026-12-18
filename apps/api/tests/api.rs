@@ -4253,3 +4253,185 @@ async fn control_payments_webhooks_and_credits(pool: PgPool) {
     .await;
     assert_eq!(status, StatusCode::OK);
 }
+
+#[sqlx::test(migrator = "kivanta_database::MIGRATOR")]
+async fn billing_plans_invoices_and_payment(pool: PgPool) {
+    let fake = std::sync::Arc::new(FakeProvider::default());
+    let live = || {
+        let mut p = kivanta_payments::engine::Providers::default();
+        p.register(kivanta_projects::Environment::Live, fake.clone());
+        p
+    };
+    let providers = live();
+    let app = app_with(pool.clone(), live());
+    let admin = staff(&app, &pool, "admin@kivanta.test", "platform_super_admin").await;
+    let (owner, org) = business(&app, "shop@example.com", "Shop").await;
+    let base = format!("/v1/organizations/{org}/billing");
+
+    // Test mode: a plan can be chosen but nothing is invoiced.
+    let (status, body) = call(&app, Method::GET, &base, Some(&owner), None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["billed"], false);
+    assert!(body["data"]["subscription"].is_null());
+    let (status, _) = call(
+        &app,
+        Method::PUT,
+        &format!("{base}/subscription"),
+        Some(&owner),
+        Some(json!({ "plan": "nope" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let (status, body) = call(
+        &app,
+        Method::PUT,
+        &format!("{base}/subscription"),
+        Some(&owner),
+        Some(json!({ "plan": "starter" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["subscription"]["plan_code"], "starter");
+    assert_eq!(
+        body["data"]["invoices"].as_array().expect("invoices").len(),
+        0,
+        "test mode is free"
+    );
+
+    // Verified: the worker issues this month's invoice once, prorated from the start day.
+    sqlx::query("UPDATE organizations SET verification_status = 'verified' WHERE id = $1::uuid")
+        .bind(&org)
+        .execute(&pool)
+        .await
+        .expect("verify");
+    let today = kivanta_payments::billing::kampala_today();
+    assert_eq!(
+        kivanta_payments::billing::issue_due(&pool, today)
+            .await
+            .expect("issue"),
+        1
+    );
+    assert_eq!(
+        kivanta_payments::billing::issue_due(&pool, today)
+            .await
+            .expect("issue"),
+        0,
+        "once per month"
+    );
+    let (_, body) = call(&app, Method::GET, &base, Some(&owner), None).await;
+    let invoice = body["data"]["invoices"][0].clone();
+    assert_eq!(invoice["status"], "open");
+    assert_eq!(
+        invoice["amount_minor"].as_i64().expect("amount"),
+        kivanta_payments::billing::prorate(30_000, today)
+    );
+    let invoice_id = invoice["id"].as_str().expect("id").to_owned();
+
+    // Pay: not paid until the provider confirms; no second attempt while one waits.
+    let pay = |idem: &'static str| {
+        let app = app.clone();
+        let owner = owner.clone();
+        let uri = format!("{base}/invoices/{invoice_id}/pay");
+        async move {
+            let req = Request::builder()
+                .method(Method::POST)
+                .uri(uri)
+                .header("authorization", format!("Bearer {owner}"))
+                .header("idempotency-key", idem)
+                .header("content-type", "application/json")
+                .body(Body::from(json!({ "phone": "0772123456" }).to_string()))
+                .expect("request");
+            let res = app.oneshot(req).await.expect("response");
+            let status = res.status();
+            let bytes = res.into_body().collect().await.expect("body").to_bytes();
+            (
+                status,
+                serde_json::from_slice::<Value>(&bytes).unwrap_or(Value::Null),
+            )
+        }
+    };
+    let (status, body) = pay("bill-1").await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["status"], "open");
+    assert_eq!(body["data"]["payment_status"], "pending");
+    let (status, _) = pay("bill-2").await;
+    assert_eq!(status, StatusCode::CONFLICT, "one attempt at a time");
+    let payment = body["data"]["payment_id"]
+        .as_str()
+        .expect("payment")
+        .to_owned();
+    fake.outcomes.lock().expect("lock").insert(
+        payment.clone(),
+        kivanta_providers::ProviderOutcome::Successful {
+            provider_reference: "FT-K1".into(),
+        },
+    );
+    sqlx::query("UPDATE payments SET next_check_at = now()")
+        .execute(&pool)
+        .await
+        .expect("due");
+    kivanta_payments::engine::reconcile_due(&pool, &providers, 10)
+        .await
+        .expect("reconcile");
+    let (_, body) = call(
+        &app,
+        Method::GET,
+        &format!("{base}/invoices/{invoice_id}"),
+        Some(&owner),
+        None,
+    )
+    .await;
+    assert_eq!(body["data"]["status"], "paid", "{body}");
+    // Kivanta's fee is not the business's revenue.
+    let (_, body) = call(
+        &app,
+        Method::GET,
+        &format!("/v1/organizations/{org}/payments"),
+        Some(&owner),
+        None,
+    )
+    .await;
+    assert_eq!(body["data"].as_array().expect("list").len(), 0);
+
+    // Control sees it; paid invoices can't be voided.
+    let (status, body) = call(&app, Method::GET, "/v1/admin/billing", Some(&admin), None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["subscriptions"][0]["active"], 1);
+    assert_eq!(body["data"]["invoices"][0]["organization_name"], "Shop");
+    assert!(
+        body["data"]["paid_this_month_minor"]
+            .as_i64()
+            .expect("paid")
+            > 0
+    );
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &format!("/v1/admin/billing/invoices/{invoice_id}/void"),
+        Some(&admin),
+        Some(json!({ "reason": "Goodwill" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    let (status, _) = call(&app, Method::GET, "/v1/admin/billing", Some(&owner), None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    // Cancelling stops further invoices.
+    let (status, body) = call(
+        &app,
+        Method::DELETE,
+        &format!("{base}/subscription"),
+        Some(&owner),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["data"]["subscription"]["status"], "cancelled");
+    let next_month = today + chrono::Duration::days(32);
+    assert_eq!(
+        kivanta_payments::billing::issue_due(&pool, next_month)
+            .await
+            .expect("issue"),
+        0
+    );
+}

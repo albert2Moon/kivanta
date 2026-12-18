@@ -1,5 +1,6 @@
 pub mod admin;
 pub mod auth;
+pub mod billing;
 pub mod business_payments;
 pub mod control;
 pub mod credentials;

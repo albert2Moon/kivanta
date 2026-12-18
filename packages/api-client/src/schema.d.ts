@@ -55,6 +55,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/billing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["control_billing"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/billing/invoices/{invoice_id}/void": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["control_billing_void"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/credits": {
         parameters: {
             query?: never;
@@ -828,6 +860,76 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/organizations/{organization_id}/billing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["billing_overview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/organizations/{organization_id}/billing/invoices/{invoice_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["billing_invoice"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/organizations/{organization_id}/billing/invoices/{invoice_id}/pay": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Pay an open invoice with MTN Mobile Money. Requires an `Idempotency-Key`.
+         *     The invoice is marked paid only when MTN confirms the payment.
+         */
+        post: operations["billing_pay_invoice"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/organizations/{organization_id}/billing/subscription": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Choose or change the plan. A changed plan applies from the next invoice. */
+        put: operations["billing_choose_plan"];
+        post?: never;
+        /** Cancel the plan: no further invoices. Open invoices stay payable. */
+        delete: operations["billing_cancel"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1742,6 +1844,50 @@ export interface components {
             /** Format: int32 */
             sms: number;
         };
+        BillingInvoice: {
+            /** Format: int64 */
+            amount_minor: number;
+            /** Format: date-time */
+            created_at: string;
+            currency: string;
+            /** Format: date */
+            due_date: string;
+            /** Format: uuid */
+            id: string;
+            /**
+             * Format: int64
+             * @description Shown as `KV-000123`.
+             */
+            number: number;
+            /** Format: uuid */
+            organization_id: string;
+            /** @description Open and past its due date. */
+            overdue: boolean;
+            /** Format: date-time */
+            paid_at?: string | null;
+            /**
+             * Format: uuid
+             * @description The latest payment attempt, if any.
+             */
+            payment_id?: string | null;
+            payment_status?: null | components["schemas"]["PaymentStatus"];
+            /** Format: date */
+            period_end: string;
+            /** Format: date */
+            period_start: string;
+            plan_code: string;
+            plan_name: string;
+            /** @description `open`, `paid` or `void`. */
+            status: string;
+            void_reason?: string | null;
+        };
+        BillingOverview: {
+            /** @description False until the organisation is verified: nothing is invoiced before. */
+            billed: boolean;
+            invoices: components["schemas"]["BillingInvoice"][];
+            plans: components["schemas"]["Plan"][];
+            subscription?: null | components["schemas"]["Subscription"];
+        };
         Branch: {
             /** Format: date-time */
             archived_at?: string | null;
@@ -1791,6 +1937,32 @@ export interface components {
         };
         /** @enum {string} */
         Channel: "email" | "sms";
+        ChoosePlanInput: {
+            plan: string;
+        };
+        ControlBillingInvoice: components["schemas"]["BillingInvoice"] & {
+            organization_name: string;
+        };
+        ControlBillingOverview: {
+            invoices: components["schemas"]["ControlBillingInvoice"][];
+            /**
+             * Format: int64
+             * @description Open invoices, UGX.
+             */
+            open_minor: number;
+            /**
+             * Format: int64
+             * @description Open and past due, UGX.
+             */
+            overdue_minor: number;
+            /**
+             * Format: int64
+             * @description Paid in the current Kampala month, UGX.
+             */
+            paid_this_month_minor: number;
+            plans: components["schemas"]["Plan"][];
+            subscriptions: components["schemas"]["PlanCount"][];
+        };
         ControlCreditsOverview: {
             bundles: components["schemas"]["Bundle"][];
             purchases: components["schemas"]["ControlPurchase"][];
@@ -2080,6 +2252,56 @@ export interface components {
             };
         };
         /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
+        Data_BillingInvoice: {
+            data: {
+                /** Format: int64 */
+                amount_minor: number;
+                /** Format: date-time */
+                created_at: string;
+                currency: string;
+                /** Format: date */
+                due_date: string;
+                /** Format: uuid */
+                id: string;
+                /**
+                 * Format: int64
+                 * @description Shown as `KV-000123`.
+                 */
+                number: number;
+                /** Format: uuid */
+                organization_id: string;
+                /** @description Open and past its due date. */
+                overdue: boolean;
+                /** Format: date-time */
+                paid_at?: string | null;
+                /**
+                 * Format: uuid
+                 * @description The latest payment attempt, if any.
+                 */
+                payment_id?: string | null;
+                payment_status?: null | components["schemas"]["PaymentStatus"];
+                /** Format: date */
+                period_end: string;
+                /** Format: date */
+                period_start: string;
+                plan_code: string;
+                plan_name: string;
+                /** @description `open`, `paid` or `void`. */
+                status: string;
+                void_reason?: string | null;
+            };
+        };
+        /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
+        Data_BillingOverview: {
+            data: {
+                /** @description False until the organisation is verified: nothing is invoiced before. */
+                billed: boolean;
+                invoices: components["schemas"]["BillingInvoice"][];
+                plans: components["schemas"]["Plan"][];
+                subscription?: null | components["schemas"]["Subscription"];
+            };
+        };
+        /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
         Data_Branch: {
             data: {
                 /** Format: date-time */
@@ -2092,6 +2314,29 @@ export interface components {
                 name: string;
                 phone?: string | null;
                 status: components["schemas"]["BranchStatus"];
+            };
+        };
+        /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
+        Data_ControlBillingOverview: {
+            data: {
+                invoices: components["schemas"]["ControlBillingInvoice"][];
+                /**
+                 * Format: int64
+                 * @description Open invoices, UGX.
+                 */
+                open_minor: number;
+                /**
+                 * Format: int64
+                 * @description Open and past due, UGX.
+                 */
+                overdue_minor: number;
+                /**
+                 * Format: int64
+                 * @description Paid in the current Kampala month, UGX.
+                 */
+                paid_this_month_minor: number;
+                plans: components["schemas"]["Plan"][];
+                subscriptions: components["schemas"]["PlanCount"][];
             };
         };
         /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
@@ -3556,6 +3801,10 @@ export interface components {
         PasswordResetRequestInput: {
             email: string;
         };
+        PayInvoiceInput: {
+            /** @description The MTN Mobile Money number that pays. */
+            phone: string;
+        };
         /** @description A payment as shown to API clients and the dashboard. The payer's number is masked. */
         Payment: {
             amount: components["schemas"]["Money"];
@@ -3622,7 +3871,7 @@ export interface components {
             title: string;
         };
         /** @enum {string} */
-        PaymentSource: "api" | "dashboard" | "payment_link" | "bundle";
+        PaymentSource: "api" | "dashboard" | "payment_link" | "bundle" | "billing";
         /** @enum {string} */
         PaymentStatus: "created" | "pending" | "succeeded" | "failed" | "cancelled" | "expired";
         /** @description Figures for the business Home and Transactions pages. "Today" is Kampala time. */
@@ -3641,6 +3890,21 @@ export interface components {
             succeeded_7d: number;
             /** Format: int64 */
             succeeded_today: number;
+        };
+        Plan: {
+            code: string;
+            description: string;
+            /**
+             * Format: int64
+             * @description UGX per month, whole shillings.
+             */
+            monthly_amount_minor: number;
+            name: string;
+        };
+        PlanCount: {
+            /** Format: int64 */
+            active: number;
+            plan_code: string;
         };
         /** @description Platform roles and permissions held by a user (empty for ordinary users). */
         PlatformAccess: {
@@ -3829,6 +4093,15 @@ export interface components {
         };
         /** @enum {string} */
         StaffRole: "platform_super_admin" | "platform_support";
+        Subscription: {
+            /** Format: date-time */
+            cancelled_at?: string | null;
+            plan_code: string;
+            /** Format: date-time */
+            started_at: string;
+            /** @description `active` or `cancelled`. */
+            status: string;
+        };
         SuspensionInput: {
             /** @description Required when suspending. Kept on record and in the audit log. */
             reason?: string | null;
@@ -3956,6 +4229,10 @@ export interface components {
         };
         /** @enum {string} */
         VerificationStatus: "unverified" | "pending" | "verified" | "rejected";
+        VoidBillingInvoiceInput: {
+            /** @description Why it is voided; 3–300 characters. Shown to the organisation. */
+            reason: string;
+        };
         WebhookEndpoint: {
             /** Format: date-time */
             created_at: string;
@@ -4057,6 +4334,72 @@ export interface operations {
                 };
             };
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    control_billing: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_ControlBillingOverview"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    control_billing_void: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                invoice_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VoidBillingInvoiceInput"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -5746,6 +6089,169 @@ export interface operations {
                 };
             };
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    billing_overview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organization_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_BillingOverview"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    billing_invoice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organization_id: string;
+                invoice_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_BillingInvoice"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    billing_pay_invoice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organization_id: string;
+                invoice_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PayInvoiceInput"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_BillingInvoice"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    billing_choose_plan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organization_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChoosePlanInput"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_BillingOverview"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    billing_cancel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organization_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_BillingOverview"];
+                };
+            };
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

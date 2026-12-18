@@ -1,6 +1,5 @@
 //! Periodic maintenance jobs. Each job is idempotent and safe to run on several
-//! replicas at once. Planned additions: payment reconciliation, webhook retries
-//! sweep, credit usage roll-ups.
+//! replicas at once: session and token clean-up, and monthly Kivanta invoices.
 
 use std::time::Duration;
 
@@ -31,6 +30,12 @@ pub async fn run(
                         Err(err) => tracing::error!(error = ?err, "email token purge failed"),
                     },
                     Err(err) => tracing::error!(error = ?err, "email token purge failed"),
+                }
+                // Hourly, so the month's invoices appear within an hour of it starting.
+                match kivanta_payments::billing::issue_due(&pool, kivanta_payments::billing::kampala_today()).await {
+                    Ok(0) => {}
+                    Ok(n) => tracing::info!(issued = n, "issued monthly Kivanta invoices"),
+                    Err(err) => tracing::error!(error = ?err, "issuing monthly invoices failed"),
                 }
             }
         }

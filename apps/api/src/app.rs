@@ -8,7 +8,7 @@ use axum::{
         header::{AUTHORIZATION, CONTENT_TYPE, COOKIE},
     },
     response::{Html, IntoResponse},
-    routing::{delete, get, patch, post},
+    routing::{delete, get, patch, post, put},
 };
 use tower::ServiceBuilder;
 use tower_http::{
@@ -24,7 +24,7 @@ use crate::{
     error::ApiError,
     openapi,
     routes::{
-        admin, auth, business_payments, control, credentials, health, invitations, me,
+        admin, auth, billing, business_payments, control, credentials, health, invitations, me,
         notifications, onboarding, organizations, payments, projects, verification,
     },
     state::AppState,
@@ -290,6 +290,27 @@ pub fn build_router(state: AppState) -> Router {
         .route("/admin/staff", get(admin::staff).post(admin::grant_staff))
         .route("/admin/staff/{user_id}/{role}", delete(admin::revoke_staff))
         .route("/admin/audit-logs", get(admin::audit_logs))
+        .route("/admin/billing", get(billing::control_overview))
+        .route(
+            "/admin/billing/invoices/{invoice_id}/void",
+            post(billing::control_void),
+        )
+        .route(
+            "/organizations/{organization_id}/billing",
+            get(billing::overview),
+        )
+        .route(
+            "/organizations/{organization_id}/billing/subscription",
+            put(billing::choose_plan).delete(billing::cancel),
+        )
+        .route(
+            "/organizations/{organization_id}/billing/invoices/{invoice_id}",
+            get(billing::invoice),
+        )
+        .route(
+            "/organizations/{organization_id}/billing/invoices/{invoice_id}/pay",
+            post(billing::pay),
+        )
         .route("/admin/providers", get(control::providers))
         .route("/admin/payments", get(control::payments))
         .route("/admin/payments/{payment_id}", get(control::payment))

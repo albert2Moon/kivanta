@@ -11,6 +11,7 @@
 //! - Kivanta never holds funds: there are no wallets or stored balances of
 //!   customer money. (SMS and email credits are Kivanta's own product.)
 
+pub mod billing;
 pub mod business;
 pub mod control;
 pub mod credits;
