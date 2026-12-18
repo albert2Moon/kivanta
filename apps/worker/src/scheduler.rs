@@ -47,6 +47,12 @@ pub async fn run(
                     Ok(s) => tracing::info!(reminders = s.reminders, held = s.held, released = s.released, "billing reminders and holds"),
                     Err(err) => tracing::error!(error = ?err, "billing reminders and holds failed"),
                 }
+                // Hourly: each automatic reminder goes once, from 09:00 Kampala time.
+                match kivanta_payments::invoice_reminders::run_due(&pool, chrono::Utc::now(), &config.email.app_base_url).await {
+                    Ok(0) => {}
+                    Ok(n) => tracing::info!(sent = n, "invoice reminders sent to customers"),
+                    Err(err) => tracing::error!(error = ?err, "invoice reminders failed"),
+                }
             }
         }
     }

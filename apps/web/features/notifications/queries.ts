@@ -155,7 +155,11 @@ export function useNotificationSettings(organizationId: string) {
 export function useUpdateNotificationSettings(organizationId: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (body: { sms_receipts: boolean }) =>
+    mutationFn: async (body: {
+      sms_receipts: boolean;
+      invoice_reminders?: boolean;
+      invoice_reminder_template_id?: string | null;
+    }) =>
       unwrap(
         await browserApi.PUT("/v1/organizations/{organization_id}/notification-settings", {
           ...org(organizationId),

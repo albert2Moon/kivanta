@@ -219,3 +219,33 @@ export function useDailyReport(organizationId: string, from: string, to: string)
 }
 
 export const invoiceNumber = (n: number) => `INV-${String(n).padStart(4, "0")}`;
+
+export function useInvoiceReminders(organizationId: string, invoiceId: string) {
+  return useQuery({
+    queryKey: ["organizations", organizationId, "invoices", invoiceId, "reminders"],
+    queryFn: async () =>
+      unwrap(
+        await browserApi.GET(
+          "/v1/organizations/{organization_id}/invoices/{invoice_id}/reminders",
+          { params: { path: { organization_id: organizationId, invoice_id: invoiceId } } },
+        ),
+      ),
+  });
+}
+
+export function useSendInvoiceReminder(organizationId: string, invoiceId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async () =>
+      unwrap(
+        await browserApi.POST(
+          "/v1/organizations/{organization_id}/invoices/{invoice_id}/reminders",
+          { params: { path: { organization_id: organizationId, invoice_id: invoiceId } } },
+        ),
+      ),
+    onSuccess: () =>
+      queryClient.invalidateQueries({
+        queryKey: ["organizations", organizationId, "invoices", invoiceId, "reminders"],
+      }),
+  });
+}

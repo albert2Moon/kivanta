@@ -311,6 +311,184 @@
         ]
       }
     },
+    "/v1/admin/message-templates": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Every organisation's message templates (at most 500).",
+        "operationId": "control_message_templates",
+        "parameters": [
+          {
+            "name": "organization_id",
+            "in": "query",
+            "description": "Only this organisation's templates.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Matches the template or organisation name.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_Vec_ControlMessageTemplate"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/v1/admin/message-templates/{template_id}": {
+      "put": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Edit an organisation's template. Recorded in the audit log under your name.",
+        "operationId": "control_update_message_template",
+        "parameters": [
+          {
+            "name": "template_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MessageTemplateInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_MessageTemplate"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Delete an organisation's template. Recorded in the audit log under your name.",
+        "operationId": "control_delete_message_template",
+        "parameters": [
+          {
+            "name": "template_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/v1/admin/notifications": {
       "get": {
         "tags": [
@@ -4812,6 +4990,126 @@
             }
           },
           "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/v1/organizations/{organization_id}/invoices/{invoice_id}/reminders": {
+      "get": {
+        "tags": [
+          "business-payments"
+        ],
+        "summary": "The invoice's reminders to the customer, newest first.",
+        "operationId": "business_invoice_reminders",
+        "parameters": [
+          {
+            "name": "organization_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "invoice_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_Vec_InvoiceReminder"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "business-payments"
+        ],
+        "summary": "Remind the customer now, by SMS (or email when the invoice has no phone\nnumber). Uses the business's credits; at most one an hour per invoice.",
+        "operationId": "business_send_invoice_reminder",
+        "parameters": [
+          {
+            "name": "organization_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "invoice_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_InvoiceReminder"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Not open, sent recently, or no credits",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
             "description": "",
             "content": {
               "application/json": {
@@ -9456,6 +9754,30 @@
           }
         }
       },
+      "ControlMessageTemplate": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/MessageTemplate"
+          },
+          {
+            "type": "object",
+            "required": [
+              "organization_id",
+              "organization_name"
+            ],
+            "properties": {
+              "organization_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "organization_name": {
+                "type": "string"
+              }
+            }
+          }
+        ],
+        "description": "A template with the organisation it belongs to."
+      },
       "ControlPayment": {
         "allOf": [
           {
@@ -11142,6 +11464,68 @@
           }
         }
       },
+      "Data_InvoiceReminder": {
+        "type": "object",
+        "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "id",
+              "kind",
+              "created_at"
+            ],
+            "properties": {
+              "channel": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/Channel",
+                    "description": "The message's channel, when one was sent."
+                  }
+                ]
+              },
+              "created_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "kind": {
+                "$ref": "#/components/schemas/ReminderKind"
+              },
+              "message_id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid"
+              },
+              "message_status": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The message's delivery status, when one was sent."
+              },
+              "skipped_reason": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Why nothing was sent (for example, no credits left)."
+              }
+            }
+          }
+        }
+      },
       "Data_MeResponse": {
         "type": "object",
         "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
@@ -11368,6 +11752,18 @@
               "sms_receipts"
             ],
             "properties": {
+              "invoice_reminder_template_id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid",
+                "description": "Template for reminders; used when its channel matches the customer's\ncontact (SMS when the invoice has a phone number, else email)."
+              },
+              "invoice_reminders": {
+                "type": "boolean",
+                "description": "Remind customers about open invoices 3 days before the due date, on\nit, and 3 days after. Each reminder uses credits."
+              },
               "sms_receipts": {
                 "type": "boolean",
                 "description": "Text the payer a receipt when a dashboard, link or QR payment succeeds.\nEach receipt uses one SMS credit."
@@ -13065,6 +13461,42 @@
           }
         }
       },
+      "Data_Vec_ControlMessageTemplate": {
+        "type": "object",
+        "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/MessageTemplate"
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "organization_id",
+                    "organization_name"
+                  ],
+                  "properties": {
+                    "organization_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "organization_name": {
+                      "type": "string"
+                    }
+                  }
+                }
+              ],
+              "description": "A template with the organisation it belongs to."
+            }
+          }
+        }
+      },
       "Data_Vec_ControlPayment": {
         "type": "object",
         "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
@@ -13605,6 +14037,71 @@
                 "total_minor": {
                   "type": "integer",
                   "format": "int64"
+                }
+              }
+            }
+          }
+        }
+      },
+      "Data_Vec_InvoiceReminder": {
+        "type": "object",
+        "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "kind",
+                "created_at"
+              ],
+              "properties": {
+                "channel": {
+                  "oneOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Channel",
+                      "description": "The message's channel, when one was sent."
+                    }
+                  ]
+                },
+                "created_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "kind": {
+                  "$ref": "#/components/schemas/ReminderKind"
+                },
+                "message_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid"
+                },
+                "message_status": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "The message's delivery status, when one was sent."
+                },
+                "skipped_reason": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Why nothing was sent (for example, no credits left)."
                 }
               }
             }
@@ -15547,6 +16044,59 @@
           }
         }
       },
+      "InvoiceReminder": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "created_at"
+        ],
+        "properties": {
+          "channel": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/Channel",
+                "description": "The message's channel, when one was sent."
+              }
+            ]
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ReminderKind"
+          },
+          "message_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "message_status": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The message's delivery status, when one was sent."
+          },
+          "skipped_reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why nothing was sent (for example, no credits left)."
+          }
+        }
+      },
       "InvoiceStatus": {
         "type": "string",
         "enum": [
@@ -15819,7 +16369,8 @@
         "enum": [
           "api",
           "dashboard",
-          "receipt"
+          "receipt",
+          "reminder"
         ]
       },
       "MessageStats": {
@@ -15970,6 +16521,18 @@
           "sms_receipts"
         ],
         "properties": {
+          "invoice_reminder_template_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Template for reminders; used when its channel matches the customer's\ncontact (SMS when the invoice has a phone number, else email)."
+          },
+          "invoice_reminders": {
+            "type": "boolean",
+            "description": "Remind customers about open invoices 3 days before the due date, on\nit, and 3 days after. Each reminder uses credits."
+          },
           "sms_receipts": {
             "type": "boolean",
             "description": "Text the payer a receipt when a dashboard, link or QR payment succeeds.\nEach receipt uses one SMS credit."
@@ -17501,6 +18064,15 @@
             "minLength": 12
           }
         }
+      },
+      "ReminderKind": {
+        "type": "string",
+        "enum": [
+          "before_due",
+          "due_today",
+          "overdue",
+          "manual"
+        ]
       },
       "RequestLog": {
         "type": "object",

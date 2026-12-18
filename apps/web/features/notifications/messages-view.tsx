@@ -161,6 +161,7 @@ export function MessagesView({
         actions={messages.rows.length > 0 ? sendButton : null}
       />
       {showReceipts ? <ReceiptSettings creditsHref={creditsHref} /> : null}
+      {showReceipts ? <ReminderSettings /> : null}
       <TemplatesCard />
       {messages.isPending ? (
         <Skeleton className="h-32" />
@@ -229,7 +230,7 @@ function ReceiptSettings({ creditsHref }: { creditsHref: Route }) {
           disabled={!canManage || settings.isPending || update.isPending}
           onClick={async () => {
             try {
-              await update.mutateAsync({ sms_receipts: !on });
+              await update.mutateAsync({ ...settings.data!, sms_receipts: !on });
               toast.success(on ? "Receipts turned off" : "Receipts turned on");
             } catch (err) {
               toast.error(err instanceof Error ? err.message : "Couldn't save the setting.");
@@ -239,6 +240,89 @@ function ReceiptSettings({ creditsHref }: { creditsHref: Route }) {
           {update.isPending ? <Spinner data-icon="inline-start" /> : null}
           {on ? "Turn off" : "Turn on"}
         </Button>
+      </CardContent>
+    </Card>
+  );
+}
+
+const NO_TEMPLATE = "none";
+
+/** Automatic reminders to customers about open invoices (business only). */
+function ReminderSettings() {
+  const { organization } = useActiveMembership();
+  const canManage = useCan("notifications.manage");
+  const settings = useNotificationSettings(organization.id);
+  const templates = useMessageTemplates(organization.id).data ?? [];
+  const update = useUpdateNotificationSettings(organization.id);
+  const on = settings.data?.invoice_reminders ?? false;
+  const templateId = settings.data?.invoice_reminder_template_id ?? NO_TEMPLATE;
+  const save = async (
+    change: { invoice_reminders?: boolean; invoice_reminder_template_id?: string | null },
+    done: string,
+  ) => {
+    if (!settings.data) return;
+    try {
+      await update.mutateAsync({ ...settings.data, ...change });
+      toast.success(done);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Couldn't save the setting.");
+    }
+  };
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Invoice reminders</CardTitle>
+        <CardDescription>
+          Remind customers about open invoices 3 days before the due date, on the due date and 3
+          days after, from 9:00 in the morning. Reminders go by SMS when the invoice has a phone
+          number, otherwise by email, and use your credits. You can also send one from any open
+          invoice.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="grid gap-4">
+        <div className="flex items-center justify-between gap-4">
+          {settings.isPending ? (
+            <Skeleton className="h-6 w-24" />
+          ) : (
+            <StatusText tone={on ? "on" : "off"}>{on ? "On" : "Off"}</StatusText>
+          )}
+          <Button
+            variant="outline"
+            disabled={!canManage || settings.isPending || update.isPending}
+            onClick={() =>
+              save({ invoice_reminders: !on }, on ? "Reminders turned off" : "Reminders turned on")
+            }
+          >
+            {update.isPending ? <Spinner data-icon="inline-start" /> : null}
+            {on ? "Turn off" : "Turn on"}
+          </Button>
+        </div>
+        <Field>
+          <FieldLabel htmlFor="reminder-template">Wording</FieldLabel>
+          <OptionSelect
+            id="reminder-template"
+            value={templateId}
+            disabled={!canManage || settings.isPending || update.isPending}
+            onValueChange={(id) =>
+              save(
+                { invoice_reminder_template_id: id === NO_TEMPLATE ? null : id },
+                "Reminder wording saved",
+              )
+            }
+            options={[
+              { value: NO_TEMPLATE, label: "Kivanta's standard wording" },
+              ...templates.map((t) => ({
+                value: t.id,
+                label: `${t.name} (${t.channel === "sms" ? "SMS" : "Email"})`,
+              })),
+            ]}
+          />
+          <FieldDescription>
+            A template can use {"{{customer_name}}"}, {"{{invoice_number}}"}, {"{{amount}}"},{" "}
+            {"{{due_date}}"}, {"{{pay_link}}"} and {"{{business}}"}. It is used when its channel
+            matches the customer&apos;s contact; otherwise the standard wording is sent.
+          </FieldDescription>
+        </Field>
       </CardContent>
     </Card>
   );

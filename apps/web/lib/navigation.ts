@@ -423,6 +423,15 @@ export const navigation: Record<NavSection, NavItem[]> = {
       planned: ["Provider configuration managed here"],
     },
     {
+      href: "/admin/message-templates",
+      label: "Message templates",
+      icon: FileText,
+      status: "available",
+      permission: "platform.organizations.read",
+      summary: "SMS and email templates saved by organisations.",
+      planned: [],
+    },
+    {
       href: "/admin/credits",
       label: "Credits",
       icon: Coins,

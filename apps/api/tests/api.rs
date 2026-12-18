@@ -49,6 +49,7 @@ fn app_with(pool: PgPool, providers: kivanta_payments::engine::Providers) -> Rou
         storage_dir: std::env::temp_dir()
             .join(format!("kivanta-test-storage-{}", std::process::id())),
         secrets_key: Secret::new(TEST_WEBHOOK_KEY),
+        app_base_url: "http://localhost:3000".into(),
     };
     build_router(AppState::new(pool, config).with_providers(providers))
 }
@@ -6323,4 +6324,229 @@ async fn message_templates_fill_placeholders(pool: PgPool) {
     )
     .await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+}
+
+#[sqlx::test(migrator = "kivanta_database::MIGRATOR")]
+async fn invoice_reminders_go_once_and_on_request(pool: PgPool) {
+    use chrono::{Duration as Days, TimeZone, Utc};
+    let app = app(pool.clone());
+    let (owner, org) = business(&app, "shop@example.com", "Shop").await;
+    let (other, _) = business(&app, "other@example.com", "Other").await;
+    let org_id = uuid::Uuid::parse_str(&org).expect("org");
+    let base = format!("/v1/organizations/{org}");
+    // 10:00 in Kampala today, and 08:00 (too early).
+    let today = (Utc::now() + Days::hours(3)).date_naive();
+    let at = |h: u32| Utc.from_utc_datetime(&today.and_hms_opt(h - 3, 0, 0).expect("time"));
+    let invoice = |name: &str, phone: Option<&str>| {
+        json!({ "customer_name": name, "customer_phone": phone,
+                "items": [{ "description": "Cement", "quantity": 2, "unit_amount_minor": 10000 }],
+                "due_date": (today + Days::days(3)).to_string() })
+    };
+    let mut ids = Vec::new();
+    for (name, phone) in [
+        ("Soon", Some("0772123456")),
+        ("Late", Some("0772123457")),
+        ("Nobody", None),
+    ] {
+        let (status, body) = call(
+            &app,
+            Method::POST,
+            &format!("{base}/invoices"),
+            Some(&owner),
+            Some(invoice(name, phone)),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        ids.push(body["data"]["id"].as_str().expect("id").to_owned());
+    }
+    sqlx::query("UPDATE invoices SET due_date = $1 WHERE id = $2::uuid")
+        .bind(today - Days::days(3))
+        .bind(&ids[1])
+        .execute(&pool)
+        .await
+        .expect("overdue");
+
+    // Off by default: nothing is sent.
+    let url = "https://app.example";
+    assert_eq!(
+        kivanta_payments::invoice_reminders::run_due(&pool, at(10), url)
+            .await
+            .expect("run"),
+        0
+    );
+    let (status, body) = call(
+        &app,
+        Method::PUT,
+        &format!("{base}/notification-settings"),
+        Some(&owner),
+        Some(json!({ "sms_receipts": false, "invoice_reminders": true })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        kivanta_payments::invoice_reminders::run_due(&pool, at(8), url)
+            .await
+            .expect("run"),
+        0,
+        "not before 09:00"
+    );
+
+    // One credit only: the first reminder goes, the next is recorded as skipped.
+    sqlx::query("INSERT INTO credit_accounts (organization_id, environment, kind, balance) VALUES ($1, 'sandbox', 'sms', 1)")
+        .bind(org_id)
+        .execute(&pool)
+        .await
+        .expect("credits");
+    assert_eq!(
+        kivanta_payments::invoice_reminders::run_due(&pool, at(10), url)
+            .await
+            .expect("run"),
+        1
+    );
+    assert_eq!(
+        kivanta_payments::invoice_reminders::run_due(&pool, at(11), url)
+            .await
+            .expect("run"),
+        0,
+        "once each"
+    );
+    let reminders = |id: &str| format!("{base}/invoices/{id}/reminders");
+    let (_, soon) = call(&app, Method::GET, &reminders(&ids[0]), Some(&owner), None).await;
+    let (_, late) = call(&app, Method::GET, &reminders(&ids[1]), Some(&owner), None).await;
+    let sent: Vec<&Value> = [&soon, &late]
+        .iter()
+        .flat_map(|b| b["data"].as_array().expect("list"))
+        .collect();
+    assert_eq!(sent.len(), 2, "{soon} {late}");
+    assert_eq!(
+        sent.iter().filter(|r| r["message_id"].is_string()).count(),
+        1
+    );
+    assert_eq!(
+        sent.iter()
+            .filter(|r| r["skipped_reason"].is_string())
+            .count(),
+        1
+    );
+    let body: String = sqlx::query_scalar("SELECT body FROM messages WHERE source = 'reminder'")
+        .fetch_one(&pool)
+        .await
+        .expect("message");
+    assert!(
+        body.contains("UGX 20,000") && body.contains("https://app.example/pay/"),
+        "{body}"
+    );
+
+    // On request: needs a contact and credits, then at most one an hour.
+    let (status, _) = call(&app, Method::POST, &reminders(&ids[2]), Some(&owner), None).await;
+    assert_eq!(
+        status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "no phone or email"
+    );
+    let (status, _) = call(&app, Method::POST, &reminders(&ids[0]), Some(&owner), None).await;
+    assert_eq!(status, StatusCode::CONFLICT, "no credits left");
+    sqlx::query("UPDATE credit_accounts SET balance = 5 WHERE organization_id = $1")
+        .bind(org_id)
+        .execute(&pool)
+        .await
+        .expect("credits");
+    let (status, body) = call(&app, Method::POST, &reminders(&ids[1]), Some(&owner), None).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    assert_eq!(body["data"]["kind"], "manual");
+    let (status, _) = call(&app, Method::POST, &reminders(&ids[1]), Some(&owner), None).await;
+    assert_eq!(status, StatusCode::CONFLICT, "one an hour");
+    let (status, _) = call(&app, Method::POST, &reminders(&ids[0]), Some(&other), None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[sqlx::test(migrator = "kivanta_database::MIGRATOR")]
+async fn control_edits_message_templates(pool: PgPool) {
+    let app = app(pool.clone());
+    let (owner, org) = business(&app, "shop@example.com", "Shop").await;
+    let admin = staff(&app, &pool, "admin@example.com", "platform_super_admin").await;
+    let support = staff(&app, &pool, "support@example.com", "platform_support").await;
+    let (_, body) = call(
+        &app,
+        Method::POST,
+        &format!("/v1/organizations/{org}/message-templates"),
+        Some(&owner),
+        Some(json!({ "name": "Promo", "channel": "sms", "body": "Win big {{name}}" })),
+    )
+    .await;
+    let id = body["data"]["id"].as_str().expect("id").to_owned();
+
+    let (status, _) = call(
+        &app,
+        Method::GET,
+        "/v1/admin/message-templates",
+        Some(&owner),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "not for customers");
+    let (status, body) = call(
+        &app,
+        Method::GET,
+        "/v1/admin/message-templates?q=shop",
+        Some(&support),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"][0]["organization_name"], "Shop");
+    assert_eq!(body["data"][0]["placeholders"], json!(["name"]));
+
+    let edit = json!({ "name": "Promo", "channel": "sms", "body": "Hello {{name}}" });
+    let (status, _) = call(
+        &app,
+        Method::PUT,
+        &format!("/v1/admin/message-templates/{id}"),
+        Some(&support),
+        Some(edit.clone()),
+    )
+    .await;
+    assert_ne!(status, StatusCode::OK, "support can only look");
+    let (status, body) = call(
+        &app,
+        Method::PUT,
+        &format!("/v1/admin/message-templates/{id}"),
+        Some(&admin),
+        Some(edit),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (_, body) = call(
+        &app,
+        Method::GET,
+        &format!("/v1/organizations/{org}/message-templates"),
+        Some(&owner),
+        None,
+    )
+    .await;
+    assert_eq!(body["data"][0]["body"], "Hello {{name}}");
+    let audited: i64 = sqlx::query_scalar("SELECT count(*) FROM audit_logs WHERE action = 'message_template.updated' AND organization_id = $1::uuid")
+        .bind(&org)
+        .fetch_one(&pool)
+        .await
+        .expect("audit");
+    assert_eq!(audited, 1);
+    let (status, _) = call(
+        &app,
+        Method::DELETE,
+        &format!("/v1/admin/message-templates/{id}"),
+        Some(&admin),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (_, body) = call(
+        &app,
+        Method::GET,
+        "/v1/admin/message-templates",
+        Some(&admin),
+        None,
+    )
+    .await;
+    assert_eq!(body["data"], json!([]));
 }

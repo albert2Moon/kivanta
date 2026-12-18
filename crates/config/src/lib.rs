@@ -98,6 +98,8 @@ pub struct ApiConfig {
     pub storage_dir: std::path::PathBuf,
     /// Encrypts stored secrets: webhook signing secrets, provider credentials (`SECRETS_ENCRYPTION_KEY`).
     pub secrets_key: Secret<[u8; 32]>,
+    /// Public web app address for links in messages, e.g. invoice reminders (`APP_BASE_URL`).
+    pub app_base_url: String,
 }
 
 /// How the worker delivers email.
@@ -251,12 +253,22 @@ impl ApiConfig {
                 .unwrap_or_else(|| "var/storage".to_owned())
                 .into(),
             secrets_key: secrets_key()?,
+            app_base_url: optional("APP_BASE_URL")
+                .unwrap_or_else(|| "http://localhost:3000".to_owned())
+                .trim_end_matches('/')
+                .to_owned(),
         };
         config.validate()?;
         Ok(config)
     }
 
     fn validate(&self) -> Result<(), ConfigError> {
+        if self.env.is_production() && !self.app_base_url.starts_with("https://") {
+            return Err(ConfigError::Invalid {
+                name: "APP_BASE_URL",
+                reason: "production links must use https".into(),
+            });
+        }
         if self.cors_allowed_origins.iter().any(|o| o == "*") {
             return Err(ConfigError::Invalid {
                 name: "CORS_ALLOWED_ORIGINS",

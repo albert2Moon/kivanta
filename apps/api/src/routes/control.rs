@@ -9,6 +9,9 @@ use kivanta_payments::{
         FailedDelivery, NotificationsOverview, ProvidersOverview,
     },
     engine::PaymentDetail,
+    message_templates::{
+        self, ControlMessageTemplate, ControlTemplateFilter, MessageTemplate, MessageTemplateInput,
+    },
     provider_credentials::{self, ConnectionCheck, CredentialProvider, SaveCredentialsInput},
 };
 use kivanta_projects::Environment;
@@ -403,5 +406,60 @@ pub async fn payout_resolve(
         &current.ctx,
     )
     .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+// ---- Message templates ---------------------------------------------------------
+
+/// Every organisation's message templates (at most 500).
+#[utoipa::path(get, operation_id = "control_message_templates", path = "/v1/admin/message-templates", tag = "admin",
+    security(("session" = [])), params(ControlTemplateFilter),
+    responses((status = 200, body = Data<Vec<ControlMessageTemplate>>), (status = 404, body = ErrorBody)))]
+pub async fn message_templates(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Query(filter): Query<ControlTemplateFilter>,
+) -> ApiResult<Json<Data<Vec<ControlMessageTemplate>>>> {
+    platform(&state, &current, PlatformPermission::OrganizationsRead).await?;
+    Ok(Data::new(
+        message_templates::control_list(&state.db, &filter).await?,
+    ))
+}
+
+/// Edit an organisation's template. Recorded in the audit log under your name.
+#[utoipa::path(put, operation_id = "control_update_message_template", path = "/v1/admin/message-templates/{template_id}", tag = "admin",
+    security(("session" = [])), params(("template_id" = Uuid, Path)), request_body = MessageTemplateInput,
+    responses((status = 200, body = Data<MessageTemplate>), (status = 404, body = ErrorBody), (status = 409, body = ErrorBody), (status = 422, body = ErrorBody)))]
+pub async fn update_message_template(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path(template_id): Path<Uuid>,
+    Json(input): Json<MessageTemplateInput>,
+) -> ApiResult<Json<Data<MessageTemplate>>> {
+    platform(&state, &current, PlatformPermission::OrganizationsManage).await?;
+    Ok(Data::new(
+        message_templates::control_update(
+            &state.db,
+            current.user.id,
+            template_id,
+            input,
+            &current.ctx,
+        )
+        .await?,
+    ))
+}
+
+/// Delete an organisation's template. Recorded in the audit log under your name.
+#[utoipa::path(delete, operation_id = "control_delete_message_template", path = "/v1/admin/message-templates/{template_id}", tag = "admin",
+    security(("session" = [])), params(("template_id" = Uuid, Path)),
+    responses((status = 204), (status = 404, body = ErrorBody)))]
+pub async fn delete_message_template(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path(template_id): Path<Uuid>,
+) -> ApiResult<StatusCode> {
+    platform(&state, &current, PlatformPermission::OrganizationsManage).await?;
+    message_templates::control_delete(&state.db, current.user.id, template_id, &current.ctx)
+        .await?;
     Ok(StatusCode::NO_CONTENT)
 }

@@ -23,6 +23,7 @@ export function OptionSelect({
   placeholder = "Select…",
   invalid,
   onBlur,
+  disabled,
 }: {
   id?: string;
   value: string;
@@ -31,11 +32,13 @@ export function OptionSelect({
   placeholder?: string;
   invalid?: boolean;
   onBlur?: () => void;
+  disabled?: boolean;
 }) {
   return (
     <Select
       items={options.map((o) => ({ value: o.value, label: o.label }))}
       value={value || null}
+      disabled={disabled}
       onValueChange={(v) => onValueChange((v as string | null) ?? "")}
     >
       <SelectTrigger id={id} aria-invalid={invalid || undefined} onBlur={onBlur} className="w-full">

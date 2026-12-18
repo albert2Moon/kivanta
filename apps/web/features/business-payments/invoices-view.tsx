@@ -2,13 +2,13 @@
 
 import type { Invoice } from "@kivanta/api-client";
 import type { ColumnDef } from "@tanstack/react-table";
-import { Copy, FileText, Plus, Trash2 } from "lucide-react";
+import { BellRing, Copy, FileText, Plus, Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { DataTable } from "@/components/kivanta/data-table";
 import { PageHeader } from "@/components/kivanta/page-header";
-import { StateLabel } from "@/components/kivanta/status-text";
+import { StateLabel, StatusText } from "@/components/kivanta/status-text";
 import { TestDataLabel } from "@/components/kivanta/test-mode";
 import { Amount } from "@/components/kivanta/transaction-status-badge";
 import {
@@ -54,10 +54,12 @@ import {
   invoiceNumber,
   linkUrl,
   useInvoiceMutations,
+  useInvoiceReminders,
   useInvoices,
+  useSendInvoiceReminder,
 } from "@/features/business-payments/queries";
 import { useActiveMembership, useCan } from "@/features/organizations/org-context";
-import { formatDate } from "@/lib/format";
+import { formatDate, formatDateTime } from "@/lib/format";
 
 export function InvoicesView() {
   const { organization } = useActiveMembership();
@@ -242,6 +244,7 @@ function InvoiceSheet({
             <p className="text-ui text-muted-foreground">Paid {formatDate(invoice.paid_at)}.</p>
           ) : null}
           {invoice.note ? <p className="text-ui text-muted-foreground">{invoice.note}</p> : null}
+          <Reminders invoice={invoice} />
           {canManage && invoice.status === "open" ? (
             <div>
               <Button variant="ghost" className="text-destructive" onClick={() => setConfirm(true)}>
@@ -279,6 +282,82 @@ function InvoiceSheet({
         </AlertDialog>
       </SheetContent>
     </Sheet>
+  );
+}
+
+const reminderLabel: Record<string, string> = {
+  before_due: "3 days before the due date",
+  due_today: "On the due date",
+  overdue: "3 days after the due date",
+  manual: "Sent by your team",
+};
+
+/** Reminders to the customer: history, and sending one now. */
+function Reminders({ invoice }: { invoice: Invoice }) {
+  const { organization } = useActiveMembership();
+  const canSend = useCan("notifications.manage");
+  const reminders = useInvoiceReminders(organization.id, invoice.id);
+  const send = useSendInvoiceReminder(organization.id, invoice.id);
+  const contact = invoice.customer_phone ?? invoice.customer_email;
+  const rows = reminders.data ?? [];
+  if (invoice.status !== "open" && rows.length === 0) return null;
+  return (
+    <section className="grid gap-3">
+      <div className="flex items-center justify-between gap-4">
+        <h3 className="text-ui font-medium">Reminders</h3>
+        {canSend && invoice.status === "open" && contact ? (
+          <Button
+            variant="outline"
+            disabled={send.isPending}
+            onClick={async () => {
+              try {
+                await send.mutateAsync();
+                toast.success(`Reminder sent to ${contact}`);
+              } catch (err) {
+                toast.error(err instanceof Error ? err.message : "Couldn't send the reminder.");
+              }
+            }}
+          >
+            {send.isPending ? (
+              <Spinner data-icon="inline-start" />
+            ) : (
+              <BellRing data-icon="inline-start" />
+            )}
+            Send reminder
+          </Button>
+        ) : null}
+      </div>
+      {invoice.status === "open" && !contact ? (
+        <p className="text-caption text-muted-foreground">
+          This invoice has no customer phone number or email, so no reminders can be sent.
+        </p>
+      ) : (
+        <p className="text-caption text-muted-foreground">
+          By SMS to the customer&apos;s phone (or email when there is no phone). Each reminder uses
+          credits.
+        </p>
+      )}
+      {reminders.isPending ? (
+        <Skeleton className="h-10" />
+      ) : rows.length === 0 ? (
+        <p className="text-ui text-muted-foreground">No reminders yet.</p>
+      ) : (
+        <ul className="grid gap-2">
+          {rows.map((r) => (
+            <li key={r.id} className="grid gap-0.5">
+              <StatusText tone={r.message_id ? "on" : "blocked"}>
+                {reminderLabel[r.kind] ?? r.kind}
+                {r.channel ? ` · ${r.channel === "sms" ? "SMS" : "Email"}` : ""}
+              </StatusText>
+              <span className="pl-[15px] text-caption text-muted-foreground">
+                {formatDateTime(r.created_at)}
+                {r.skipped_reason ? ` · Not sent: ${r.skipped_reason}` : ""}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }
 

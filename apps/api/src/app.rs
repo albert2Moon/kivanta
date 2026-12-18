@@ -184,6 +184,11 @@ pub fn build_router(state: AppState) -> Router {
             post(business_payments::void_invoice),
         )
         .route(
+            "/organizations/{organization_id}/invoices/{invoice_id}/reminders",
+            get(business_payments::invoice_reminders)
+                .post(business_payments::send_invoice_reminder),
+        )
+        .route(
             "/organizations/{organization_id}/reports/daily",
             get(business_payments::daily_report),
         )
@@ -372,6 +377,11 @@ pub fn build_router(state: AppState) -> Router {
             post(control::redeliver),
         )
         .route("/admin/notifications", get(control::notifications))
+        .route("/admin/message-templates", get(control::message_templates))
+        .route(
+            "/admin/message-templates/{template_id}",
+            put(control::update_message_template).delete(control::delete_message_template),
+        )
         .route("/admin/credits", get(control::credits))
         .route("/admin/risk", get(control::risk))
         .route("/admin/risk/{flag_id}/review", post(control::risk_review))

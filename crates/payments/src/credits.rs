@@ -263,18 +263,33 @@ pub struct NotificationSettings {
     /// Text the payer a receipt when a dashboard, link or QR payment succeeds.
     /// Each receipt uses one SMS credit.
     pub sms_receipts: bool,
+    /// Remind customers about open invoices 3 days before the due date, on
+    /// it, and 3 days after. Each reminder uses credits.
+    #[serde(default)]
+    pub invoice_reminders: bool,
+    /// Template for reminders; used when its channel matches the customer's
+    /// contact (SMS when the invoice has a phone number, else email).
+    #[serde(default)]
+    pub invoice_reminder_template_id: Option<Uuid>,
 }
 
 pub async fn settings(pool: &PgPool, access: &MembershipAccess) -> Result<NotificationSettings> {
     access.require(Permission::NotificationsRead)?;
-    let sms_receipts: Option<bool> = sqlx::query_scalar(
-        "SELECT sms_receipts FROM notification_settings WHERE organization_id = $1",
+    let row: Option<(bool, bool, Option<Uuid>)> = sqlx::query_as(
+        "SELECT s.sms_receipts, s.invoice_reminders,
+                (SELECT t.id FROM message_templates t
+                  WHERE t.id = s.invoice_reminder_template_id AND t.deleted_at IS NULL)
+           FROM notification_settings s WHERE s.organization_id = $1",
     )
     .bind(access.organization_id)
     .fetch_optional(pool)
     .await?;
+    let (sms_receipts, invoice_reminders, invoice_reminder_template_id) =
+        row.unwrap_or((false, false, None));
     Ok(NotificationSettings {
-        sms_receipts: sms_receipts.unwrap_or(false),
+        sms_receipts,
+        invoice_reminders,
+        invoice_reminder_template_id,
     })
 }
 
@@ -285,12 +300,34 @@ pub async fn update_settings(
     ctx: &RequestContext,
 ) -> Result<NotificationSettings> {
     access.require(Permission::NotificationsManage)?;
+    if let Some(id) = input.invoice_reminder_template_id {
+        let ok: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM message_templates
+              WHERE id = $1 AND organization_id = $2 AND deleted_at IS NULL)",
+        )
+        .bind(id)
+        .bind(access.organization_id)
+        .fetch_one(pool)
+        .await?;
+        if !ok {
+            return Err(Error::validation(
+                "invoice_reminder_template_id",
+                "is not one of this organisation's templates",
+            ));
+        }
+    }
     sqlx::query(
-        "INSERT INTO notification_settings (organization_id, sms_receipts) VALUES ($1, $2)
-         ON CONFLICT (organization_id) DO UPDATE SET sms_receipts = $2, updated_at = now()",
+        "INSERT INTO notification_settings
+                (organization_id, sms_receipts, invoice_reminders, invoice_reminder_template_id)
+         VALUES ($1, $2, $3, $4)
+         ON CONFLICT (organization_id) DO UPDATE
+            SET sms_receipts = $2, invoice_reminders = $3, invoice_reminder_template_id = $4,
+                updated_at = now()",
     )
     .bind(access.organization_id)
     .bind(input.sms_receipts)
+    .bind(input.invoice_reminders)
+    .bind(input.invoice_reminder_template_id)
     .execute(pool)
     .await?;
     kivanta_audit::record(
@@ -299,7 +336,11 @@ pub async fn update_settings(
             .organization(access.organization_id)
             .target("organization", access.organization_id)
             .context(ctx)
-            .metadata(json!({ "sms_receipts": input.sms_receipts })),
+            .metadata(json!({
+                "sms_receipts": input.sms_receipts,
+                "invoice_reminders": input.invoice_reminders,
+                "invoice_reminder_template_id": input.invoice_reminder_template_id,
+            })),
     )
     .await?;
     Ok(input)

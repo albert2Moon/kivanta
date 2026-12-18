@@ -103,6 +103,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/message-templates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Every organisation's message templates (at most 500). */
+        get: operations["control_message_templates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/message-templates/{template_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Edit an organisation's template. Recorded in the audit log under your name. */
+        put: operations["control_update_message_template"];
+        post?: never;
+        /** Delete an organisation's template. Recorded in the audit log under your name. */
+        delete: operations["control_delete_message_template"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/notifications": {
         parameters: {
             query?: never;
@@ -1368,6 +1403,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/organizations/{organization_id}/invoices/{invoice_id}/reminders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The invoice's reminders to the customer, newest first. */
+        get: operations["business_invoice_reminders"];
+        put?: never;
+        /**
+         * Remind the customer now, by SMS (or email when the invoice has no phone
+         *     number). Uses the business's credits; at most one an hour per invoice.
+         */
+        post: operations["business_send_invoice_reminder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/organizations/{organization_id}/invoices/{invoice_id}/void": {
         parameters: {
             query?: never;
@@ -2458,6 +2514,12 @@ export interface components {
             /** Format: date-time */
             since: string;
         };
+        /** @description A template with the organisation it belongs to. */
+        ControlMessageTemplate: components["schemas"]["MessageTemplate"] & {
+            /** Format: uuid */
+            organization_id: string;
+            organization_name: string;
+        };
         ControlPayment: components["schemas"]["Payment"] & {
             /** Format: uuid */
             organization_id: string;
@@ -3003,6 +3065,23 @@ export interface components {
             };
         };
         /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
+        Data_InvoiceReminder: {
+            data: {
+                channel?: null | components["schemas"]["Channel"];
+                /** Format: date-time */
+                created_at: string;
+                /** Format: uuid */
+                id: string;
+                kind: components["schemas"]["ReminderKind"];
+                /** Format: uuid */
+                message_id?: string | null;
+                /** @description The message's delivery status, when one was sent. */
+                message_status?: string | null;
+                /** @description Why nothing was sent (for example, no credits left). */
+                skipped_reason?: string | null;
+            };
+        };
+        /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
         Data_MeResponse: {
             data: {
                 memberships: components["schemas"]["MembershipSummary"][];
@@ -3068,6 +3147,17 @@ export interface components {
         /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
         Data_NotificationSettings: {
             data: {
+                /**
+                 * Format: uuid
+                 * @description Template for reminders; used when its channel matches the customer's
+                 *     contact (SMS when the invoice has a phone number, else email).
+                 */
+                invoice_reminder_template_id?: string | null;
+                /**
+                 * @description Remind customers about open invoices 3 days before the due date, on
+                 *     it, and 3 days after. Each reminder uses credits.
+                 */
+                invoice_reminders?: boolean;
                 /**
                  * @description Text the payer a receipt when a dashboard, link or QR payment succeeds.
                  *     Each receipt uses one SMS credit.
@@ -3599,6 +3689,14 @@ export interface components {
             }[];
         };
         /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
+        Data_Vec_ControlMessageTemplate: {
+            data: (components["schemas"]["MessageTemplate"] & {
+                /** Format: uuid */
+                organization_id: string;
+                organization_name: string;
+            })[];
+        };
+        /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
         Data_Vec_ControlPayment: {
             data: (components["schemas"]["Payment"] & {
                 /** Format: uuid */
@@ -3767,6 +3865,23 @@ export interface components {
                 status: components["schemas"]["InvoiceStatus"];
                 /** Format: int64 */
                 total_minor: number;
+            }[];
+        };
+        /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
+        Data_Vec_InvoiceReminder: {
+            data: {
+                channel?: null | components["schemas"]["Channel"];
+                /** Format: date-time */
+                created_at: string;
+                /** Format: uuid */
+                id: string;
+                kind: components["schemas"]["ReminderKind"];
+                /** Format: uuid */
+                message_id?: string | null;
+                /** @description The message's delivery status, when one was sent. */
+                message_status?: string | null;
+                /** @description Why nothing was sent (for example, no credits left). */
+                skipped_reason?: string | null;
             }[];
         };
         /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
@@ -4373,6 +4488,20 @@ export interface components {
              */
             unit_amount_minor: number;
         };
+        InvoiceReminder: {
+            channel?: null | components["schemas"]["Channel"];
+            /** Format: date-time */
+            created_at: string;
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["ReminderKind"];
+            /** Format: uuid */
+            message_id?: string | null;
+            /** @description The message's delivery status, when one was sent. */
+            message_status?: string | null;
+            /** @description Why nothing was sent (for example, no credits left). */
+            skipped_reason?: string | null;
+        };
         /** @enum {string} */
         InvoiceStatus: "open" | "paid" | "void";
         /** @enum {string} */
@@ -4449,7 +4578,7 @@ export interface components {
             status: components["schemas"]["MessageStatus"];
         };
         /** @enum {string} */
-        MessageSource: "api" | "dashboard" | "receipt";
+        MessageSource: "api" | "dashboard" | "receipt" | "reminder";
         MessageStats: {
             channel: string;
             /** Format: int64 */
@@ -4498,6 +4627,17 @@ export interface components {
             currency: components["schemas"]["Currency"];
         };
         NotificationSettings: {
+            /**
+             * Format: uuid
+             * @description Template for reminders; used when its channel matches the customer's
+             *     contact (SMS when the invoice has a phone number, else email).
+             */
+            invoice_reminder_template_id?: string | null;
+            /**
+             * @description Remind customers about open invoices 3 days before the due date, on
+             *     it, and 3 days after. Each reminder uses credits.
+             */
+            invoice_reminders?: boolean;
             /**
              * @description Text the payer a receipt when a dashboard, link or QR payment succeeds.
              *     Each receipt uses one SMS credit.
@@ -4978,6 +5118,8 @@ export interface components {
             /** Format: password */
             password: string;
         };
+        /** @enum {string} */
+        ReminderKind: "before_due" | "due_today" | "overdue" | "manual";
         RequestLog: {
             /** Format: date-time */
             created_at: string;
@@ -5615,6 +5757,114 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Data_ControlCreditsOverview"];
                 };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    control_message_templates: {
+        parameters: {
+            query?: {
+                /** @description Only this organisation's templates. */
+                organization_id?: string | null;
+                /** @description Matches the template or organisation name. */
+                q?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_Vec_ControlMessageTemplate"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    control_update_message_template: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                template_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MessageTemplateInput"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_MessageTemplate"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    control_delete_message_template: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                template_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             404: {
                 headers: {
@@ -8504,6 +8754,75 @@ export interface operations {
                 };
             };
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    business_invoice_reminders: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organization_id: string;
+                invoice_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_Vec_InvoiceReminder"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    business_send_invoice_reminder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organization_id: string;
+                invoice_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_InvoiceReminder"];
+                };
+            };
+            /** @description Not open, sent recently, or no credits */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -139,7 +139,15 @@ pub async fn create(
     .fetch_one(pool)
     .await
     .map_err(duplicate)?;
-    audit(pool, access, actions::MESSAGE_TEMPLATE_CREATED, &row, ctx).await?;
+    audit(
+        pool,
+        access.organization_id,
+        access.user_id,
+        actions::MESSAGE_TEMPLATE_CREATED,
+        &row,
+        ctx,
+    )
+    .await?;
     Ok(row.with_placeholders())
 }
 
@@ -151,23 +159,7 @@ pub async fn update(
     ctx: &RequestContext,
 ) -> Result<MessageTemplate> {
     access.require(Permission::NotificationsManage)?;
-    let c = clean(input)?;
-    let row: MessageTemplate = sqlx::query_as(&format!(
-        "UPDATE message_templates SET name = $3, channel = $4, subject = $5, body = $6
-          WHERE id = $1 AND organization_id = $2 AND deleted_at IS NULL RETURNING {COLUMNS}"
-    ))
-    .bind(id)
-    .bind(access.organization_id)
-    .bind(&c.name)
-    .bind(c.channel)
-    .bind(&c.subject)
-    .bind(&c.body)
-    .fetch_optional(pool)
-    .await
-    .map_err(duplicate)?
-    .ok_or(Error::NotFound("template"))?;
-    audit(pool, access, actions::MESSAGE_TEMPLATE_UPDATED, &row, ctx).await?;
-    Ok(row.with_placeholders())
+    update_in(pool, access.organization_id, access.user_id, id, input, ctx).await
 }
 
 pub async fn delete(
@@ -177,33 +169,174 @@ pub async fn delete(
     ctx: &RequestContext,
 ) -> Result<()> {
     access.require(Permission::NotificationsManage)?;
+    delete_in(pool, access.organization_id, access.user_id, id, ctx).await
+}
+
+async fn update_in(
+    pool: &PgPool,
+    organization_id: Uuid,
+    actor_id: Uuid,
+    id: Uuid,
+    input: MessageTemplateInput,
+    ctx: &RequestContext,
+) -> Result<MessageTemplate> {
+    let c = clean(input)?;
+    let row: MessageTemplate = sqlx::query_as(&format!(
+        "UPDATE message_templates SET name = $3, channel = $4, subject = $5, body = $6
+          WHERE id = $1 AND organization_id = $2 AND deleted_at IS NULL RETURNING {COLUMNS}"
+    ))
+    .bind(id)
+    .bind(organization_id)
+    .bind(&c.name)
+    .bind(c.channel)
+    .bind(&c.subject)
+    .bind(&c.body)
+    .fetch_optional(pool)
+    .await
+    .map_err(duplicate)?
+    .ok_or(Error::NotFound("template"))?;
+    audit(
+        pool,
+        organization_id,
+        actor_id,
+        actions::MESSAGE_TEMPLATE_UPDATED,
+        &row,
+        ctx,
+    )
+    .await?;
+    Ok(row.with_placeholders())
+}
+
+async fn delete_in(
+    pool: &PgPool,
+    organization_id: Uuid,
+    actor_id: Uuid,
+    id: Uuid,
+    ctx: &RequestContext,
+) -> Result<()> {
     let row: MessageTemplate = sqlx::query_as(&format!(
         "UPDATE message_templates SET deleted_at = now()
           WHERE id = $1 AND organization_id = $2 AND deleted_at IS NULL RETURNING {COLUMNS}"
     ))
     .bind(id)
-    .bind(access.organization_id)
+    .bind(organization_id)
     .fetch_optional(pool)
     .await?
     .ok_or(Error::NotFound("template"))?;
-    audit(pool, access, actions::MESSAGE_TEMPLATE_DELETED, &row, ctx).await
+    audit(
+        pool,
+        organization_id,
+        actor_id,
+        actions::MESSAGE_TEMPLATE_DELETED,
+        &row,
+        ctx,
+    )
+    .await
 }
 
 async fn audit(
     pool: &PgPool,
-    access: &MembershipAccess,
+    organization_id: Uuid,
+    actor_id: Uuid,
     action: &'static str,
     row: &MessageTemplate,
     ctx: &RequestContext,
 ) -> Result<()> {
     kivanta_audit::record(
         pool,
-        &AuditEvent::by_user(access.user_id, action)
-            .organization(access.organization_id)
+        &AuditEvent::by_user(actor_id, action)
+            .organization(organization_id)
             .target("message_template", row.id)
             .context(ctx)
             .metadata(json!({ "name": row.name, "channel": row.channel })),
     )
     .await?;
     Ok(())
+}
+
+// ---- Control (platform staff) -------------------------------------------------
+// Callers check the platform permission first.
+
+/// A template with the organisation it belongs to.
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema, sqlx::FromRow)]
+pub struct ControlMessageTemplate {
+    #[sqlx(flatten)]
+    #[serde(flatten)]
+    pub template: MessageTemplate,
+    pub organization_id: Uuid,
+    pub organization_name: String,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, utoipa::IntoParams)]
+pub struct ControlTemplateFilter {
+    /// Only this organisation's templates.
+    pub organization_id: Option<Uuid>,
+    /// Matches the template or organisation name.
+    pub q: Option<String>,
+}
+
+/// Every organisation's live templates (at most 500), by organisation then name.
+pub async fn control_list(
+    pool: &PgPool,
+    filter: &ControlTemplateFilter,
+) -> Result<Vec<ControlMessageTemplate>> {
+    let q = filter
+        .q
+        .as_deref()
+        .map(str::trim)
+        .filter(|q| !q.is_empty())
+        .map(|q| format!("%{}%", q.replace(['%', '_', '\\'], "")));
+    let rows: Vec<ControlMessageTemplate> = sqlx::query_as(
+        "SELECT t.id, t.name, t.channel, t.subject, t.body, t.created_at, t.updated_at,
+                t.organization_id, o.name AS organization_name
+           FROM message_templates t JOIN organizations o ON o.id = t.organization_id
+          WHERE t.deleted_at IS NULL
+            AND ($1::uuid IS NULL OR t.organization_id = $1)
+            AND ($2::text IS NULL OR t.name ILIKE $2 OR o.name ILIKE $2)
+          ORDER BY lower(o.name), lower(t.name) LIMIT 500",
+    )
+    .bind(filter.organization_id)
+    .bind(q)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|mut r| {
+            r.template = r.template.with_placeholders();
+            r
+        })
+        .collect())
+}
+
+async fn owner_of(pool: &PgPool, id: Uuid) -> Result<Uuid> {
+    sqlx::query_scalar(
+        "SELECT organization_id FROM message_templates WHERE id = $1 AND deleted_at IS NULL",
+    )
+    .bind(id)
+    .fetch_optional(pool)
+    .await?
+    .ok_or(Error::NotFound("template"))
+}
+
+/// Staff edit a template (for example, to remove misleading text). Audited
+/// against the organisation, by the staff member.
+pub async fn control_update(
+    pool: &PgPool,
+    staff_id: Uuid,
+    id: Uuid,
+    input: MessageTemplateInput,
+    ctx: &RequestContext,
+) -> Result<MessageTemplate> {
+    let organization_id = owner_of(pool, id).await?;
+    update_in(pool, organization_id, staff_id, id, input, ctx).await
+}
+
+pub async fn control_delete(
+    pool: &PgPool,
+    staff_id: Uuid,
+    id: Uuid,
+    ctx: &RequestContext,
+) -> Result<()> {
+    let organization_id = owner_of(pool, id).await?;
+    delete_in(pool, organization_id, staff_id, id, ctx).await
 }

@@ -45,6 +45,8 @@ text_enum! {
         Dashboard => "dashboard",
         /// Sent automatically when a payment succeeded.
         Receipt => "receipt",
+        /// A reminder to a customer about an open invoice.
+        Reminder => "reminder",
     }
 }
 
@@ -376,7 +378,7 @@ pub fn receipt_text(business: &str, amount_minor: i64, reference: &str) -> Strin
     )
 }
 
-fn group_thousands(n: i64) -> String {
+pub fn group_thousands(n: i64) -> String {
     let digits = n.abs().to_string();
     let mut out = String::new();
     for (i, c) in digits.chars().enumerate() {

@@ -9,6 +9,7 @@ use kivanta_core::Error;
 use kivanta_payments::{
     business::{self, PaymentFilter, PaymentSummary, RequestPaymentInput},
     engine::{Payment, PaymentDetail},
+    invoice_reminders::{self, InvoiceReminder},
     invoices::{self, CreateInvoiceInput, Invoice},
     links::{
         self, CreateLinkInput, LinkStatusInput, PaymentLink, PublicLink, PublicPayInput,
@@ -341,6 +342,56 @@ pub async fn void_invoice(
     Ok(Data::new(
         invoices::void(&state.db, &access, invoice_id, &current.ctx).await?,
     ))
+}
+
+/// The invoice's reminders to the customer, newest first.
+#[utoipa::path(get, operation_id = "business_invoice_reminders", path = "/v1/organizations/{organization_id}/invoices/{invoice_id}/reminders", tag = "business-payments",
+    security(("session" = [])), params(("organization_id" = Uuid, Path), ("invoice_id" = Uuid, Path)),
+    responses((status = 200, body = Data<Vec<InvoiceReminder>>), (status = 404, body = ErrorBody)))]
+pub async fn invoice_reminders(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path((organization_id, invoice_id)): Path<(Uuid, Uuid)>,
+) -> ApiResult<Json<Data<Vec<InvoiceReminder>>>> {
+    let access = access(
+        &state,
+        &current,
+        organization_id,
+        Permission::TransactionsRead,
+    )
+    .await?;
+    Ok(Data::new(
+        invoice_reminders::list(&state.db, &access, invoice_id).await?,
+    ))
+}
+
+/// Remind the customer now, by SMS (or email when the invoice has no phone
+/// number). Uses the business's credits; at most one an hour per invoice.
+#[utoipa::path(post, operation_id = "business_send_invoice_reminder", path = "/v1/organizations/{organization_id}/invoices/{invoice_id}/reminders", tag = "business-payments",
+    security(("session" = [])), params(("organization_id" = Uuid, Path), ("invoice_id" = Uuid, Path)),
+    responses((status = 201, body = Data<InvoiceReminder>), (status = 409, body = ErrorBody, description = "Not open, sent recently, or no credits"),
+        (status = 422, body = ErrorBody)))]
+pub async fn send_invoice_reminder(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path((organization_id, invoice_id)): Path<(Uuid, Uuid)>,
+) -> ApiResult<(StatusCode, Json<Data<InvoiceReminder>>)> {
+    let access = access(
+        &state,
+        &current,
+        organization_id,
+        Permission::NotificationsManage,
+    )
+    .await?;
+    let reminder = invoice_reminders::send_now(
+        &state.db,
+        &access,
+        invoice_id,
+        &state.config.app_base_url,
+        &current.ctx,
+    )
+    .await?;
+    Ok((StatusCode::CREATED, Data::new(reminder)))
 }
 
 #[utoipa::path(get, operation_id = "business_daily_report", path = "/v1/organizations/{organization_id}/reports/daily", tag = "business-payments",

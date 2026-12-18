@@ -50,6 +50,7 @@ import {
   useDeleteTemplate,
   useMessageTemplates,
   useSaveTemplate,
+  type TemplateInput,
 } from "@/features/notifications/queries";
 import { useActiveMembership, useCan } from "@/features/organizations/org-context";
 
@@ -59,6 +60,7 @@ export function TemplatesCard() {
   const canManage = useCan("notifications.manage");
   const templates = useMessageTemplates(organization.id);
   const remove = useDeleteTemplate(organization.id);
+  const save = useSaveTemplate(organization.id);
   const [editing, setEditing] = useState<MessageTemplate | "new" | null>(null);
   const [deleting, setDeleting] = useState<MessageTemplate | null>(null);
 
@@ -136,6 +138,10 @@ export function TemplatesCard() {
       {editing ? (
         <TemplateDialog
           template={editing === "new" ? null : editing}
+          pending={save.isPending}
+          onSave={(body) =>
+            save.mutateAsync({ id: editing === "new" ? undefined : editing.id, body })
+          }
           onClose={() => setEditing(null)}
         />
       ) : null}
@@ -172,15 +178,20 @@ export function TemplatesCard() {
   );
 }
 
-function TemplateDialog({
+/** Add or edit a template; `onSave` sends it to the API (business or Control). */
+export function TemplateDialog({
   template,
+  pending,
+  onSave,
   onClose,
+  description,
 }: {
   template: MessageTemplate | null;
+  pending: boolean;
+  onSave: (body: TemplateInput) => Promise<unknown>;
   onClose: () => void;
+  description?: React.ReactNode;
 }) {
-  const { organization } = useActiveMembership();
-  const save = useSaveTemplate(organization.id);
   const [form, setForm] = useState({
     name: template?.name ?? "",
     channel: template?.channel ?? "sms",
@@ -194,14 +205,11 @@ function TemplateDialog({
     e.preventDefault();
     setError(null);
     try {
-      await save.mutateAsync({
-        id: template?.id,
-        body: {
-          name: form.name,
-          channel: sms ? "sms" : "email",
-          subject: sms ? undefined : form.subject,
-          body: form.body,
-        },
+      await onSave({
+        name: form.name,
+        channel: sms ? "sms" : "email",
+        subject: sms ? undefined : form.subject,
+        body: form.body,
       });
       toast.success(template ? "Template saved" : "Template added");
       onClose();
@@ -216,6 +224,7 @@ function TemplateDialog({
         <DialogHeader>
           <DialogTitle>{template ? "Edit template" : "New template"}</DialogTitle>
           <DialogDescription>
+            {description ? <>{description} </> : null}
             Placeholders are lowercase words in double braces, such as {"{{customer_name}}"} or{" "}
             {"{{amount}}"}.
           </DialogDescription>
@@ -279,8 +288,8 @@ function TemplateDialog({
               <Button type="button" variant="outline" onClick={onClose}>
                 Cancel
               </Button>
-              <Button type="submit" disabled={save.isPending}>
-                {save.isPending ? <Spinner data-icon="inline-start" /> : null}
+              <Button type="submit" disabled={pending}>
+                {pending ? <Spinner data-icon="inline-start" /> : null}
                 Save
               </Button>
             </DialogFooter>
