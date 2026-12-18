@@ -24,6 +24,8 @@ fn app(pool: PgPool) -> Router {
     app_with(pool, kivanta_payments::engine::Providers::default())
 }
 
+const TEST_WEBHOOK_KEY: [u8; 32] = [42; 32];
+
 fn app_with(pool: PgPool, providers: kivanta_payments::engine::Providers) -> Router {
     let config = ApiConfig {
         env: AppEnv::Test,
@@ -46,6 +48,7 @@ fn app_with(pool: PgPool, providers: kivanta_payments::engine::Providers) -> Rou
         run_migrations: false,
         storage_dir: std::env::temp_dir()
             .join(format!("kivanta-test-storage-{}", std::process::id())),
+        webhook_secrets_key: Secret::new(TEST_WEBHOOK_KEY),
     };
     build_router(AppState::new(pool, config).with_providers(providers))
 }
@@ -4624,4 +4627,139 @@ async fn request_logs_and_usage(pool: PgPool) {
     assert_eq!(body["data"][0]["requests"], 2);
     assert_eq!(body["data"][0]["failed_requests"], 1);
     assert_eq!(body["data"][0]["payments"], 1);
+}
+
+#[sqlx::test(migrator = "kivanta_database::MIGRATOR")]
+async fn webhook_secrets_are_encrypted_and_rotate(pool: PgPool) {
+    let fake = std::sync::Arc::new(FakeProvider::default());
+    let app = app_with(pool.clone(), fake_providers(&fake));
+    let (owner, _, project) = developer(&app, "dev@example.com", "Acme").await;
+    let (other, _, _) = developer(&app, "other@example.com", "Other").await;
+    let key = kivanta_webhooks::SecretsKey::new(&TEST_WEBHOOK_KEY);
+    let hooks = format!("/v1/projects/{project}/webhook-endpoints");
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        &hooks,
+        Some(&owner),
+        Some(json!({ "url": "https://example.com/hook", "environment": "sandbox" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let first = body["data"]["secret"].as_str().expect("secret").to_owned();
+    let id: uuid::Uuid = body["data"]["endpoint"]["id"]
+        .as_str()
+        .expect("id")
+        .parse()
+        .expect("uuid");
+    assert!(body["data"]["endpoint"]["secret_rotated_at"].is_null());
+
+    type Row = (Option<String>, Option<Vec<u8>>, Option<Vec<u8>>);
+    let stored = |pool: PgPool| async move {
+        sqlx::query_as::<_, Row>(
+            "SELECT secret, secret_sealed, previous_secret_sealed FROM webhook_endpoints WHERE id = $1",
+        )
+        .bind(id)
+        .fetch_one(&pool)
+        .await
+        .expect("row")
+    };
+    let (clear, sealed, previous) = stored(pool.clone()).await;
+    assert!(clear.is_none(), "never stored in clear");
+    let sealed = sealed.expect("sealed");
+    assert!(!sealed.windows(first.len()).any(|w| w == first.as_bytes()));
+    assert_eq!(
+        key.open(id.as_bytes(), &sealed).as_deref(),
+        Ok(first.as_str())
+    );
+    assert!(previous.is_none());
+
+    // Rotation: validated, tenant-scoped, and the old secret keeps signing for the overlap.
+    let rotate = format!("{hooks}/{id}/rotate-secret");
+    for hours in [-1, 73] {
+        let (status, _) = call(
+            &app,
+            Method::POST,
+            &rotate,
+            Some(&owner),
+            Some(json!({ "previous_secret_valid_hours": hours })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{hours}");
+    }
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &rotate,
+        Some(&other),
+        Some(json!({ "previous_secret_valid_hours": 24 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        &rotate,
+        Some(&owner),
+        Some(json!({ "previous_secret_valid_hours": 24 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let second = body["data"]["secret"].as_str().expect("secret").to_owned();
+    assert_ne!(first, second);
+    assert!(second.starts_with("whsec_"));
+    assert!(body["data"]["endpoint"]["secret_rotated_at"].is_string());
+    assert!(body["data"]["endpoint"]["previous_secret_expires_at"].is_string());
+    let (_, sealed, previous) = stored(pool.clone()).await;
+    assert_eq!(
+        key.open(id.as_bytes(), &sealed.expect("sealed")).as_deref(),
+        Ok(second.as_str())
+    );
+    assert_eq!(
+        key.open(id.as_bytes(), &previous.expect("previous"))
+            .as_deref(),
+        Ok(first.as_str())
+    );
+
+    // Rotating with no overlap drops the previous secret at once.
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        &rotate,
+        Some(&owner),
+        Some(json!({ "previous_secret_valid_hours": 0 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(body["data"]["endpoint"]["previous_secret_expires_at"].is_null());
+    let (_, _, previous) = stored(pool.clone()).await;
+    assert!(previous.is_none());
+    let rotations: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM audit_logs WHERE action = 'webhook_endpoint.secret_rotated'",
+    )
+    .fetch_one(&pool)
+    .await
+    .expect("audit");
+    assert_eq!(rotations, 2);
+
+    // Secrets stored in clear before encryption existed are sealed at startup.
+    sqlx::query(
+        "UPDATE webhook_endpoints SET secret = 'whsec_legacy', secret_sealed = NULL WHERE id = $1",
+    )
+    .bind(id)
+    .execute(&pool)
+    .await
+    .expect("legacy");
+    assert_eq!(
+        kivanta_payments::endpoints::seal_legacy_secrets(&pool, &key)
+            .await
+            .expect("seal"),
+        1
+    );
+    let (clear, sealed, _) = stored(pool.clone()).await;
+    assert!(clear.is_none());
+    assert_eq!(
+        key.open(id.as_bytes(), &sealed.expect("sealed")).as_deref(),
+        Ok("whsec_legacy")
+    );
 }

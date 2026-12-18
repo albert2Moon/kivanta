@@ -33,7 +33,7 @@ async fn main() -> anyhow::Result<()> {
                 .await
                 .context("running migrations")?;
             tracing::info!("migrations applied");
-            Ok(())
+            seal_legacy_webhook_secrets(&config, &pool).await
         }
         "grant-platform-role" => {
             let (Some(email), Some(role)) = (args.get(1), args.get(2)) else {
@@ -52,6 +52,7 @@ async fn serve(config: ApiConfig, pool: kivanta_database::PgPool) -> anyhow::Res
             .context("running migrations")?;
         tracing::info!("migrations applied");
     }
+    seal_legacy_webhook_secrets(&config, &pool).await?;
     let addr = config.bind_addr;
     let app = build_router(
         AppState::new(pool.clone(), config)
@@ -70,6 +71,21 @@ async fn serve(config: ApiConfig, pool: kivanta_database::PgPool) -> anyhow::Res
     .context("server error")?;
     pool.close().await;
     tracing::info!("kivanta-api stopped");
+    Ok(())
+}
+
+/// Encrypts webhook secrets stored before encryption at rest existed.
+async fn seal_legacy_webhook_secrets(
+    config: &ApiConfig,
+    pool: &kivanta_database::PgPool,
+) -> anyhow::Result<()> {
+    let key = kivanta_webhooks::SecretsKey::new(config.webhook_secrets_key.expose());
+    let sealed = kivanta_payments::endpoints::seal_legacy_secrets(pool, &key)
+        .await
+        .context("encrypting stored webhook secrets")?;
+    if sealed > 0 {
+        tracing::info!(sealed, "encrypted stored webhook secrets");
+    }
     Ok(())
 }
 

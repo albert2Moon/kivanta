@@ -29,6 +29,7 @@ kivanta-notifications.workspace = true
 kivanta-organizations.workspace = true
 kivanta-outbox.workspace = true
 kivanta-payments.workspace = true
+kivanta-webhooks.workspace = true
 kivanta-providers.workspace = true
 kivanta-projects.workspace = true
 kivanta-storage.workspace = true

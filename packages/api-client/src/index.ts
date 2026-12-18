@@ -71,6 +71,7 @@ export type Payment = Schemas["Payment"];
 export type PaymentDetail = Schemas["PaymentDetail"];
 export type WebhookEndpoint = Schemas["WebhookEndpoint"];
 export type CreatedEndpoint = Schemas["CreatedEndpoint"];
+export type RotatedSecret = Schemas["RotatedSecret"];
 export type WebhookDelivery = Schemas["Delivery"];
 export type PaymentLink = Schemas["PaymentLink"];
 export type PaymentSummary = Schemas["PaymentSummary"];

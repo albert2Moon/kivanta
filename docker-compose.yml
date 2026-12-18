@@ -70,6 +70,7 @@ services:
       API_TRUST_PROXY_HEADERS: "true"
       LOG_FORMAT: json
       STORAGE_DIR: /data/storage
+      WEBHOOK_SECRETS_KEY: ${WEBHOOK_SECRETS_KEY:?set WEBHOOK_SECRETS_KEY in .env}
     volumes:
       - api-storage:/data/storage
     ports:
@@ -100,6 +101,7 @@ services:
       SMTP_PORT: "1025"
       SMTP_TLS: none
       APP_BASE_URL: http://localhost:3000
+      WEBHOOK_SECRETS_KEY: ${WEBHOOK_SECRETS_KEY:?set WEBHOOK_SECRETS_KEY in .env}
     depends_on:
       api:
         condition: service_healthy

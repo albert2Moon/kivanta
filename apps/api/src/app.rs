@@ -267,6 +267,10 @@ pub fn build_router(state: AppState) -> Router {
             post(payments::set_endpoint_status),
         )
         .route(
+            "/projects/{project_id}/webhook-endpoints/{endpoint_id}/rotate-secret",
+            post(payments::rotate_endpoint_secret),
+        )
+        .route(
             "/projects/{project_id}/webhook-endpoints/{endpoint_id}/deliveries",
             get(payments::list_deliveries),
         )

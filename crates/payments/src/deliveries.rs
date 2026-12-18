@@ -68,15 +68,51 @@ pub(crate) async fn enqueue_for_payment(conn: &mut PgConnection, row: &PaymentRo
     Ok(())
 }
 
-/// A delivery ready to send, with its endpoint's URL and signing secret.
-#[derive(Debug, Clone, sqlx::FromRow)]
+/// A delivery ready to send, with its endpoint's URL and sealed signing secrets.
+#[derive(Clone, sqlx::FromRow)]
 pub struct DueDelivery {
     pub id: Uuid,
+    pub endpoint_id: Uuid,
     pub url: String,
-    pub secret: String,
+    /// Only for endpoints not yet migrated to sealed secrets.
+    pub legacy_secret: Option<String>,
+    pub secret_sealed: Option<Vec<u8>>,
+    /// Set only while a rotation overlap is running.
+    pub previous_secret_sealed: Option<Vec<u8>>,
     pub payload: Value,
     /// Attempt number of this send (1 for the first).
     pub attempts: i32,
+}
+
+impl std::fmt::Debug for DueDelivery {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("DueDelivery")
+            .field("id", &self.id)
+            .field("endpoint_id", &self.endpoint_id)
+            .field("attempts", &self.attempts)
+            .finish_non_exhaustive()
+    }
+}
+
+impl DueDelivery {
+    /// The secrets that sign this delivery: the current one, then the previous
+    /// one while its rotation overlap lasts.
+    pub fn signing_secrets(
+        &self,
+        key: &kivanta_webhooks::SecretsKey,
+    ) -> std::result::Result<Vec<String>, kivanta_webhooks::SealError> {
+        let aad = self.endpoint_id.as_bytes();
+        let mut secrets = Vec::with_capacity(2);
+        match (&self.secret_sealed, &self.legacy_secret) {
+            (Some(sealed), _) => secrets.push(key.open(aad, sealed)?),
+            (None, Some(clear)) => secrets.push(clear.clone()),
+            (None, None) => return Err(kivanta_webhooks::SealError::Open),
+        }
+        if let Some(previous) = &self.previous_secret_sealed {
+            secrets.push(key.open(aad, previous)?);
+        }
+        Ok(secrets)
+    }
 }
 
 /// Claims due deliveries for two minutes, so other workers skip them.
@@ -92,7 +128,10 @@ pub async fn claim_due(pool: &PgPool, batch: i64) -> Result<Vec<DueDelivery>> {
             SET locked_until = now() + interval '2 minutes', attempts = d.attempts + 1
            FROM due, webhook_endpoints e
           WHERE d.id = due.id AND e.id = d.endpoint_id
-        RETURNING d.id, e.url, e.secret, d.payload, d.attempts",
+        RETURNING d.id, e.id AS endpoint_id, e.url, e.secret AS legacy_secret, e.secret_sealed,
+                  CASE WHEN e.previous_secret_expires_at > now() THEN e.previous_secret_sealed END
+                      AS previous_secret_sealed,
+                  d.payload, d.attempts",
     )
     .bind(batch)
     .fetch_all(pool)

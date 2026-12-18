@@ -59,7 +59,8 @@ export function WebhooksView() {
   const activeProject = projectId || projects.data?.[0]?.id;
   const endpoints = useWebhookEndpoints(activeProject);
   const [createOpen, setCreateOpen] = useState(false);
-  const [created, setCreated] = useState<CreatedEndpoint | null>(null);
+  const [revealed, setRevealed] = useState<RevealedSecret | null>(null);
+  const [rotating, setRotating] = useState<WebhookEndpoint | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
 
   const addButton =
@@ -101,6 +102,7 @@ export function WebhooksView() {
           endpoints={endpoints.data}
           canManage={canManage}
           onSelect={setSelected}
+          onRotate={setRotating}
         />
       ) : (
         <Empty className="border border-border">
@@ -125,11 +127,22 @@ export function WebhooksView() {
           onOpenChange={setCreateOpen}
           onCreated={(c) => {
             setCreateOpen(false);
-            setCreated(c);
+            setRevealed({ secret: c.secret, endpoint: c.endpoint, rotated: false });
           }}
         />
       ) : null}
-      <SecretDialog created={created} onClose={() => setCreated(null)} />
+      {activeProject ? (
+        <RotateSecretDialog
+          projectId={activeProject}
+          endpoint={rotating}
+          onClose={() => setRotating(null)}
+          onRotated={(r) => {
+            setRotating(null);
+            setRevealed({ secret: r.secret, endpoint: r.endpoint, rotated: true });
+          }}
+        />
+      ) : null}
+      <SecretDialog revealed={revealed} onClose={() => setRevealed(null)} />
     </div>
   );
 }
@@ -139,11 +152,13 @@ function EndpointsTable({
   endpoints,
   canManage,
   onSelect,
+  onRotate,
 }: {
   projectId: string;
   endpoints: WebhookEndpoint[];
   canManage: boolean;
   onSelect: (id: string) => void;
+  onRotate: (endpoint: WebhookEndpoint) => void;
 }) {
   const { setStatus } = useWebhookMutations(projectId);
   const columns = useMemo<ColumnDef<WebhookEndpoint, unknown>[]>(
@@ -172,12 +187,37 @@ function EndpointsTable({
         cell: ({ row }) => <StateLabel state={row.original.status} />,
       },
       {
+        id: "secret",
+        header: "Signing secret",
+        enableSorting: false,
+        cell: ({ row }) => {
+          const { secret_rotated_at, previous_secret_expires_at } = row.original;
+          return (
+            <div className="grid text-ui">
+              <span className="text-muted-foreground">
+                {secret_rotated_at
+                  ? `Rotated ${formatDateTime(secret_rotated_at)}`
+                  : `Created ${formatDateTime(row.original.created_at)}`}
+              </span>
+              {previous_secret_expires_at ? (
+                <span className="text-muted-foreground">
+                  Old secret also signs until {formatDateTime(previous_secret_expires_at)}
+                </span>
+              ) : null}
+            </div>
+          );
+        },
+      },
+      {
         id: "actions",
         header: () => <span className="sr-only">Actions</span>,
         enableSorting: false,
         cell: ({ row }) =>
           canManage ? (
-            <div className="text-right">
+            <div className="flex justify-end gap-1">
+              <Button size="sm" variant="ghost" onClick={() => onRotate(row.original)}>
+                Rotate secret
+              </Button>
               <Button
                 size="sm"
                 variant="ghost"
@@ -200,7 +240,7 @@ function EndpointsTable({
           ) : null,
       },
     ],
-    [canManage, onSelect, setStatus],
+    [canManage, onSelect, onRotate, setStatus],
   );
   return <DataTable columns={columns} data={endpoints} />;
 }
@@ -271,7 +311,9 @@ function VerifyGuide() {
       <p className="text-ui text-muted-foreground">
         Every request carries a <code className="font-mono text-code">Kivanta-Signature</code>{" "}
         header. Recompute it over the raw body with your endpoint secret, compare in constant time,
-        and reject timestamps older than 5 minutes. Answer with any 2xx status; other answers are
+        and reject timestamps older than 5 minutes. While a secret rotation is running the header
+        carries two <code className="font-mono text-code">v1</code> signatures, one per secret:
+        accept the event if any of them matches. Answer with any 2xx status; other answers are
         retried for up to two days. Use the event <code className="font-mono text-code">id</code> to
         ignore duplicates.
       </p>
@@ -279,13 +321,17 @@ function VerifyGuide() {
 import crypto from "node:crypto";
 
 function verify(rawBody, header, secret) {
-  const parts = Object.fromEntries(header.split(",").map((p) => p.split("=")));
-  const expected = crypto
-    .createHmac("sha256", secret)
-    .update(\`\${parts.t}.\${rawBody}\`)
-    .digest("hex");
-  const fresh = Math.abs(Date.now() / 1000 - Number(parts.t)) < 300;
-  return fresh && crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(parts.v1));
+  const pairs = header.split(",").map((p) => p.split("="));
+  const t = pairs.find(([k]) => k === "t")?.[1];
+  const signatures = pairs.filter(([k]) => k === "v1").map(([, v]) => Buffer.from(v));
+  const expected = Buffer.from(
+    crypto.createHmac("sha256", secret).update(\`\${t}.\${rawBody}\`).digest("hex"),
+  );
+  const fresh = Math.abs(Date.now() / 1000 - Number(t)) < 300;
+  return (
+    fresh &&
+    signatures.some((s) => s.length === expected.length && crypto.timingSafeEqual(s, expected))
+  );
 }`}</CodeBlock>
     </section>
   );
@@ -378,19 +424,115 @@ function CreateEndpointDialog({
   );
 }
 
-/** Shows the signing secret once; it is dropped from memory on close. */
-function SecretDialog({
-  created,
+type RevealedSecret = { secret: string; endpoint: WebhookEndpoint; rotated: boolean };
+
+const OVERLAP_OPTIONS = [
+  { value: "24", label: "Keep the old secret for 24 hours" },
+  { value: "72", label: "Keep the old secret for 72 hours" },
+  { value: "0", label: "Stop the old secret now" },
+];
+
+function RotateSecretDialog({
+  projectId,
+  endpoint,
   onClose,
+  onRotated,
 }: {
-  created: CreatedEndpoint | null;
+  projectId: string;
+  endpoint: WebhookEndpoint | null;
   onClose: () => void;
+  onRotated: (r: { secret: string; endpoint: WebhookEndpoint }) => void;
 }) {
+  const { rotateSecret } = useWebhookMutations(projectId);
+  const [overlap, setOverlap] = useState("24");
+  const [error, setError] = useState<string | null>(null);
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!endpoint) return;
+    setError(null);
+    try {
+      onRotated(
+        await rotateSecret.mutateAsync({
+          endpointId: endpoint.id,
+          previousSecretValidHours: Number(overlap),
+        }),
+      );
+      setOverlap("24");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "The secret couldn't be rotated.");
+    }
+  };
   return (
-    <Dialog open={created !== null} onOpenChange={(o) => !o && onClose()}>
+    <Dialog
+      open={endpoint !== null}
+      onOpenChange={(o) => {
+        if (!o) {
+          setError(null);
+          onClose();
+        }
+      }}
+    >
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Copy your signing secret</DialogTitle>
+          <DialogTitle>Rotate signing secret</DialogTitle>
+          <DialogDescription>
+            A new secret signs every event to{" "}
+            <span className="font-mono text-code break-all">{endpoint?.url}</span> from now on.
+          </DialogDescription>
+        </DialogHeader>
+        <form onSubmit={submit} noValidate>
+          <FieldGroup>
+            {error ? (
+              <Alert variant="destructive">
+                <AlertDescription>{error}</AlertDescription>
+              </Alert>
+            ) : null}
+            <Field>
+              <FieldLabel htmlFor="rotate-overlap">Old secret</FieldLabel>
+              <OptionSelect
+                id="rotate-overlap"
+                value={overlap}
+                onValueChange={setOverlap}
+                options={OVERLAP_OPTIONS}
+              />
+              <FieldDescription>
+                {overlap === "0"
+                  ? "Events signed only with the new secret will be rejected until your server uses it. Choose this if the old secret has leaked."
+                  : "Both secrets sign each event until then, so your server keeps accepting events while you switch it to the new secret."}
+              </FieldDescription>
+            </Field>
+          </FieldGroup>
+          <DialogFooter className="mt-6">
+            <Button variant="outline" type="button" onClick={onClose}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={rotateSecret.isPending}>
+              {rotateSecret.isPending ? <Spinner data-icon="inline-start" /> : null}
+              Rotate secret
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** Shows the signing secret once; it is dropped from memory on close. */
+function SecretDialog({
+  revealed,
+  onClose,
+}: {
+  revealed: RevealedSecret | null;
+  onClose: () => void;
+}) {
+  const until = revealed?.endpoint.previous_secret_expires_at;
+  return (
+    <Dialog open={revealed !== null} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>
+            {revealed?.rotated ? "Copy your new signing secret" : "Copy your signing secret"}
+          </DialogTitle>
           <DialogDescription>
             This is the only time it is shown. Use it to verify the Kivanta-Signature header.
           </DialogDescription>
@@ -398,15 +540,15 @@ function SecretDialog({
         <InputGroup>
           <InputGroupInput
             readOnly
-            value={created?.secret ?? ""}
+            value={revealed?.secret ?? ""}
             className="font-mono text-code"
             aria-label="Signing secret"
           />
           <InputGroupAddon align="inline-end">
             <InputGroupButton
               onClick={async () => {
-                if (!created) return;
-                await navigator.clipboard.writeText(created.secret);
+                if (!revealed) return;
+                await navigator.clipboard.writeText(revealed.secret);
                 toast.success("Secret copied");
               }}
             >
@@ -414,10 +556,24 @@ function SecretDialog({
             </InputGroupButton>
           </InputGroupAddon>
         </InputGroup>
-        <Alert>
-          <AlertTitle>Test endpoints get test events only</AlertTitle>
-          <AlertDescription>Add a separate endpoint for live payments.</AlertDescription>
-        </Alert>
+        {revealed?.rotated ? (
+          <Alert>
+            <AlertTitle>
+              {until
+                ? `The old secret also signs until ${formatDateTime(until)}`
+                : "The old secret no longer signs events"}
+            </AlertTitle>
+            <AlertDescription>
+              Update your server to the new secret
+              {until ? " before then." : " now; events it can't verify are retried for two days."}
+            </AlertDescription>
+          </Alert>
+        ) : (
+          <Alert>
+            <AlertTitle>Test endpoints get test events only</AlertTitle>
+            <AlertDescription>Add a separate endpoint for live payments.</AlertDescription>
+          </Alert>
+        )}
         <DialogFooter>
           <Button onClick={onClose}>I&apos;ve stored the secret</Button>
         </DialogFooter>

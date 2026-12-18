@@ -1699,6 +1699,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/projects/{project_id}/webhook-endpoints/{endpoint_id}/rotate-secret": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Replace the signing secret. The new `secret` is returned only in this response.
+         *     The previous secret keeps signing alongside it for `previous_secret_valid_hours`.
+         */
+        post: operations["projects_rotate_webhook_secret"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/projects/{project_id}/webhook-endpoints/{endpoint_id}/status": {
         parameters: {
             query?: never;
@@ -2889,6 +2909,14 @@ export interface components {
             };
         };
         /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
+        Data_RotatedSecret: {
+            /** @description Returned once by a rotation. The new `secret` is not shown again. */
+            data: {
+                endpoint: components["schemas"]["WebhookEndpoint"];
+                secret: string;
+            };
+        };
+        /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
         Data_SessionsEnded: {
             data: {
                 /** Format: int64 */
@@ -3453,8 +3481,18 @@ export interface components {
                 environment: components["schemas"]["Environment"];
                 /** Format: uuid */
                 id: string;
+                /**
+                 * Format: date-time
+                 * @description While set, the previous secret still signs deliveries alongside the new one.
+                 */
+                previous_secret_expires_at?: string | null;
                 /** Format: uuid */
                 project_id: string;
+                /**
+                 * Format: date-time
+                 * @description When the signing secret was last rotated; `null` if never.
+                 */
+                secret_rotated_at?: string | null;
                 status: components["schemas"]["EndpointStatus"];
                 url: string;
             }[];
@@ -3541,8 +3579,18 @@ export interface components {
                 environment: components["schemas"]["Environment"];
                 /** Format: uuid */
                 id: string;
+                /**
+                 * Format: date-time
+                 * @description While set, the previous secret still signs deliveries alongside the new one.
+                 */
+                previous_secret_expires_at?: string | null;
                 /** Format: uuid */
                 project_id: string;
+                /**
+                 * Format: date-time
+                 * @description When the signing secret was last rotated; `null` if never.
+                 */
+                secret_rotated_at?: string | null;
                 status: components["schemas"]["EndpointStatus"];
                 url: string;
             };
@@ -4270,6 +4318,19 @@ export interface components {
              */
             volume_spike: components["schemas"]["SpikeRule"];
         };
+        RotateSecretInput: {
+            /**
+             * Format: int64
+             * @description How long the previous secret keeps signing alongside the new one, 0 to 72
+             *     hours. 0 stops it at once (use it when the old secret has leaked).
+             */
+            previous_secret_valid_hours: number;
+        };
+        /** @description Returned once by a rotation. The new `secret` is not shown again. */
+        RotatedSecret: {
+            endpoint: components["schemas"]["WebhookEndpoint"];
+            secret: string;
+        };
         SaveOnboardingInput: {
             account_type: components["schemas"]["AccountType"];
             current_step: string;
@@ -4481,8 +4542,18 @@ export interface components {
             environment: components["schemas"]["Environment"];
             /** Format: uuid */
             id: string;
+            /**
+             * Format: date-time
+             * @description While set, the previous secret still signs deliveries alongside the new one.
+             */
+            previous_secret_expires_at?: string | null;
             /** Format: uuid */
             project_id: string;
+            /**
+             * Format: date-time
+             * @description When the signing secret was last rotated; `null` if never.
+             */
+            secret_rotated_at?: string | null;
             status: components["schemas"]["EndpointStatus"];
             url: string;
         };
@@ -8651,6 +8722,48 @@ export interface operations {
                 };
             };
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    projects_rotate_webhook_secret: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                endpoint_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RotateSecretInput"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_RotatedSecret"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

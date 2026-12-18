@@ -10,7 +10,10 @@ use chrono::{DateTime, Utc};
 use kivanta_access::Permission;
 use kivanta_payments::{
     deliveries::{self, Delivery},
-    endpoints::{self, CreateEndpointInput, CreatedEndpoint, EndpointStatusInput, WebhookEndpoint},
+    endpoints::{
+        self, CreateEndpointInput, CreatedEndpoint, EndpointStatusInput, RotateSecretInput,
+        RotatedSecret, WebhookEndpoint,
+    },
     engine::{self, CreatePaymentInput, Payment, PaymentDetail},
 };
 use kivanta_projects::Environment;
@@ -189,7 +192,15 @@ pub async fn create_endpoint(
     Json(input): Json<CreateEndpointInput>,
 ) -> ApiResult<(StatusCode, Json<Data<CreatedEndpoint>>)> {
     let access = project_access(&state, &current, project_id, Permission::WebhooksManage).await?;
-    let created = endpoints::create(&state.db, &access, project_id, input, &current.ctx).await?;
+    let created = endpoints::create(
+        &state.db,
+        &access,
+        &state.webhook_secrets,
+        project_id,
+        input,
+        &current.ctx,
+    )
+    .await?;
     Ok((StatusCode::CREATED, Data::new(created)))
 }
 
@@ -208,6 +219,32 @@ pub async fn set_endpoint_status(
         endpoints::set_status(
             &state.db,
             &access,
+            project_id,
+            endpoint_id,
+            input,
+            &current.ctx,
+        )
+        .await?,
+    ))
+}
+
+/// Replace the signing secret. The new `secret` is returned only in this response.
+/// The previous secret keeps signing alongside it for `previous_secret_valid_hours`.
+#[utoipa::path(post, operation_id = "projects_rotate_webhook_secret", path = "/v1/projects/{project_id}/webhook-endpoints/{endpoint_id}/rotate-secret", tag = "webhooks",
+    security(("session" = [])), params(("project_id" = Uuid, Path), ("endpoint_id" = Uuid, Path)), request_body = RotateSecretInput,
+    responses((status = 200, body = Data<RotatedSecret>), (status = 422, body = ErrorBody), (status = 404, body = ErrorBody)))]
+pub async fn rotate_endpoint_secret(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path((project_id, endpoint_id)): Path<(Uuid, Uuid)>,
+    Json(input): Json<RotateSecretInput>,
+) -> ApiResult<Json<Data<RotatedSecret>>> {
+    let access = project_access(&state, &current, project_id, Permission::WebhooksManage).await?;
+    Ok(Data::new(
+        endpoints::rotate_secret(
+            &state.db,
+            &access,
+            &state.webhook_secrets,
             project_id,
             endpoint_id,
             input,

@@ -18,6 +18,7 @@ x-rust-env: &rust-env
   DATABASE_URL: *database-url
   LOG_FORMAT: json
   RUST_LOG: ${RUST_LOG:-info}
+  WEBHOOK_SECRETS_KEY: ${WEBHOOK_SECRETS_KEY:?set WEBHOOK_SECRETS_KEY}
 
 services:
   caddy:

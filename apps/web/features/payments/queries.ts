@@ -94,5 +94,18 @@ export function useWebhookMutations(projectId: string) {
         ),
       onSuccess: refresh,
     }),
+    rotateSecret: useMutation({
+      mutationFn: async (input: { endpointId: string; previousSecretValidHours: number }) =>
+        unwrap(
+          await browserApi.POST(
+            "/v1/projects/{project_id}/webhook-endpoints/{endpoint_id}/rotate-secret",
+            {
+              params: { path: { project_id: projectId, endpoint_id: input.endpointId } },
+              body: { previous_secret_valid_hours: input.previousSecretValidHours },
+            },
+          ),
+        ),
+      onSuccess: refresh,
+    }),
   };
 }

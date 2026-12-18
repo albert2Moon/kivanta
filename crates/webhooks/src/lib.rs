@@ -11,6 +11,10 @@
 //! Delivery (queueing, retries, endpoint management) will run in the worker via the
 //! outbox; this crate holds the cryptographic contract.
 
+pub mod sealed;
+
+pub use sealed::{SealError, SecretsKey};
+
 use hmac::{Hmac, Mac};
 use sha2::Sha256;
 use subtle::ConstantTimeEq;
@@ -54,6 +58,18 @@ pub fn sign(secret: &[u8], timestamp: i64, payload: &[u8]) -> String {
         "t={timestamp},v1={}",
         hex::encode(compute(secret, timestamp, payload))
     )
+}
+
+/// Produces the header value signed with every given secret, one `v1` each.
+/// During a rotation the new and the previous secret both sign, so a receiver
+/// holding either one accepts the delivery.
+pub fn sign_all(secrets: &[&[u8]], timestamp: i64, payload: &[u8]) -> String {
+    let mut header = format!("t={timestamp}");
+    for secret in secrets {
+        header.push_str(",v1=");
+        header.push_str(&hex::encode(compute(secret, timestamp, payload)));
+    }
+    header
 }
 
 /// Verifies a header value against the raw payload at time `now`.
@@ -134,6 +150,20 @@ mod tests {
             verify(SECRET, "t=1,v1=zz", BODY, 1, 300),
             Err(SignatureError::Malformed)
         );
+    }
+
+    #[test]
+    fn rotation_header_verifies_with_either_secret() {
+        let header = sign_all(&[b"new", b"old"], 1_700_000_000, BODY);
+        assert_eq!(header.matches("v1=").count(), 2);
+        for secret in [&b"new"[..], b"old"] {
+            assert_eq!(verify(secret, &header, BODY, 1_700_000_000, 300), Ok(()));
+        }
+        assert_eq!(
+            verify(b"other", &header, BODY, 1_700_000_000, 300),
+            Err(SignatureError::Mismatch)
+        );
+        assert_eq!(sign_all(&[SECRET], 5, BODY), sign(SECRET, 5, BODY));
     }
 
     #[test]

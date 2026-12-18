@@ -6825,6 +6825,82 @@
         ]
       }
     },
+    "/v1/projects/{project_id}/webhook-endpoints/{endpoint_id}/rotate-secret": {
+      "post": {
+        "tags": [
+          "webhooks"
+        ],
+        "summary": "Replace the signing secret. The new `secret` is returned only in this response.\nThe previous secret keeps signing alongside it for `previous_secret_valid_hours`.",
+        "operationId": "projects_rotate_webhook_secret",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "endpoint_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RotateSecretInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_RotatedSecret"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/v1/projects/{project_id}/webhook-endpoints/{endpoint_id}/status": {
       "post": {
         "tags": [
@@ -10469,6 +10545,31 @@
           }
         }
       },
+      "Data_RotatedSecret": {
+        "type": "object",
+        "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "description": "Returned once by a rotation. The new `secret` is not shown again.",
+            "required": [
+              "endpoint",
+              "secret"
+            ],
+            "properties": {
+              "endpoint": {
+                "$ref": "#/components/schemas/WebhookEndpoint"
+              },
+              "secret": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      },
       "Data_SessionsEnded": {
         "type": "object",
         "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
@@ -12290,9 +12391,25 @@
                   "type": "string",
                   "format": "uuid"
                 },
+                "previous_secret_expires_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time",
+                  "description": "While set, the previous secret still signs deliveries alongside the new one."
+                },
                 "project_id": {
                   "type": "string",
                   "format": "uuid"
+                },
+                "secret_rotated_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time",
+                  "description": "When the signing secret was last rotated; `null` if never."
                 },
                 "status": {
                   "$ref": "#/components/schemas/EndpointStatus"
@@ -12590,9 +12707,25 @@
                 "type": "string",
                 "format": "uuid"
               },
+              "previous_secret_expires_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time",
+                "description": "While set, the previous secret still signs deliveries alongside the new one."
+              },
               "project_id": {
                 "type": "string",
                 "format": "uuid"
+              },
+              "secret_rotated_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time",
+                "description": "When the signing secret was last rotated; `null` if never."
               },
               "status": {
                 "$ref": "#/components/schemas/EndpointStatus"
@@ -14968,6 +15101,37 @@
           }
         }
       },
+      "RotateSecretInput": {
+        "type": "object",
+        "required": [
+          "previous_secret_valid_hours"
+        ],
+        "properties": {
+          "previous_secret_valid_hours": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How long the previous secret keeps signing alongside the new one, 0 to 72\nhours. 0 stops it at once (use it when the old secret has leaked).",
+            "maximum": 72,
+            "minimum": 0
+          }
+        }
+      },
+      "RotatedSecret": {
+        "type": "object",
+        "description": "Returned once by a rotation. The new `secret` is not shown again.",
+        "required": [
+          "endpoint",
+          "secret"
+        ],
+        "properties": {
+          "endpoint": {
+            "$ref": "#/components/schemas/WebhookEndpoint"
+          },
+          "secret": {
+            "type": "string"
+          }
+        }
+      },
       "SaveOnboardingInput": {
         "type": "object",
         "required": [
@@ -15693,9 +15857,25 @@
             "type": "string",
             "format": "uuid"
           },
+          "previous_secret_expires_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "While set, the previous secret still signs deliveries alongside the new one."
+          },
           "project_id": {
             "type": "string",
             "format": "uuid"
+          },
+          "secret_rotated_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When the signing secret was last rotated; `null` if never."
           },
           "status": {
             "$ref": "#/components/schemas/EndpointStatus"

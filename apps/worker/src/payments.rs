@@ -50,6 +50,7 @@ pub async fn deliver(
 ) -> anyhow::Result<()> {
     // Private and internal addresses are only reachable from local development.
     let allow_private = matches!(config.env, AppEnv::Development | AppEnv::Test);
+    let key = kivanta_webhooks::SecretsKey::new(config.webhook_secrets_key.expose());
     loop {
         let due = match deliveries::claim_due(&pool, config.batch_size).await {
             Ok(due) => due,
@@ -60,7 +61,14 @@ pub async fn deliver(
         };
         let count = due.len();
         for delivery in due {
-            let result = send(&delivery, allow_private).await;
+            let result = match delivery.signing_secrets(&key) {
+                Ok(secrets) => send(&delivery, &secrets, allow_private).await,
+                Err(_) => Err((
+                    None,
+                    "the signing secret could not be decrypted; check WEBHOOK_SECRETS_KEY"
+                        .to_owned(),
+                )),
+            };
             let recorded = match result {
                 Ok(code) => deliveries::mark_delivered(&pool, delivery.id, code).await,
                 Err((code, error)) => {
@@ -115,7 +123,11 @@ fn is_public(ip: IpAddr) -> bool {
 }
 
 /// POSTs one signed delivery. Returns the status code, or the code and an error.
-async fn send(delivery: &DueDelivery, allow_private: bool) -> Result<u16, (Option<u16>, String)> {
+async fn send(
+    delivery: &DueDelivery,
+    secrets: &[String],
+    allow_private: bool,
+) -> Result<u16, (Option<u16>, String)> {
     let url = reqwest::Url::parse(&delivery.url).map_err(|_| (None, "invalid URL".to_owned()))?;
     let host = url
         .host_str()
@@ -140,11 +152,8 @@ async fn send(delivery: &DueDelivery, allow_private: bool) -> Result<u16, (Optio
         .map_err(|e| (None, e.to_string()))?;
 
     let body = serde_json::to_vec(&delivery.payload).map_err(|e| (None, e.to_string()))?;
-    let signature = kivanta_webhooks::sign(
-        delivery.secret.as_bytes(),
-        chrono::Utc::now().timestamp(),
-        &body,
-    );
+    let secrets: Vec<&[u8]> = secrets.iter().map(String::as_bytes).collect();
+    let signature = kivanta_webhooks::sign_all(&secrets, chrono::Utc::now().timestamp(), &body);
     let response = client
         .post(url)
         .header("Content-Type", "application/json")
@@ -196,20 +205,25 @@ mod tests {
 
         let delivery = DueDelivery {
             id: uuid::Uuid::now_v7(),
+            endpoint_id: uuid::Uuid::now_v7(),
             url: format!("http://{addr}/hook"),
-            secret: "whsec_test".into(),
+            legacy_secret: None,
+            secret_sealed: None,
+            previous_secret_sealed: None,
             payload: serde_json::json!({ "type": "payment.succeeded" }),
             attempts: 1,
         };
+        let secrets = vec!["whsec_test".to_owned(), "whsec_old".to_owned()];
         assert!(
-            send(&delivery, false).await.is_err(),
+            send(&delivery, &secrets, false).await.is_err(),
             "loopback refused outside development"
         );
-        assert_eq!(send(&delivery, true).await, Ok(200));
+        assert_eq!(send(&delivery, &secrets, true).await, Ok(200));
         let (headers, body) = rx.recv().await.expect("received");
         let signature = headers["kivanta-signature"].to_str().expect("header");
         let now = chrono::Utc::now().timestamp();
         assert!(kivanta_webhooks::verify(b"whsec_test", signature, &body, now, 300).is_ok());
+        assert!(kivanta_webhooks::verify(b"whsec_old", signature, &body, now, 300).is_ok());
         assert_eq!(
             headers["kivanta-event-id"].to_str().expect("id"),
             delivery.id.to_string()

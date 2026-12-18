@@ -121,6 +121,7 @@ use crate::routes;
         routes::payments::list_endpoints,
         routes::payments::create_endpoint,
         routes::payments::set_endpoint_status,
+        routes::payments::rotate_endpoint_secret,
         routes::payments::list_deliveries,
         routes::credentials::introspect,
         routes::admin::organizations,
