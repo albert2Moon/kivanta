@@ -428,7 +428,7 @@ export const navigation: Record<NavSection, NavItem[]> = {
       icon: FileText,
       status: "available",
       permission: "platform.organizations.read",
-      summary: "SMS and email templates saved by organisations.",
+      summary: "Kivanta default templates and organisations' own.",
       planned: [],
     },
     {

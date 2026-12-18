@@ -10,7 +10,7 @@ export default function Page() {
     <div className="grid gap-6">
       <PageHeader
         title="Message templates"
-        description="SMS and email templates saved by organisations. Edit or remove misleading text; every change is audited."
+        description="Kivanta's default SMS and email templates, which every organisation can use, and the templates organisations write on plans that include them. Every change is audited."
       />
       <TemplatesControl />
     </div>

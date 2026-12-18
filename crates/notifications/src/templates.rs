@@ -96,6 +96,16 @@ pub fn render(text: &str, values: &HashMap<String, String>) -> Result<String> {
     Ok(out)
 }
 
+/// For previews: fills each placeholder from `values`, showing `[name]` for
+/// any without a value, so the text never fails to render.
+pub fn fill_for_preview(text: &str, values: &HashMap<String, String>) -> String {
+    let mut all = values.clone();
+    for p in placeholders(text) {
+        all.entry(p.clone()).or_insert_with(|| format!("[{p}]"));
+    }
+    render(text, &all).unwrap_or_else(|_| text.to_owned())
+}
+
 fn clean_value(v: &str) -> String {
     v.chars()
         .filter(|c| !c.is_control())
@@ -114,11 +124,13 @@ pub struct TemplateRow {
     pub body: String,
 }
 
-/// An organisation's live (not deleted) template.
+/// A live (not deleted) template the organisation can use: its own or one of
+/// Kivanta's defaults.
 pub async fn load(conn: &mut PgConnection, organization_id: Uuid, id: Uuid) -> Result<TemplateRow> {
     sqlx::query_as(
         "SELECT id, channel, subject, body FROM message_templates
-          WHERE id = $1 AND organization_id = $2 AND deleted_at IS NULL",
+          WHERE id = $1 AND (organization_id = $2 OR organization_id IS NULL)
+            AND deleted_at IS NULL",
     )
     .bind(id)
     .bind(organization_id)

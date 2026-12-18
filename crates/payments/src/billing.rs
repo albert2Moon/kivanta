@@ -36,6 +36,35 @@ pub struct Plan {
     /// UGX per month, whole shillings.
     pub monthly_amount_minor: i64,
     pub description: String,
+    /// Optional features this plan includes, e.g. `custom_message_templates`.
+    #[serde(default)]
+    pub features: Vec<String>,
+}
+
+/// Lets an organisation write its own message templates.
+pub const FEATURE_CUSTOM_TEMPLATES: &str = "custom_message_templates";
+
+/// Whether the organisation's active plan includes `feature`.
+pub async fn has_feature(pool: &PgPool, organization_id: Uuid, feature: &str) -> Result<bool> {
+    let code: Option<String> = sqlx::query_scalar(
+        "SELECT plan_code FROM subscriptions WHERE organization_id = $1 AND status = 'active'",
+    )
+    .bind(organization_id)
+    .fetch_optional(pool)
+    .await?;
+    Ok(code
+        .and_then(|c| plan(&c))
+        .is_some_and(|p| p.features.iter().any(|f| f == feature)))
+}
+
+/// Names of the plans that include `feature`, cheapest first.
+pub fn plans_with(feature: &str) -> Vec<String> {
+    let mut found: Vec<&Plan> = plans()
+        .iter()
+        .filter(|p| p.features.iter().any(|f| f == feature))
+        .collect();
+    found.sort_by_key(|p| p.monthly_amount_minor);
+    found.into_iter().map(|p| p.name.clone()).collect()
 }
 
 #[derive(Deserialize)]

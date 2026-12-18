@@ -255,6 +255,10 @@ pub fn build_router(state: AppState) -> Router {
             put(notifications::update_template).delete(notifications::delete_template),
         )
         .route(
+            "/organizations/{organization_id}/message-previews",
+            post(notifications::preview_message),
+        )
+        .route(
             "/organizations/{organization_id}/project-credits",
             get(notifications::list_project_credits),
         )
@@ -389,7 +393,11 @@ pub fn build_router(state: AppState) -> Router {
             post(control::redeliver),
         )
         .route("/admin/notifications", get(control::notifications))
-        .route("/admin/message-templates", get(control::message_templates))
+        .route(
+            "/admin/message-templates",
+            get(control::message_templates).post(control::create_message_template),
+        )
+        .route("/admin/message-previews", post(control::preview_message))
         .route(
             "/admin/message-templates/{template_id}",
             put(control::update_message_template).delete(control::delete_message_template),

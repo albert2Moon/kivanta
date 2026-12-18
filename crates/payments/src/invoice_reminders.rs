@@ -87,26 +87,50 @@ fn date_text(d: NaiveDate) -> String {
     d.format("%-d %b %Y").to_string()
 }
 
-fn default_text(t: &Target, kind: ReminderKind, link: &str, today: NaiveDate) -> String {
-    let business: String = t.business.chars().take(60).collect();
-    let amount = messages::group_thousands(t.total_minor);
-    let when = match (kind, t.due_date) {
-        (_, None) => "is waiting to be paid".to_owned(),
-        (_, Some(d)) if d == today => "is due today".to_owned(),
-        (_, Some(d)) if d < today => format!("was due on {}", date_text(d)),
-        (_, Some(d)) => format!("is due on {}", date_text(d)),
-    };
-    format!(
-        "{business}: invoice INV-{:04} for UGX {amount} {when}. Pay here: {link}",
-        t.number
+fn default_text(t: &Target, link: &str, today: NaiveDate) -> String {
+    standard_wording(
+        &t.business,
+        t.number,
+        t.total_minor,
+        t.due_date,
+        today,
+        link,
     )
+}
+
+/// Kivanta's wording for a reminder SMS or email body.
+pub fn standard_wording(
+    business: &str,
+    number: i32,
+    total_minor: i64,
+    due_date: Option<NaiveDate>,
+    today: NaiveDate,
+    link: &str,
+) -> String {
+    let business: String = business.chars().take(60).collect();
+    let amount = messages::group_thousands(total_minor);
+    let when = match due_date {
+        None => "is waiting to be paid".to_owned(),
+        Some(d) if d == today => "is due today".to_owned(),
+        Some(d) if d < today => format!("was due on {}", date_text(d)),
+        Some(d) => format!("is due on {}", date_text(d)),
+    };
+    format!("{business}: invoice INV-{number:04} for UGX {amount} {when}. Pay here: {link}")
+}
+
+/// The email subject Kivanta uses for a reminder.
+pub fn standard_subject(business: &str, number: i32) -> String {
+    format!("Invoice INV-{number:04} from {business}")
+}
+
+pub fn date_text_for(d: NaiveDate) -> String {
+    date_text(d)
 }
 
 /// Queues the reminder message. Errors are returned for the caller to record.
 async fn queue(
     conn: &mut PgConnection,
     t: &Target,
-    kind: ReminderKind,
     environment: Environment,
     base_url: &str,
     created_by: Option<Uuid>,
@@ -127,7 +151,8 @@ async fn queue(
         Some(id) => {
             sqlx::query_scalar(
                 "SELECT id FROM message_templates
-              WHERE id = $1 AND organization_id = $2 AND channel = $3 AND deleted_at IS NULL",
+              WHERE id = $1 AND (organization_id = $2 OR organization_id IS NULL)
+                AND channel = $3 AND deleted_at IS NULL",
             )
             .bind(id)
             .bind(t.organization_id)
@@ -158,9 +183,8 @@ async fn queue(
         None => SendMessageInput {
             channel,
             to,
-            subject: (channel == Channel::Email)
-                .then(|| format!("Invoice INV-{:04} from {}", t.number, t.business)),
-            body: default_text(t, kind, &link, today),
+            subject: (channel == Channel::Email).then(|| standard_subject(&t.business, t.number)),
+            body: default_text(t, &link, today),
             ..Default::default()
         },
     };
@@ -221,7 +245,7 @@ pub async fn run_due(pool: &PgPool, now: DateTime<Utc>, base_url: &str) -> Resul
             continue;
         }
         let mut sp = sqlx::Connection::begin(&mut *tx).await?;
-        let outcome = queue(&mut sp, &t, kind, environment, base_url, None, today).await;
+        let outcome = queue(&mut sp, &t, environment, base_url, None, today).await;
         match outcome {
             Ok(message_id) => {
                 sp.commit().await?;
@@ -314,7 +338,6 @@ pub async fn send_now(
     let message_id = queue(
         &mut tx,
         &t,
-        ReminderKind::Manual,
         environment,
         base_url,
         Some(access.user_id),

@@ -5,19 +5,23 @@
       "code": "starter",
       "name": "Starter",
       "monthly_amount_minor": 30000,
-      "description": "For a single shop or a first integration."
+      "description": "For a single shop or a first integration.",
+      "features": []
     },
     {
       "code": "growth",
       "name": "Growth",
       "monthly_amount_minor": 100000,
-      "description": "For businesses with several branches or busy integrations."
+      "description": "For businesses with several branches or busy integrations.",
+      "features": ["custom_message_templates"]
     },
     {
       "code": "scale",
       "name": "Scale",
       "monthly_amount_minor": 300000,
-      "description": "For high-volume businesses and platforms."
+      "description": "For high-volume businesses and platforms.",
+      "features": ["custom_message_templates"]
     }
-  ]
+  ],
+  "_features": "custom_message_templates: the organisation can write its own SMS and email templates (everyone can use Kivanta's default templates)."
 }

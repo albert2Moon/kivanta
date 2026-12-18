@@ -103,6 +103,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/message-previews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview a template as a customer would get it (example values, business
+         *     shown as "Your business"). Nothing is sent.
+         */
+        post: operations["control_message_preview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/message-templates": {
         parameters: {
             query?: never;
@@ -113,7 +133,8 @@ export interface paths {
         /** Every organisation's message templates (at most 500). */
         get: operations["control_message_templates"];
         put?: never;
-        post?: never;
+        /** Add one of Kivanta's default templates, available to every organisation. */
+        post: operations["control_create_message_template"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1475,6 +1496,27 @@ export interface paths {
         patch: operations["organizations_change_member_role"];
         trace?: never;
     };
+    "/v1/organizations/{organization_id}/message-previews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * A message exactly as the customer will get it: text being written, a
+         *     template, or a message Kivanta sends for you (receipt, invoice reminder).
+         *     Placeholders without a value get example values. Nothing is sent.
+         */
+        post: operations["message_preview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/organizations/{organization_id}/message-templates": {
         parameters: {
             query?: never;
@@ -2331,6 +2373,8 @@ export interface components {
             token: string;
             user: components["schemas"]["User"];
         };
+        /** @enum {string} */
+        AutomaticMessage: "payment_receipt" | "invoice_reminder";
         /** @description What a payee is owed in one environment, UGX. */
         Balance: {
             /**
@@ -2568,11 +2612,11 @@ export interface components {
             /** Format: date-time */
             since: string;
         };
-        /** @description A template with the organisation it belongs to. */
+        /** @description A template with the organisation it belongs to (none for Kivanta's defaults). */
         ControlMessageTemplate: components["schemas"]["MessageTemplate"] & {
             /** Format: uuid */
-            organization_id: string;
-            organization_name: string;
+            organization_id?: string | null;
+            organization_name?: string | null;
         };
         ControlPayment: components["schemas"]["Payment"] & {
             /** Format: uuid */
@@ -3188,6 +3232,23 @@ export interface components {
             };
         };
         /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
+        Data_MessagePreview: {
+            /** @description A message as the customer will receive it. */
+            data: {
+                body: string;
+                channel: components["schemas"]["Channel"];
+                /** @description SMS characters (counted as the network counts them). */
+                characters: number;
+                /**
+                 * Format: int32
+                 * @description Credits one message like this uses.
+                 */
+                credits: number;
+                /** @description Email subject. */
+                subject?: string | null;
+            };
+        };
+        /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
         Data_MessageTemplate: {
             data: {
                 body: string;
@@ -3196,6 +3257,8 @@ export interface components {
                 created_at: string;
                 /** Format: uuid */
                 id: string;
+                /** @description Made by Kivanta and available to every organisation (read only). */
+                kivanta_default: boolean;
                 name: string;
                 /** @description Placeholders used in the subject and body, in order of first use. */
                 placeholders: string[];
@@ -3649,6 +3712,18 @@ export interface components {
             };
         };
         /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
+        Data_TemplateLibrary: {
+            /** @description The templates an organisation can use, and whether it can write its own. */
+            data: {
+                /** @description The organisation's plan includes its own templates. */
+                custom_templates: boolean;
+                /** @description Plans that include custom templates, cheapest first. */
+                plans_with_custom_templates: string[];
+                /** @description Kivanta's defaults first, then the organisation's own. */
+                templates: components["schemas"]["MessageTemplate"][];
+            };
+        };
+        /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
         Data_User: {
             /** @description A user account. Never includes the password hash. */
             data: {
@@ -3773,8 +3848,8 @@ export interface components {
         Data_Vec_ControlMessageTemplate: {
             data: (components["schemas"]["MessageTemplate"] & {
                 /** Format: uuid */
-                organization_id: string;
-                organization_name: string;
+                organization_id?: string | null;
+                organization_name?: string | null;
             })[];
         };
         /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
@@ -4005,24 +4080,6 @@ export interface components {
                 recipient: string;
                 source: components["schemas"]["MessageSource"];
                 status: components["schemas"]["MessageStatus"];
-                subject?: string | null;
-                /** Format: date-time */
-                updated_at: string;
-            }[];
-        };
-        /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
-        Data_Vec_MessageTemplate: {
-            data: {
-                body: string;
-                channel: components["schemas"]["Channel"];
-                /** Format: date-time */
-                created_at: string;
-                /** Format: uuid */
-                id: string;
-                name: string;
-                /** @description Placeholders used in the subject and body, in order of first use. */
-                placeholders: string[];
-                /** @description Email subject; absent for SMS. */
                 subject?: string | null;
                 /** Format: date-time */
                 updated_at: string;
@@ -4682,6 +4739,20 @@ export interface components {
             detail?: string | null;
             status: components["schemas"]["MessageStatus"];
         };
+        /** @description A message as the customer will receive it. */
+        MessagePreview: {
+            body: string;
+            channel: components["schemas"]["Channel"];
+            /** @description SMS characters (counted as the network counts them). */
+            characters: number;
+            /**
+             * Format: int32
+             * @description Credits one message like this uses.
+             */
+            credits: number;
+            /** @description Email subject. */
+            subject?: string | null;
+        };
         /** @enum {string} */
         MessageSource: "api" | "dashboard" | "receipt" | "reminder";
         MessageStats: {
@@ -4710,6 +4781,8 @@ export interface components {
             created_at: string;
             /** Format: uuid */
             id: string;
+            /** @description Made by Kivanta and available to every organisation (read only). */
+            kivanta_default: boolean;
             name: string;
             /** @description Placeholders used in the subject and body, in order of first use. */
             placeholders: string[];
@@ -5034,6 +5107,8 @@ export interface components {
         Plan: {
             code: string;
             description: string;
+            /** @description Optional features this plan includes, e.g. `custom_message_templates`. */
+            features?: string[];
             /**
              * Format: int64
              * @description UGX per month, whole shillings.
@@ -5067,6 +5142,22 @@ export interface components {
             in_payout_minor: number;
             /** Format: int64 */
             paid_out_minor: number;
+        };
+        /**
+         * @description What to preview: text being written, a saved template, or one of the
+         *     messages Kivanta sends for the business. Placeholders without a value get
+         *     example values.
+         */
+        PreviewInput: {
+            automatic?: null | components["schemas"]["AutomaticMessage"];
+            body?: string | null;
+            channel?: components["schemas"]["Channel"];
+            subject?: string | null;
+            /** Format: uuid */
+            template_id?: string | null;
+            variables?: {
+                [key: string]: string;
+            };
         };
         Project: {
             /** Format: date-time */
@@ -5536,6 +5627,15 @@ export interface components {
             /** @description True to suspend, false to reactivate/restore. */
             suspended: boolean;
         };
+        /** @description The templates an organisation can use, and whether it can write its own. */
+        TemplateLibrary: {
+            /** @description The organisation's plan includes its own templates. */
+            custom_templates: boolean;
+            /** @description Plans that include custom templates, cheapest first. */
+            plans_with_custom_templates: string[];
+            /** @description Kivanta's defaults first, then the organisation's own. */
+            templates: components["schemas"]["MessageTemplate"][];
+        };
         TokenInput: {
             token: string;
         };
@@ -5899,6 +5999,37 @@ export interface operations {
             };
         };
     };
+    control_message_preview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PreviewInput"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_MessagePreview"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     control_message_templates: {
         parameters: {
             query?: {
@@ -5922,6 +6053,45 @@ export interface operations {
                 };
             };
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    control_create_message_template: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MessageTemplateInput"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_MessageTemplate"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -9122,6 +9292,39 @@ export interface operations {
             };
         };
     };
+    message_preview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organization_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PreviewInput"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_MessagePreview"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     message_templates_list: {
         parameters: {
             query?: never;
@@ -9138,7 +9341,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Data_Vec_MessageTemplate"];
+                    "application/json": components["schemas"]["Data_TemplateLibrary"];
                 };
             };
         };
@@ -9166,6 +9369,7 @@ export interface operations {
                     "application/json": components["schemas"]["Data_MessageTemplate"];
                 };
             };
+            /** @description Name taken, or the plan has no custom templates */
             409: {
                 headers: {
                     [name: string]: unknown;

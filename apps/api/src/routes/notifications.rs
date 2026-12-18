@@ -16,7 +16,9 @@ use kivanta_notifications::{
 };
 use kivanta_payments::{
     credits::{self, BuyBundleInput, CreditPurchase, CreditsOverview, NotificationSettings},
-    message_templates::{self, MessageTemplate, MessageTemplateInput},
+    message_templates::{
+        self, MessagePreview, MessageTemplate, MessageTemplateInput, PreviewInput, TemplateLibrary,
+    },
     project_credits::{self, MoveCreditsInput, ProjectCredits},
 };
 use uuid::Uuid;
@@ -313,12 +315,12 @@ fn form_urlencoded_pairs(body: &[u8]) -> Vec<(String, String)> {
 
 #[utoipa::path(get, operation_id = "message_templates_list", path = "/v1/organizations/{organization_id}/message-templates", tag = "notifications",
     security(("session" = [])), params(("organization_id" = Uuid, Path)),
-    responses((status = 200, body = Data<Vec<MessageTemplate>>)))]
+    responses((status = 200, body = Data<TemplateLibrary>)))]
 pub async fn list_templates(
     State(state): State<AppState>,
     current: CurrentUser,
     Path(organization_id): Path<Uuid>,
-) -> ApiResult<Json<Data<Vec<MessageTemplate>>>> {
+) -> ApiResult<Json<Data<TemplateLibrary>>> {
     let access = access(
         &state,
         &current,
@@ -333,7 +335,7 @@ pub async fn list_templates(
 
 #[utoipa::path(post, operation_id = "message_templates_create", path = "/v1/organizations/{organization_id}/message-templates", tag = "notifications",
     security(("session" = [])), params(("organization_id" = Uuid, Path)), request_body = MessageTemplateInput,
-    responses((status = 201, body = Data<MessageTemplate>), (status = 409, body = ErrorBody), (status = 422, body = ErrorBody)))]
+    responses((status = 201, body = Data<MessageTemplate>), (status = 409, body = ErrorBody, description = "Name taken, or the plan has no custom templates"), (status = 422, body = ErrorBody)))]
 pub async fn create_template(
     State(state): State<AppState>,
     current: CurrentUser,
@@ -435,5 +437,35 @@ pub async fn close_project_credits(
     let access = access(&state, &current, organization_id, Permission::CreditsManage).await?;
     Ok(Data::new(
         project_credits::close(&state.db, &access, project_id, kind, &current.ctx).await?,
+    ))
+}
+
+/// A message exactly as the customer will get it: text being written, a
+/// template, or a message Kivanta sends for you (receipt, invoice reminder).
+/// Placeholders without a value get example values. Nothing is sent.
+#[utoipa::path(post, operation_id = "message_preview", path = "/v1/organizations/{organization_id}/message-previews", tag = "notifications",
+    security(("session" = [])), params(("organization_id" = Uuid, Path)), request_body = PreviewInput,
+    responses((status = 200, body = Data<MessagePreview>), (status = 422, body = ErrorBody)))]
+pub async fn preview_message(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path(organization_id): Path<Uuid>,
+    Json(input): Json<PreviewInput>,
+) -> ApiResult<Json<Data<MessagePreview>>> {
+    let access = access(
+        &state,
+        &current,
+        organization_id,
+        Permission::NotificationsRead,
+    )
+    .await?;
+    Ok(Data::new(
+        message_templates::preview(
+            &state.db,
+            Some(access.organization_id),
+            input,
+            &state.config.app_base_url,
+        )
+        .await?,
     ))
 }

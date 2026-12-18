@@ -10,7 +10,8 @@ use kivanta_payments::{
     },
     engine::PaymentDetail,
     message_templates::{
-        self, ControlMessageTemplate, ControlTemplateFilter, MessageTemplate, MessageTemplateInput,
+        self, ControlMessageTemplate, ControlTemplateFilter, MessagePreview, MessageTemplate,
+        MessageTemplateInput, PreviewInput,
     },
     provider_credentials::{self, ConnectionCheck, CredentialProvider, SaveCredentialsInput},
 };
@@ -462,4 +463,35 @@ pub async fn delete_message_template(
     message_templates::control_delete(&state.db, current.user.id, template_id, &current.ctx)
         .await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Add one of Kivanta's default templates, available to every organisation.
+#[utoipa::path(post, operation_id = "control_create_message_template", path = "/v1/admin/message-templates", tag = "admin",
+    security(("session" = [])), request_body = MessageTemplateInput,
+    responses((status = 201, body = Data<MessageTemplate>), (status = 409, body = ErrorBody), (status = 422, body = ErrorBody)))]
+pub async fn create_message_template(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Json(input): Json<MessageTemplateInput>,
+) -> ApiResult<(StatusCode, Json<Data<MessageTemplate>>)> {
+    platform(&state, &current, PlatformPermission::OrganizationsManage).await?;
+    let row =
+        message_templates::control_create(&state.db, current.user.id, input, &current.ctx).await?;
+    Ok((StatusCode::CREATED, Data::new(row)))
+}
+
+/// Preview a template as a customer would get it (example values, business
+/// shown as "Your business"). Nothing is sent.
+#[utoipa::path(post, operation_id = "control_message_preview", path = "/v1/admin/message-previews", tag = "admin",
+    security(("session" = [])), request_body = PreviewInput,
+    responses((status = 200, body = Data<MessagePreview>), (status = 422, body = ErrorBody)))]
+pub async fn preview_message(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Json(input): Json<PreviewInput>,
+) -> ApiResult<Json<Data<MessagePreview>>> {
+    platform(&state, &current, PlatformPermission::OrganizationsRead).await?;
+    Ok(Data::new(
+        message_templates::preview(&state.db, None, input, &state.config.app_base_url).await?,
+    ))
 }

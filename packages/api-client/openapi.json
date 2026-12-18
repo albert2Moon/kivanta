@@ -311,6 +311,52 @@
         ]
       }
     },
+    "/v1/admin/message-previews": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Preview a template as a customer would get it (example values, business\nshown as \"Your business\"). Nothing is sent.",
+        "operationId": "control_message_preview",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PreviewInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_MessagePreview"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/v1/admin/message-templates": {
       "get": {
         "tags": [
@@ -357,6 +403,60 @@
             }
           },
           "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Add one of Kivanta's default templates, available to every organisation.",
+        "operationId": "control_create_message_template",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MessageTemplateInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_MessageTemplate"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
             "description": "",
             "content": {
               "application/json": {
@@ -5385,6 +5485,63 @@
         ]
       }
     },
+    "/v1/organizations/{organization_id}/message-previews": {
+      "post": {
+        "tags": [
+          "notifications"
+        ],
+        "summary": "A message exactly as the customer will get it: text being written, a\ntemplate, or a message Kivanta sends for you (receipt, invoice reminder).\nPlaceholders without a value get example values. Nothing is sent.",
+        "operationId": "message_preview",
+        "parameters": [
+          {
+            "name": "organization_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PreviewInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_MessagePreview"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/v1/organizations/{organization_id}/message-templates": {
       "get": {
         "tags": [
@@ -5408,7 +5565,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Data_Vec_MessageTemplate"
+                  "$ref": "#/components/schemas/Data_TemplateLibrary"
                 }
               }
             }
@@ -5458,7 +5615,7 @@
             }
           },
           "409": {
-            "description": "",
+            "description": "Name taken, or the plan has no custom templates",
             "content": {
               "application/json": {
                 "schema": {
@@ -9275,6 +9432,13 @@
           }
         }
       },
+      "AutomaticMessage": {
+        "type": "string",
+        "enum": [
+          "payment_receipt",
+          "invoice_reminder"
+        ]
+      },
       "Balance": {
         "type": "object",
         "description": "What a payee is owed in one environment, UGX.",
@@ -9958,22 +10122,24 @@
           },
           {
             "type": "object",
-            "required": [
-              "organization_id",
-              "organization_name"
-            ],
             "properties": {
               "organization_id": {
-                "type": "string",
+                "type": [
+                  "string",
+                  "null"
+                ],
                 "format": "uuid"
               },
               "organization_name": {
-                "type": "string"
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             }
           }
         ],
-        "description": "A template with the organisation it belongs to."
+        "description": "A template with the organisation it belongs to (none for Kivanta's defaults)."
       },
       "ControlPayment": {
         "allOf": [
@@ -11893,6 +12059,50 @@
           }
         }
       },
+      "Data_MessagePreview": {
+        "type": "object",
+        "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "description": "A message as the customer will receive it.",
+            "required": [
+              "channel",
+              "body",
+              "credits",
+              "characters"
+            ],
+            "properties": {
+              "body": {
+                "type": "string"
+              },
+              "channel": {
+                "$ref": "#/components/schemas/Channel"
+              },
+              "characters": {
+                "type": "integer",
+                "description": "SMS characters (counted as the network counts them).",
+                "minimum": 0
+              },
+              "credits": {
+                "type": "integer",
+                "format": "int32",
+                "description": "Credits one message like this uses."
+              },
+              "subject": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Email subject."
+              }
+            }
+          }
+        }
+      },
       "Data_MessageTemplate": {
         "type": "object",
         "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
@@ -11907,6 +12117,7 @@
               "name",
               "channel",
               "body",
+              "kivanta_default",
               "placeholders",
               "created_at",
               "updated_at"
@@ -11925,6 +12136,10 @@
               "id": {
                 "type": "string",
                 "format": "uuid"
+              },
+              "kivanta_default": {
+                "type": "boolean",
+                "description": "Made by Kivanta and available to every organisation (read only)."
               },
               "name": {
                 "type": "string"
@@ -13327,6 +13542,44 @@
           }
         }
       },
+      "Data_TemplateLibrary": {
+        "type": "object",
+        "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "description": "The templates an organisation can use, and whether it can write its own.",
+            "required": [
+              "templates",
+              "custom_templates",
+              "plans_with_custom_templates"
+            ],
+            "properties": {
+              "custom_templates": {
+                "type": "boolean",
+                "description": "The organisation's plan includes its own templates."
+              },
+              "plans_with_custom_templates": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Plans that include custom templates, cheapest first."
+              },
+              "templates": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/MessageTemplate"
+                },
+                "description": "Kivanta's defaults first, then the organisation's own."
+              }
+            }
+          }
+        }
+      },
       "Data_User": {
         "type": "object",
         "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
@@ -13735,22 +13988,24 @@
                 },
                 {
                   "type": "object",
-                  "required": [
-                    "organization_id",
-                    "organization_name"
-                  ],
                   "properties": {
                     "organization_id": {
-                      "type": "string",
+                      "type": [
+                        "string",
+                        "null"
+                      ],
                       "format": "uuid"
                     },
                     "organization_name": {
-                      "type": "string"
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     }
                   }
                 }
               ],
-              "description": "A template with the organisation it belongs to."
+              "description": "A template with the organisation it belongs to (none for Kivanta's defaults)."
             }
           }
         }
@@ -14494,67 +14749,6 @@
                     "string",
                     "null"
                   ]
-                },
-                "updated_at": {
-                  "type": "string",
-                  "format": "date-time"
-                }
-              }
-            }
-          }
-        }
-      },
-      "Data_Vec_MessageTemplate": {
-        "type": "object",
-        "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
-        "required": [
-          "data"
-        ],
-        "properties": {
-          "data": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "required": [
-                "id",
-                "name",
-                "channel",
-                "body",
-                "placeholders",
-                "created_at",
-                "updated_at"
-              ],
-              "properties": {
-                "body": {
-                  "type": "string"
-                },
-                "channel": {
-                  "$ref": "#/components/schemas/Channel"
-                },
-                "created_at": {
-                  "type": "string",
-                  "format": "date-time"
-                },
-                "id": {
-                  "type": "string",
-                  "format": "uuid"
-                },
-                "name": {
-                  "type": "string"
-                },
-                "placeholders": {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  },
-                  "description": "Placeholders used in the subject and body, in order of first use."
-                },
-                "subject": {
-                  "type": [
-                    "string",
-                    "null"
-                  ],
-                  "description": "Email subject; absent for SMS."
                 },
                 "updated_at": {
                   "type": "string",
@@ -16679,6 +16873,41 @@
           }
         }
       },
+      "MessagePreview": {
+        "type": "object",
+        "description": "A message as the customer will receive it.",
+        "required": [
+          "channel",
+          "body",
+          "credits",
+          "characters"
+        ],
+        "properties": {
+          "body": {
+            "type": "string"
+          },
+          "channel": {
+            "$ref": "#/components/schemas/Channel"
+          },
+          "characters": {
+            "type": "integer",
+            "description": "SMS characters (counted as the network counts them).",
+            "minimum": 0
+          },
+          "credits": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Credits one message like this uses."
+          },
+          "subject": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Email subject."
+          }
+        }
+      },
       "MessageSource": {
         "type": "string",
         "enum": [
@@ -16745,6 +16974,7 @@
           "name",
           "channel",
           "body",
+          "kivanta_default",
           "placeholders",
           "created_at",
           "updated_at"
@@ -16763,6 +16993,10 @@
           "id": {
             "type": "string",
             "format": "uuid"
+          },
+          "kivanta_default": {
+            "type": "boolean",
+            "description": "Made by Kivanta and available to every organisation (read only)."
           },
           "name": {
             "type": "string"
@@ -17765,6 +17999,13 @@
           "description": {
             "type": "string"
           },
+          "features": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Optional features this plan includes, e.g. `custom_message_templates`."
+          },
           "monthly_amount_minor": {
             "type": "integer",
             "format": "int64",
@@ -17850,6 +18091,53 @@
           "paid_out_minor": {
             "type": "integer",
             "format": "int64"
+          }
+        }
+      },
+      "PreviewInput": {
+        "type": "object",
+        "description": "What to preview: text being written, a saved template, or one of the\nmessages Kivanta sends for the business. Placeholders without a value get\nexample values.",
+        "properties": {
+          "automatic": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/AutomaticMessage"
+              }
+            ]
+          },
+          "body": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "channel": {
+            "$ref": "#/components/schemas/Channel"
+          },
+          "subject": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "template_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "variables": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
           }
         }
       },
@@ -19227,6 +19515,35 @@
           "suspended": {
             "type": "boolean",
             "description": "True to suspend, false to reactivate/restore."
+          }
+        }
+      },
+      "TemplateLibrary": {
+        "type": "object",
+        "description": "The templates an organisation can use, and whether it can write its own.",
+        "required": [
+          "templates",
+          "custom_templates",
+          "plans_with_custom_templates"
+        ],
+        "properties": {
+          "custom_templates": {
+            "type": "boolean",
+            "description": "The organisation's plan includes its own templates."
+          },
+          "plans_with_custom_templates": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Plans that include custom templates, cheapest first."
+          },
+          "templates": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MessageTemplate"
+            },
+            "description": "Kivanta's defaults first, then the organisation's own."
           }
         }
       },

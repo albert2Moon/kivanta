@@ -53,6 +53,7 @@ import {
   useSendMessage,
   useUpdateNotificationSettings,
 } from "@/features/notifications/queries";
+import { MessagePreviewPanel } from "@/features/notifications/message-preview";
 import { TemplatesCard } from "@/features/notifications/templates-card";
 import { useActiveMembership, useCan } from "@/features/organizations/org-context";
 import { formatDateTime } from "@/lib/format";
@@ -82,22 +83,17 @@ function segments(body: string): number {
   return len <= single ? 1 : Math.ceil(len / multi);
 }
 
-/** Fills {{placeholders}} for the preview; empty values show the placeholder. */
-function fill(text: string, values: Record<string, string>): string {
-  return text.replace(/\{\{\s*([a-z][a-z0-9_]*)\s*\}\}/g, (whole, name: string) =>
-    values[name]?.trim() ? values[name].trim() : whole,
-  );
-}
-
 export function MessagesView({
   title,
   description,
   creditsHref,
+  billingHref,
   showReceipts,
 }: {
   title: string;
   description: string;
   creditsHref: Route;
+  billingHref: Route;
   showReceipts: boolean;
 }) {
   const { organization } = useActiveMembership();
@@ -162,7 +158,7 @@ export function MessagesView({
       />
       {showReceipts ? <ReceiptSettings creditsHref={creditsHref} /> : null}
       {showReceipts ? <ReminderSettings /> : null}
-      <TemplatesCard />
+      <TemplatesCard billingHref={billingHref} />
       {messages.isPending ? (
         <Skeleton className="h-32" />
       ) : messages.isError ? (
@@ -219,27 +215,34 @@ function ReceiptSettings({ creditsHref }: { creditsHref: Route }) {
           </Link>
         </CardDescription>
       </CardHeader>
-      <CardContent className="flex items-center justify-between gap-4">
-        {settings.isPending ? (
-          <Skeleton className="h-6 w-24" />
-        ) : (
-          <StatusText tone={on ? "on" : "off"}>{on ? "On" : "Off"}</StatusText>
-        )}
-        <Button
-          variant="outline"
-          disabled={!canManage || settings.isPending || update.isPending}
-          onClick={async () => {
-            try {
-              await update.mutateAsync({ ...settings.data!, sms_receipts: !on });
-              toast.success(on ? "Receipts turned off" : "Receipts turned on");
-            } catch (err) {
-              toast.error(err instanceof Error ? err.message : "Couldn't save the setting.");
-            }
-          }}
-        >
-          {update.isPending ? <Spinner data-icon="inline-start" /> : null}
-          {on ? "Turn off" : "Turn on"}
-        </Button>
+      <CardContent className="grid gap-4">
+        <div className="flex items-center justify-between gap-4">
+          {settings.isPending ? (
+            <Skeleton className="h-6 w-24" />
+          ) : (
+            <StatusText tone={on ? "on" : "off"}>{on ? "On" : "Off"}</StatusText>
+          )}
+          <Button
+            variant="outline"
+            disabled={!canManage || settings.isPending || update.isPending}
+            onClick={async () => {
+              try {
+                await update.mutateAsync({ ...settings.data!, sms_receipts: !on });
+                toast.success(on ? "Receipts turned off" : "Receipts turned on");
+              } catch (err) {
+                toast.error(err instanceof Error ? err.message : "Couldn't save the setting.");
+              }
+            }}
+          >
+            {update.isPending ? <Spinner data-icon="inline-start" /> : null}
+            {on ? "Turn off" : "Turn on"}
+          </Button>
+        </div>
+        <MessagePreviewPanel
+          scope={{ organizationId: organization.id }}
+          request={{ automatic: "payment_receipt" }}
+          note="Shown for a UGX 25,000 payment; the real amount and reference are used."
+        />
       </CardContent>
     </Card>
   );
@@ -252,7 +255,7 @@ function ReminderSettings() {
   const { organization } = useActiveMembership();
   const canManage = useCan("notifications.manage");
   const settings = useNotificationSettings(organization.id);
-  const templates = useMessageTemplates(organization.id).data ?? [];
+  const templates = useMessageTemplates(organization.id).data?.templates ?? [];
   const update = useUpdateNotificationSettings(organization.id);
   const on = settings.data?.invoice_reminders ?? false;
   const templateId = settings.data?.invoice_reminder_template_id ?? NO_TEMPLATE;
@@ -313,7 +316,7 @@ function ReminderSettings() {
               { value: NO_TEMPLATE, label: "Kivanta's standard wording" },
               ...templates.map((t) => ({
                 value: t.id,
-                label: `${t.name} (${t.channel === "sms" ? "SMS" : "Email"})`,
+                label: `${t.name} (${t.channel === "sms" ? "SMS" : "Email"}${t.kivanta_default ? ", Kivanta" : ""})`,
               })),
             ]}
           />
@@ -323,6 +326,14 @@ function ReminderSettings() {
             matches the customer&apos;s contact; otherwise the standard wording is sent.
           </FieldDescription>
         </Field>
+        <MessagePreviewPanel
+          scope={{ organizationId: organization.id }}
+          request={{
+            automatic: "invoice_reminder",
+            channel: templates.find((t) => t.id === templateId)?.channel ?? "sms",
+          }}
+          note="Shown for an example invoice; each reminder uses the real invoice's details."
+        />
       </CardContent>
     </Card>
   );
@@ -332,7 +343,7 @@ function SendDialog({ creditsHref, onClose }: { creditsHref: Route; onClose: () 
   const { organization } = useActiveMembership();
   const credits = useCredits(organization.id).data?.balances;
   const send = useSendMessage(organization.id);
-  const templates = useMessageTemplates(organization.id).data ?? [];
+  const templates = useMessageTemplates(organization.id).data?.templates ?? [];
   const [form, setForm] = useState({ channel: "sms", to: "", subject: "", body: "" });
   const [templateId, setTemplateId] = useState("none");
   const [variables, setVariables] = useState<Record<string, string>>({});
@@ -340,8 +351,7 @@ function SendDialog({ creditsHref, onClose }: { creditsHref: Route; onClose: () 
   const sms = form.channel === "sms";
   const choices = templates.filter((t) => t.channel === form.channel);
   const template = choices.find((t) => t.id === templateId) ?? null;
-  const text = template ? fill(template.body, variables) : form.body;
-  const cost = sms ? segments(text.trim()) : 1;
+  const cost = sms ? segments(form.body.trim()) : 1;
   const balance = credits ? (sms ? credits.sms : credits.email) : null;
 
   const submit = async (e: React.FormEvent) => {
@@ -450,20 +460,11 @@ function SendDialog({ creditsHref, onClose }: { creditsHref: Route; onClose: () 
                     />
                   </Field>
                 ))}
-                <Field>
-                  <FieldLabel>Preview</FieldLabel>
-                  <p className="whitespace-pre-wrap rounded-md border border-border p-3 text-body">
-                    {template.subject ? (
-                      <span className="mb-2 block font-medium">
-                        {fill(template.subject, variables)}
-                      </span>
-                    ) : null}
-                    {text}
-                  </p>
-                  <FieldDescription>
-                    Uses {cost} {sms ? "SMS" : "email"} credit{cost === 1 ? "" : "s"}.
-                  </FieldDescription>
-                </Field>
+                <MessagePreviewPanel
+                  scope={{ organizationId: organization.id }}
+                  request={{ template_id: template.id, variables }}
+                  note="Empty fields show example values here; fill them all to send."
+                />
               </>
             ) : null}
             {sms || template ? null : (
@@ -492,6 +493,20 @@ function SendDialog({ creditsHref, onClose }: { creditsHref: Route; onClose: () 
                   {sms ? " One credit per 160 characters (70 with emoji or accents)." : ""}
                 </FieldDescription>
               </Field>
+            )}
+            {template ? null : (
+              <MessagePreviewPanel
+                scope={{ organizationId: organization.id }}
+                request={
+                  form.body.trim()
+                    ? {
+                        channel: sms ? "sms" : "email",
+                        subject: sms ? undefined : form.subject || "(no subject)",
+                        body: form.body,
+                      }
+                    : null
+                }
+              />
             )}
             <DialogFooter>
               <Button type="button" variant="outline" onClick={onClose}>

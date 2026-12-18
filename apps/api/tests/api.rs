@@ -6182,6 +6182,20 @@ async fn message_templates_fill_placeholders(pool: PgPool) {
     .execute(&pool)
     .await
     .expect("credits");
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        &format!("{base}/message-templates"),
+        Some(&owner),
+        Some(json!({ "name": "Mine", "channel": "sms", "body": "Hi" })),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::CONFLICT,
+        "no plan with custom templates: {body}"
+    );
+    subscribe(&pool, &org, "growth").await;
 
     // Bad text and wrong subject use are refused.
     for bad in [
@@ -6314,7 +6328,7 @@ async fn message_templates_fill_placeholders(pool: PgPool) {
         None,
     )
     .await;
-    assert_eq!(body["data"], json!([]));
+    assert_eq!(body["data"]["templates"], json!([]));
     let (status, _) = call(
         &app,
         Method::POST,
@@ -6466,6 +6480,7 @@ async fn control_edits_message_templates(pool: PgPool) {
     let (owner, org) = business(&app, "shop@example.com", "Shop").await;
     let admin = staff(&app, &pool, "admin@example.com", "platform_super_admin").await;
     let support = staff(&app, &pool, "support@example.com", "platform_support").await;
+    subscribe(&pool, &org, "scale").await;
     let (_, body) = call(
         &app,
         Method::POST,
@@ -6524,7 +6539,7 @@ async fn control_edits_message_templates(pool: PgPool) {
         None,
     )
     .await;
-    assert_eq!(body["data"][0]["body"], "Hello {{name}}");
+    assert_eq!(body["data"]["templates"][0]["body"], "Hello {{name}}");
     let audited: i64 = sqlx::query_scalar("SELECT count(*) FROM audit_logs WHERE action = 'message_template.updated' AND organization_id = $1::uuid")
         .bind(&org)
         .fetch_one(&pool)
@@ -6701,5 +6716,193 @@ async fn project_credits_are_set_aside_and_refunded_to_their_pool(pool: PgPool) 
     assert!(
         reasons.contains(&"allocate") && reasons.contains(&"return"),
         "{reasons:?}"
+    );
+}
+
+/// Puts the organisation on a plan (as its first member).
+async fn subscribe(pool: &PgPool, org: &str, plan: &str) {
+    sqlx::query(
+        "INSERT INTO subscriptions (organization_id, plan_code, updated_by)
+         SELECT $1::uuid, $2, user_id FROM organization_members WHERE organization_id = $1::uuid LIMIT 1",
+    )
+    .bind(org)
+    .bind(plan)
+    .execute(pool)
+    .await
+    .expect("subscription");
+}
+
+#[sqlx::test(migrator = "kivanta_database::MIGRATOR")]
+async fn kivanta_default_templates_and_previews(pool: PgPool) {
+    let app = app(pool.clone());
+    let (owner, org) = business(&app, "shop@example.com", "Shop").await;
+    let admin = staff(&app, &pool, "admin@example.com", "platform_super_admin").await;
+    let base = format!("/v1/organizations/{org}");
+
+    // Staff add a default; the business (no plan) can use it but not change it.
+    let default = json!({ "name": "Payment due", "channel": "sms",
+        "body": "Hello {{customer_name}}, {{business}} is waiting for UGX {{amount}}. {{pay_link}}" });
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        "/v1/admin/message-templates",
+        Some(&owner),
+        Some(default.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "staff only");
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        "/v1/admin/message-templates",
+        Some(&admin),
+        Some(default),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    assert_eq!(body["data"]["kivanta_default"], true);
+    let id = body["data"]["id"].as_str().expect("id").to_owned();
+
+    let (_, body) = call(
+        &app,
+        Method::GET,
+        &format!("{base}/message-templates"),
+        Some(&owner),
+        None,
+    )
+    .await;
+    assert_eq!(body["data"]["custom_templates"], false, "{body}");
+    assert_eq!(
+        body["data"]["plans_with_custom_templates"],
+        json!(["Growth", "Scale"])
+    );
+    assert_eq!(body["data"]["templates"][0]["id"], json!(id));
+    let (status, _) = call(
+        &app,
+        Method::PUT,
+        &format!("{base}/message-templates/{id}"),
+        Some(&owner),
+        Some(json!({ "name": "Mine", "channel": "sms", "body": "x" })),
+    )
+    .await;
+    assert_ne!(
+        status,
+        StatusCode::OK,
+        "defaults are read only for businesses"
+    );
+    let (status, _) = call(
+        &app,
+        Method::DELETE,
+        &format!("{base}/message-templates/{id}"),
+        Some(&owner),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    // Previews: example values fill the gaps; given values win.
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        &format!("{base}/message-previews"),
+        Some(&owner),
+        Some(json!({ "template_id": id, "variables": { "customer_name": "Jane" } })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        body["data"]["body"],
+        "Hello Jane, Shop is waiting for UGX 25,000. http://localhost:3000/pay/example"
+    );
+    assert_eq!(body["data"]["credits"], 1);
+    let (_, body) = call(
+        &app,
+        Method::POST,
+        &format!("{base}/message-previews"),
+        Some(&owner),
+        Some(json!({ "channel": "sms", "body": format!("{{{{x}}}} {}", "a".repeat(200)) })),
+    )
+    .await;
+    assert!(
+        body["data"]["body"]
+            .as_str()
+            .expect("body")
+            .starts_with("[x] "),
+        "{body}"
+    );
+    assert_eq!(body["data"]["credits"], 2);
+    let (_, body) = call(
+        &app,
+        Method::POST,
+        &format!("{base}/message-previews"),
+        Some(&owner),
+        Some(json!({ "automatic": "payment_receipt" })),
+    )
+    .await;
+    assert!(
+        body["data"]["body"]
+            .as_str()
+            .expect("body")
+            .starts_with("Shop: payment of UGX 25,000"),
+        "{body}"
+    );
+    let (_, body) = call(
+        &app,
+        Method::POST,
+        &format!("{base}/message-previews"),
+        Some(&owner),
+        Some(json!({ "automatic": "invoice_reminder", "channel": "email" })),
+    )
+    .await;
+    assert_eq!(
+        body["data"]["subject"], "Invoice INV-0042 from Shop",
+        "{body}"
+    );
+    // The business can pick the default for reminders; the preview then uses it.
+    let (status, _) = call(&app, Method::PUT, &format!("{base}/notification-settings"), Some(&owner),
+        Some(json!({ "sms_receipts": false, "invoice_reminders": true, "invoice_reminder_template_id": id }))).await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, body) = call(
+        &app,
+        Method::POST,
+        &format!("{base}/message-previews"),
+        Some(&owner),
+        Some(json!({ "automatic": "invoice_reminder", "channel": "sms" })),
+    )
+    .await;
+    assert!(
+        body["data"]["body"]
+            .as_str()
+            .expect("body")
+            .starts_with("Hello Nakato Grace"),
+        "{body}"
+    );
+
+    // Sending with the default works without a plan.
+    sqlx::query("INSERT INTO credit_accounts (organization_id, environment, kind, balance) VALUES ($1::uuid, 'sandbox', 'sms', 5)")
+        .bind(&org)
+        .execute(&pool)
+        .await
+        .expect("credits");
+    let (status, body) = call(&app, Method::POST, &format!("{base}/messages"), Some(&owner),
+        Some(json!({ "channel": "sms", "to": "0772123456", "template_id": id,
+            "variables": { "customer_name": "Jane", "business": "Shop", "amount": "5,000", "pay_link": "https://x" } }))).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+
+    // Control previews show "Your business".
+    let (_, body) = call(
+        &app,
+        Method::POST,
+        "/v1/admin/message-previews",
+        Some(&admin),
+        Some(json!({ "template_id": id })),
+    )
+    .await;
+    assert!(
+        body["data"]["body"]
+            .as_str()
+            .expect("body")
+            .contains("Your business"),
+        "{body}"
     );
 }

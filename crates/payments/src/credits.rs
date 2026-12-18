@@ -304,7 +304,8 @@ pub async fn update_settings(
     if let Some(id) = input.invoice_reminder_template_id {
         let ok: bool = sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM message_templates
-              WHERE id = $1 AND organization_id = $2 AND deleted_at IS NULL)",
+              WHERE id = $1 AND (organization_id = $2 OR organization_id IS NULL)
+                AND deleted_at IS NULL)",
         )
         .bind(id)
         .bind(access.organization_id)

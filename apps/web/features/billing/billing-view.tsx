@@ -247,6 +247,12 @@ export function BillingView({ settingsHref }: { settingsHref: Route }) {
                   <Amount value={plan.monthly_amount_minor} size="heading" />
                   <span className="text-ui text-muted-foreground"> per month</span>
                 </div>
+                <ul className="grid gap-1 text-ui">
+                  <li>Kivanta&apos;s SMS and email templates</li>
+                  {plan.features?.includes("custom_message_templates") ? (
+                    <li>Your own message templates</li>
+                  ) : null}
+                </ul>
                 {active === plan.code ? (
                   <StatusText tone="on">Your plan</StatusText>
                 ) : (

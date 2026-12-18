@@ -10,6 +10,7 @@ export default function Page() {
       title="Notifications"
       description="SMS receipts for your customers and messages you send them, with delivery status for each."
       creditsHref="/dashboard/business/credits"
+      billingHref="/dashboard/business/billing"
       showReceipts
     />
   );
