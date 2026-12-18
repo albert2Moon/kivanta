@@ -39,6 +39,8 @@ text_enum! {
         CreditsManage => "credits.manage",
         BillingRead => "billing.read",
         BillingManage => "billing.manage",
+        PayoutsRead => "payouts.read",
+        PayoutsManage => "payouts.manage",
         VerificationSubmit => "verification.submit",
         AuditRead => "audit.read",
     }

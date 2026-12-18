@@ -23,8 +23,8 @@ use tokio::sync::Mutex;
 use uuid::Uuid;
 
 use crate::{
-    CollectionAccepted, CollectionRequest, MobileMoneyProvider, ProviderError, ProviderId,
-    ProviderOutcome, VerifiedCallback,
+    AccountHolder, CollectionAccepted, CollectionRequest, MobileMoneyProvider, Msisdn,
+    ProviderError, ProviderId, ProviderOutcome, VerifiedCallback,
 };
 
 pub const SANDBOX_BASE_URL: &str = "https://sandbox.momodeveloper.mtn.com";
@@ -102,6 +102,21 @@ struct StatusResponse {
 #[serde(rename_all = "camelCase")]
 struct CallbackBody {
     external_id: String,
+}
+
+#[derive(Deserialize)]
+struct ActiveResponse {
+    result: bool,
+}
+
+#[derive(Deserialize)]
+struct BasicUserInfo {
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
+    given_name: Option<String>,
+    #[serde(default)]
+    family_name: Option<String>,
 }
 
 #[derive(Deserialize, Default)]
@@ -307,6 +322,66 @@ impl MobileMoneyProvider for MtnMomoAdapter {
             "PENDING" | "CREATED" | "ONGOING" => ProviderOutcome::Pending,
             _ => ProviderOutcome::Unknown,
         })
+    }
+
+    async fn account_holder(
+        &self,
+        msisdn: &Msisdn,
+    ) -> Result<Option<AccountHolder>, ProviderError> {
+        let number = msisdn.as_str();
+        let get = |path: String| {
+            move |token: &str| {
+                self.http
+                    .get(self.url(&path))
+                    .bearer_auth(token)
+                    .header("X-Target-Environment", &self.config.target_environment)
+                    .header("Ocp-Apim-Subscription-Key", &self.config.subscription_key)
+            }
+        };
+        let res = self
+            .send(get(format!(
+                "/collection/v1_0/accountholder/msisdn/{number}/active"
+            )))
+            .await?;
+        match res.status() {
+            StatusCode::OK => {}
+            StatusCode::NOT_FOUND => return Ok(None),
+            _ => return Err(Self::rejected(res).await),
+        }
+        let active: ActiveResponse = res.json().await.map_err(transport)?;
+        if !active.result {
+            return Ok(None);
+        }
+        let res = self
+            .send(get(format!(
+                "/collection/v1_0/accountholder/msisdn/{number}/basicuserinfo"
+            )))
+            .await?;
+        match res.status() {
+            StatusCode::OK => {}
+            StatusCode::NOT_FOUND => return Ok(None),
+            _ => return Err(Self::rejected(res).await),
+        }
+        let info: BasicUserInfo = res.json().await.map_err(transport)?;
+        let name = info
+            .name
+            .filter(|n| !n.trim().is_empty())
+            .unwrap_or_else(|| {
+                format!(
+                    "{} {}",
+                    info.given_name.unwrap_or_default(),
+                    info.family_name.unwrap_or_default()
+                )
+            })
+            .trim()
+            .to_owned();
+        Ok(Some(AccountHolder {
+            name: if name.is_empty() {
+                "Name not provided by MTN".into()
+            } else {
+                name
+            },
+        }))
     }
 
     fn verify_callback(

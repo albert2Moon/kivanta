@@ -80,7 +80,13 @@ impl Registry {
         );
         handlers.insert(
             topics::BILLING_REMINDER_DUE,
-            Arc::new(SendBillingReminder { mailer }),
+            Arc::new(SendBillingReminder {
+                mailer: mailer.clone(),
+            }),
+        );
+        handlers.insert(
+            topics::PAYOUT_ACCOUNT_CHANGED,
+            Arc::new(SendPayoutAccountChanged { mailer }),
         );
         Ok(Self { handlers })
     }
@@ -328,6 +334,58 @@ impl Handler for SendBillingReminder {
             self.mailer.sender.send_email(&message).await?;
         }
         tracing::info!(recipients = details.recipients.len(), kind = %kind, "billing reminder emailed");
+        Ok(())
+    }
+}
+
+/// Tells every owner that the payout number was set or changed.
+struct SendPayoutAccountChanged {
+    mailer: Arc<Mailer>,
+}
+
+#[async_trait]
+impl Handler for SendPayoutAccountChanged {
+    async fn handle(&self, event: &ClaimedEvent) -> anyhow::Result<()> {
+        let id: Uuid = event
+            .payload
+            .get("payout_account_id")
+            .and_then(|v| v.as_str())
+            .and_then(|v| v.parse().ok())
+            .context("payload.payout_account_id missing")?;
+        let Some(d) =
+            kivanta_payments::payout_accounts::change_email(&self.mailer.pool, id).await?
+        else {
+            return Ok(());
+        };
+        let section = if d.organization_kind == "business" {
+            "business"
+        } else {
+            "developer"
+        };
+        let link = format!("{}/dashboard/{section}/balance", self.mailer.base_url);
+        let payee = match &d.project_name {
+            Some(project) => format!("{project} ({})", d.organization_name),
+            None => d.organization_name.clone(),
+        };
+        let pending = d.status == kivanta_payments::payout_accounts::PayoutAccountStatus::Pending;
+        // East Africa Time is UTC+3 all year.
+        let when = (d.activates_at + chrono::Duration::hours(3))
+            .format("%-d %b %Y, %H:%M EAT")
+            .to_string();
+        let change = emails::PayoutNumberChange {
+            payee: &payee,
+            number: &d.number,
+            account_name: &d.account_name,
+            takes_effect: if pending { Some(when.as_str()) } else { None },
+        };
+        for (email, name) in &d.recipients {
+            let message = emails::payout_number_changed(&Recipient { email, name }, &change, &link);
+            self.mailer.sender.send_email(&message).await?;
+        }
+        tracing::info!(
+            recipients = d.recipients.len(),
+            "payout number change emailed"
+        );
         Ok(())
     }
 }

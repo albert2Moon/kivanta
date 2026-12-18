@@ -172,6 +172,13 @@ pub struct PaymentRow {
     updated_at: DateTime<Utc>,
 }
 
+impl PaymentRow {
+    /// Amount in minor units.
+    pub fn amount(&self) -> i64 {
+        self.amount_minor
+    }
+}
+
 pub const COLUMNS: &str = "id, organization_id, project_id, environment, source, branch_id, payment_link_id, request_hash, amount_minor, \
     payer_msisdn, description, provider, status, provider_reference, failure_reason, \
     dispatch_attempts, expires_at, completed_at, created_at, updated_at";
@@ -515,6 +522,8 @@ async fn transition(
         crate::invoices::settle(&mut tx, link_id, updated.id).await?;
     }
     if to == PaymentStatus::Succeeded {
+        // What the payee is owed, held until it can be paid out.
+        crate::settlement::record_collection(&mut tx, &updated).await?;
         match updated.source {
             PaymentSource::Bundle => crate::credits::grant(&mut tx, updated.id).await?,
             PaymentSource::Billing => crate::billing::settle(&mut tx, updated.id).await?,

@@ -260,7 +260,7 @@ function MoneyAndQuestions() {
     },
     {
       q: "How do I receive the money?",
-      a: "Customers pay with MTN Mobile Money or Airtel Money, and payments go to your business. We'll confirm the settlement details for your account before you go live.",
+      a: "Customers pay with mobile money. Kivanta holds each payment for 24 to 48 hours, then pays it out to the MTN Mobile Money number you choose, minus our fee. You can see every payment and when it becomes available on your Balance page.",
     },
     {
       q: "What does it cost?",
@@ -279,11 +279,11 @@ function MoneyAndQuestions() {
       <div className={`${container} grid gap-10 lg:grid-cols-[1fr_1.3fr]`}>
         <div>
           <h2 id="money-title" className="text-title">
-            Your money goes to your business
+            Your money, paid out to your number
           </h2>
           <p className="mt-3 max-w-prose text-body text-muted-foreground">
-            Kivanta isn&apos;t a wallet. Payments settle to your business, and every one has a
-            record you can check and download.
+            Payments are held for 24 to 48 hours, then paid out to your MTN Mobile Money number.
+            Every payment has a record you can check and download.
           </p>
         </div>
         <Accordion defaultValue={[faq[0]!.q]}>

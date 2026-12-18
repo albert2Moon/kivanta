@@ -2841,6 +2841,16 @@ impl kivanta_providers::MobileMoneyProvider for FakeProvider {
             provider_reference: request.reference.clone(),
         })
     }
+    async fn account_holder(
+        &self,
+        msisdn: &kivanta_providers::Msisdn,
+    ) -> Result<Option<kivanta_providers::AccountHolder>, kivanta_providers::ProviderError> {
+        Ok(
+            (!msisdn.as_str().ends_with("999")).then(|| kivanta_providers::AccountHolder {
+                name: "Jane Nakato".into(),
+            }),
+        )
+    }
     async fn collection_status(
         &self,
         reference: &str,
@@ -5100,4 +5110,277 @@ async fn overdue_invoices_remind_then_pause_live_payments(pool: PgPool) {
             .await
             .expect("audit");
     assert_eq!(lifted, 1);
+}
+
+#[sqlx::test(migrator = "kivanta_database::MIGRATOR")]
+async fn settlement_ledger_and_payout_numbers(pool: PgPool) {
+    let fake = std::sync::Arc::new(FakeProvider::default());
+    let app = app_with(pool.clone(), fake_providers(&fake));
+    let providers = fake_providers(&fake);
+    let (dev, dev_org, project) = developer(&app, "dev@example.com", "Acme").await;
+    let (shop, shop_org) = business(&app, "shop@example.com", "Shop").await;
+    let (other, _, _) = developer(&app, "other@example.com", "Other").await;
+    let key = sandbox_key(&app, &dev, &project).await;
+
+    // A developer collection and a business (dashboard) collection, both confirmed.
+    let (status, body) = pay(&app, &key, Some("s-1"), json!({ "amount_minor": 10000, "currency": "UGX", "phone": "0772123456", "description": "Order 1" })).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let api_payment = body["data"]["id"].as_str().expect("id").to_owned();
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri(format!("/v1/organizations/{shop_org}/payments"))
+        .header("authorization", format!("Bearer {shop}"))
+        .header("idempotency-key", "shop-1")
+        .header("content-type", "application/json")
+        .body(Body::from(json!({ "amount_minor": 5050, "currency": "UGX", "phone": "0772123456", "description": "Sugar" }).to_string()))
+        .expect("request");
+    let res = app.clone().oneshot(req).await.expect("response");
+    assert_eq!(res.status(), StatusCode::CREATED);
+    let bytes = res.into_body().collect().await.expect("body").to_bytes();
+    let shop_payment = serde_json::from_slice::<Value>(&bytes).expect("json")["data"]["id"]
+        .as_str()
+        .expect("id")
+        .to_owned();
+    for (id, reference) in [(&api_payment, "FT-S1"), (&shop_payment, "FT-S2")] {
+        fake.outcomes.lock().expect("lock").insert(
+            id.clone(),
+            kivanta_providers::ProviderOutcome::Successful {
+                provider_reference: reference.into(),
+            },
+        );
+    }
+    sqlx::query("UPDATE payments SET next_check_at = now()")
+        .execute(&pool)
+        .await
+        .expect("due");
+    kivanta_payments::engine::reconcile_due(&pool, &providers, 10)
+        .await
+        .expect("reconcile");
+    kivanta_payments::engine::reconcile_due(&pool, &providers, 10)
+        .await
+        .expect("idempotent");
+
+    // Held 48 hours (new payee), 1% fee rounded half up.
+    let dev_settlement = format!("/v1/organizations/{dev_org}/settlement?project_id={project}");
+    let (status, body) = call(&app, Method::GET, &dev_settlement, Some(&dev), None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let sandbox = |b: &Value| {
+        b["data"]["balances"]
+            .as_array()
+            .expect("balances")
+            .iter()
+            .find(|x| x["environment"] == "sandbox")
+            .expect("sandbox")
+            .clone()
+    };
+    let bal = sandbox(&body);
+    assert_eq!(
+        (
+            bal["pending_minor"].as_i64(),
+            bal["available_minor"].as_i64(),
+            bal["fees_minor"].as_i64()
+        ),
+        (Some(9900), Some(0), Some(100))
+    );
+    assert_eq!(body["data"]["items"][0]["hold_hours"], 48);
+    assert_eq!(body["data"]["items"][0]["description"], "Order 1");
+    let shop_settlement = format!("/v1/organizations/{shop_org}/settlement");
+    let (_, body) = call(&app, Method::GET, &shop_settlement, Some(&shop), None).await;
+    let bal = sandbox(&body);
+    assert_eq!(
+        (bal["pending_minor"].as_i64(), bal["fees_minor"].as_i64()),
+        (Some(4999), Some(51))
+    );
+
+    // Payees: developers per project, businesses as one; tenants are isolated.
+    let (status, _) = call(
+        &app,
+        Method::GET,
+        &format!("/v1/organizations/{dev_org}/settlement"),
+        Some(&dev),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let (status, _) = call(&app, Method::GET, &dev_settlement, Some(&other), None).await;
+    assert!(
+        status == StatusCode::FORBIDDEN || status == StatusCode::NOT_FOUND,
+        "{status}"
+    );
+
+    // Ledger: every transfer balances, entries can't be edited, and the totals add up.
+    let unbalanced: i64 = sqlx::query_scalar("SELECT count(*) FROM (SELECT transfer_id FROM ledger_entries GROUP BY transfer_id HAVING SUM(amount_minor) <> 0) x")
+        .fetch_one(&pool).await.expect("sum");
+    assert_eq!(unbalanced, 0);
+    assert!(
+        sqlx::query("UPDATE ledger_entries SET amount_minor = 1")
+            .execute(&pool)
+            .await
+            .is_err()
+    );
+    assert!(
+        sqlx::query("DELETE FROM ledger_entries")
+            .execute(&pool)
+            .await
+            .is_err()
+    );
+    let collected: i64 = sqlx::query_scalar(
+        "SELECT -SUM(amount_minor)::bigint FROM ledger_entries WHERE account = 'mtn_collection'",
+    )
+    .fetch_one(&pool)
+    .await
+    .expect("sum");
+    assert_eq!(collected, 15050);
+
+    // After the hold, money becomes available exactly once.
+    sqlx::query("UPDATE settlement_items SET available_at = now() - interval '1 minute'")
+        .execute(&pool)
+        .await
+        .expect("age");
+    assert_eq!(
+        kivanta_payments::settlement::release_due(&pool)
+            .await
+            .expect("release"),
+        2
+    );
+    assert_eq!(
+        kivanta_payments::settlement::release_due(&pool)
+            .await
+            .expect("release"),
+        0
+    );
+    let (_, body) = call(&app, Method::GET, &dev_settlement, Some(&dev), None).await;
+    let bal = sandbox(&body);
+    assert_eq!(
+        (
+            bal["pending_minor"].as_i64(),
+            bal["available_minor"].as_i64()
+        ),
+        (Some(0), Some(9900))
+    );
+
+    // Payout numbers: MTN only, active accounts only, owners only.
+    let account = format!("/v1/organizations/{dev_org}/payout-account?project_id={project}");
+    for (phone, why) in [
+        ("0702123456", "Airtel"),
+        ("0772123999", "inactive"),
+        ("123", "invalid"),
+    ] {
+        let (status, body) = call(
+            &app,
+            Method::PUT,
+            &account,
+            Some(&dev),
+            Some(json!({ "phone": phone })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{why}: {body}");
+    }
+    let (status, body) = call(
+        &app,
+        Method::PUT,
+        &account,
+        Some(&dev),
+        Some(json!({ "phone": "0772123456" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        body["data"]["active"]["number"], "256*******456",
+        "first number applies at once"
+    );
+    assert_eq!(body["data"]["active"]["account_name"], "Jane Nakato");
+    let (status, _) = call(
+        &app,
+        Method::PUT,
+        &account,
+        Some(&dev),
+        Some(json!({ "phone": "0772123456" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    let (status, body) = call(
+        &app,
+        Method::PUT,
+        &account,
+        Some(&dev),
+        Some(json!({ "phone": "0782123457" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        body["data"]["active"]["number"], "256*******456",
+        "a change waits"
+    );
+    assert_eq!(body["data"]["pending"]["number"], "256*******457");
+    let (status, body) = call(
+        &app,
+        Method::DELETE,
+        &format!("/v1/organizations/{dev_org}/payout-account/pending?project_id={project}"),
+        Some(&dev),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(body["data"]["pending"].is_null());
+    call(
+        &app,
+        Method::PUT,
+        &account,
+        Some(&dev),
+        Some(json!({ "phone": "0782123457" })),
+    )
+    .await;
+    assert_eq!(
+        kivanta_payments::payout_accounts::activate_due(&pool)
+            .await
+            .expect("activate"),
+        0,
+        "not before 48 hours"
+    );
+    sqlx::query("UPDATE payout_accounts SET activates_at = now() - interval '1 minute' WHERE status = 'pending'").execute(&pool).await.expect("age");
+    assert_eq!(
+        kivanta_payments::payout_accounts::activate_due(&pool)
+            .await
+            .expect("activate"),
+        1
+    );
+    let (_, body) = call(&app, Method::GET, &account, Some(&dev), None).await;
+    assert_eq!(body["data"]["active"]["number"], "256*******457");
+    let emails: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM outbox_events WHERE topic = 'payouts.payout_account.changed'",
+    )
+    .fetch_one(&pool)
+    .await
+    .expect("events");
+    assert_eq!(emails, 3, "every set or change emails the owners");
+    let email = kivanta_payments::payout_accounts::change_email(
+        &pool,
+        sqlx::query_scalar("SELECT id FROM payout_accounts WHERE status = 'active'")
+            .fetch_one(&pool)
+            .await
+            .expect("id"),
+    )
+    .await
+    .expect("email")
+    .expect("found");
+    assert_eq!(email.recipients.len(), 1);
+    let stored: String =
+        sqlx::query_scalar("SELECT msisdn FROM payout_accounts WHERE status = 'active'")
+            .fetch_one(&pool)
+            .await
+            .expect("msisdn");
+    assert_eq!(stored, "256782123457");
+    let (status, _) = call(
+        &app,
+        Method::PUT,
+        &account,
+        Some(&other),
+        Some(json!({ "phone": "0772123456" })),
+    )
+    .await;
+    assert!(
+        status == StatusCode::FORBIDDEN || status == StatusCode::NOT_FOUND,
+        "{status}"
+    );
 }

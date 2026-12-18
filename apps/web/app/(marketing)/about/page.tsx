@@ -24,7 +24,10 @@ export default function AboutPage() {
             A payment is only successful when the provider confirms it and we have verified that
             confirmation.
           </li>
-          <li>We are infrastructure, not a custodian: Kivanta does not hold customer funds.</li>
+          <li>
+            Customer payments are held for 24 to 48 hours and then paid out to the number each
+            business chooses, with every movement recorded in a ledger.
+          </li>
           <li>Every organisation&apos;s data is isolated and every sensitive action is audited.</li>
           <li>We publish what is live, and label what is planned.</li>
         </ul>

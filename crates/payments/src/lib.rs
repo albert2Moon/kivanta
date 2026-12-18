@@ -21,9 +21,11 @@ pub mod engine;
 pub mod invoices;
 pub mod links;
 pub mod overdue;
+pub mod payout_accounts;
 pub mod provider_credentials;
 pub mod reports;
 pub mod risk;
+pub mod settlement;
 pub mod usage;
 
 use kivanta_core::text_enum;

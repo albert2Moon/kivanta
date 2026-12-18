@@ -56,7 +56,7 @@ Never log passwords, tokens, API secrets, provider credentials or full payment d
 
 - Success only with verified provider evidence (encoded in `payments::check_transition`).
 - Idempotency keys on every collection request.
-- No wallets, balances or custody of customer funds.
+- Settlement (decided 2026-12-21): Kivanta collects into its own MTN account, holds each payment 24-48 hours and pays it out to the payee's verified MTN MoMo number. Every movement is in the append-only, double-entry `ledger_entries` table; the database refuses edits and unbalanced transfers. Holding customer funds needs a Bank of Uganda payment service provider licence and a trust account before going live.
 - Provider API access does not by itself authorise multi-merchant aggregation; regulatory and commercial approval is a go-live prerequisite.
 
 ## Known gaps (tracked)

@@ -3,7 +3,7 @@
 **Read this first.** It says which stage the project is in, what is done, and
 what to work on next. Update it in the same commit as any milestone.
 
-_Last updated: 2026-12-21._
+_Last updated: 2026-12-22._
 
 ## Current stage
 
@@ -28,7 +28,7 @@ Do not start payment features (Stage 5) until a provider sandbox is available.
 - Branches: only `main` and `dev`. Commit to `dev`; never create other branches.
 - The Rust API is the only authority for business rules and access; the web app never decides access.
 - No fake data and no fake payment success. Anything not built is shown as **Coming soon** (`status: "planned"` in `apps/web/lib/navigation.ts`).
-- Money is integer minor units. No wallets or custody of funds.
+- Money is integer minor units. Kivanta holds collected payments for 24-48 hours and pays them out (decided 2026-12-21); every movement goes through the double-entry ledger. No spendable wallets or transfers between users.
 - Run `./scripts/check.sh` before committing.
 - When a milestone lands, update this file, the README status line and the relevant docs in `docs/`.
 
@@ -116,5 +116,10 @@ MTN MoMo sandbox access exists since 2026-12-18; Airtel Money is still blocked. 
    - **Provider credentials in Control done (2026-12-21):** super admins enter MTN MoMo and Africa's Talking credentials per environment on Control → Providers. Keys are stored encrypted (`SECRETS_ENCRYPTION_KEY`, which replaces `WEBHOOK_SECRETS_KEY`), never shown again, and API hosts are fixed per environment. Stored credentials replace the environment file's and reach the API and worker within 10 seconds, without a restart; removing them falls back to the environment file. "Test" asks the provider for a token or account data (no money moves, no message is sent). Every save and removal is audited with field names only.
    - **Overdue billing done (2026-12-21):** owners and admins get one email per stage for each unpaid invoice: issued, 3 days before the due date, the day after, and a final notice at 7 days overdue. At 14 days overdue the organisation goes on a billing hold: new live payments (API, dashboard, payment links) are refused with a clear message, while test mode, paying Kivanta invoices and buying bundles keep working. The hold lifts in the same transaction in which MTN confirms the invoice payment, or when staff void the invoice. Holds are audited and listed in Control → Billing; the Billing page explains the pause.
    - Not yet: refunds of a payment for an invoice that was voided first; live MTN credentials, without which invoices can't be paid outside tests; editing bundle prices from Control.
+
+6. Settlement and payouts (decided with the owner on 2026-12-21). Kivanta collects into its own MTN account, holds each payment, then pays it out minus its fee. A payee is a business, or a developer project (one payout number each). Settings in `config/settlement.json`: fee 1% (owner's range 0.5–1%, review for sustainability), hold 48 h for a payee's first 30 days of collections then 24 h, minimum payout UGX 10,000, MTN's transfer fee deducted from each payout, payouts both scheduled and on request.
+   - **Prerequisite for live money:** a Bank of Uganda payment service provider licence (National Payment Systems Act 2020) and a trust account, confirmed with a lawyer; MTN Disbursement product access, and how money moves from the Collection to the Disbursement account.
+   - **Stages 1–2 done (2026-12-21):** append-only double-entry ledger (`ledger_entries`; the database refuses edits and unbalanced transfers) posted in the same transaction that confirms a payment; holding period and release by the worker every minute; Balance pages for businesses and developer projects (available, held, paid out, fees, per-payment breakdown). Payout numbers: MTN MoMo only, checked with MTN's account-holder API (active, registered name), owners only, first number immediate, changes wait 48 hours with an email to every owner and can be cancelled.
+   - Next: 3) MTN Disbursement adapter (transfer, status, balance) tested against the sandbox; 4) payouts: daily schedule and on request, minimum amount, MTN fee, paused by billing holds, risk flags or staff; 5) daily reconciliation of ledger against MTN balances, pausing payouts on mismatch; 6) Control screens for balances, payouts and reconciliation.
 
 A payment is only marked successful when the provider confirms it.

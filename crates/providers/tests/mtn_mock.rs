@@ -77,12 +77,43 @@ async fn status(Path(reference): Path<String>) -> (StatusCode, Json<Value>) {
     (StatusCode::OK, Json(body))
 }
 
+/// `...0` is not an MTN account; `...9` is inactive; others belong to Jane Nakato.
+async fn active(Path(number): Path<String>, headers: HeaderMap) -> (StatusCode, Json<Value>) {
+    assert_eq!(headers["x-target-environment"], "sandbox");
+    assert!(
+        headers["authorization"]
+            .to_str()
+            .expect("auth")
+            .starts_with("Bearer ")
+    );
+    match number.chars().last() {
+        Some('0') => (StatusCode::NOT_FOUND, Json(json!({ "code": "NOT_FOUND" }))),
+        Some('9') => (StatusCode::OK, Json(json!({ "result": false }))),
+        _ => (StatusCode::OK, Json(json!({ "result": true }))),
+    }
+}
+
+async fn basic_info(Path(_number): Path<String>) -> (StatusCode, Json<Value>) {
+    (
+        StatusCode::OK,
+        Json(json!({ "given_name": "Jane", "family_name": "Nakato", "locale": "en" })),
+    )
+}
+
 async fn adapter() -> (MtnMomoAdapter, Fake) {
     let fake = Fake::default();
     let app = Router::new()
         .route("/collection/token/", post(token))
         .route("/collection/v1_0/requesttopay", post(request_to_pay))
         .route("/collection/v1_0/requesttopay/{reference}", get(status))
+        .route(
+            "/collection/v1_0/accountholder/msisdn/{number}/active",
+            get(active),
+        )
+        .route(
+            "/collection/v1_0/accountholder/msisdn/{number}/basicuserinfo",
+            get(basic_info),
+        )
         .with_state(fake.clone());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
@@ -216,5 +247,31 @@ fn callbacks_never_decide_the_outcome() {
         adapter
             .verify_callback(&HeaderMap::new(), br#"{"externalId":"x"}"#)
             .is_err()
+    );
+}
+
+#[tokio::test]
+async fn account_holder_confirms_active_numbers_and_names() {
+    let (adapter, _) = adapter().await;
+    let lookup = |phone: &str| Msisdn::parse_ug(phone).expect("phone");
+    let holder = adapter
+        .account_holder(&lookup("0772123456"))
+        .await
+        .expect("lookup")
+        .expect("active");
+    assert_eq!(holder.name, "Jane Nakato");
+    assert_eq!(
+        adapter
+            .account_holder(&lookup("0772123459"))
+            .await
+            .expect("lookup"),
+        None
+    );
+    assert_eq!(
+        adapter
+            .account_holder(&lookup("0772123450"))
+            .await
+            .expect("lookup"),
+        None
     );
 }

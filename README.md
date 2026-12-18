@@ -6,7 +6,7 @@ Kivanta (working name) is building a platform for Uganda first, then other Afric
 
 > **Status: infrastructure phase.** Accounts, email confirmation, password reset, organizations, team invitations and roles, verification review (KYC/KYB documents), the Control admin workspace (organisations, users, projects and live access, staff, audit log, failed jobs), business profile editing and branches, onboarding, projects (editing and archiving), API keys, an in-app API quick start, audit logging and background processing work end to end. No payment provider is integrated and no payment can be made; the UI labels every planned capability as such. See [docs/roadmap.md](docs/roadmap.md) for the current stage and what comes next.
 
-Kivanta is infrastructure, not a custodian: it never holds customer funds or operates wallets.
+Kivanta collects payments into its own MTN account, holds them for 24-48 hours and pays them out to each business's or developer project's MTN MoMo number, minus its fee. Every movement is recorded in a double-entry ledger. Going live with this needs a Bank of Uganda licence (see [docs/roadmap.md](docs/roadmap.md)).
 
 ## Technology
 

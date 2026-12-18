@@ -7,7 +7,7 @@
 
 Kivanta is a Uganda-first payment and business-communication infrastructure platform. It unifies MTN Mobile Money and Airtel Money collections behind one API, and adds payment links, QR codes, invoices, hosted checkout, and email/SMS notifications.
 
-Kivanta **does not hold funds**. It orchestrates payments that settle directly to merchants. Never design a "balance" or "wallet" UI. Headline figures are things like *collected today*, *success rate* and *awaiting approval*.
+Kivanta **holds collected payments for 24-48 hours and pays them out** to each payee's MTN MoMo number (decided 2026-12-21). The only balance UI is the **Balance** page (available, held, paid out, fees, each backed by ledger records); never design a spendable "wallet", top-ups or transfers between users. Elsewhere, headline figures are things like *collected today*, *success rate* and *awaiting approval*.
 
 Stack: Next.js (App Router) + TypeScript, Tailwind CSS v4, shadcn/ui, lucide-react icons. Backend is Rust; the frontend consumes a REST API.
 

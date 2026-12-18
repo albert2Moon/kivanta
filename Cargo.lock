@@ -1191,6 +1191,7 @@ dependencies = [
  "kivanta-audit",
  "kivanta-core",
  "kivanta-notifications",
+ "kivanta-organizations",
  "kivanta-outbox",
  "kivanta-projects",
  "kivanta-providers",

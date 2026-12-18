@@ -1414,6 +1414,44 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/organizations/{organization_id}/payout-account": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["payout_account_get"];
+        /**
+         * Set the MTN MoMo payout number (owners). MTN confirms the number and its
+         *     registered name first. The first number applies at once; a change waits
+         *     48 hours and every owner is emailed.
+         */
+        put: operations["payout_account_set"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/organizations/{organization_id}/payout-account/pending": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Cancel a payout number change that has not taken effect yet (owners). */
+        delete: operations["payout_account_cancel_change"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/organizations/{organization_id}/reports/daily": {
         parameters: {
             query?: never;
@@ -1439,6 +1477,23 @@ export interface paths {
         };
         /** Payments in the range as CSV (payer numbers masked). */
         get: operations["business_transactions_csv"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/organizations/{organization_id}/settlement": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Balances (held, available, paid out, fees) and the collections behind them. */
+        get: operations["settlement_overview"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1973,6 +2028,32 @@ export interface components {
             expires_at: string;
             token: string;
             user: components["schemas"]["User"];
+        };
+        /** @description What a payee is owed in one environment, UGX. */
+        Balance: {
+            /**
+             * Format: int64
+             * @description Past its holding period, waiting to be paid out.
+             */
+            available_minor: number;
+            environment: components["schemas"]["Environment"];
+            /**
+             * Format: int64
+             * @description Kivanta's fees on all collections so far.
+             */
+            fees_minor: number;
+            /**
+             * Format: date-time
+             * @description When the next held amount becomes available.
+             */
+            next_available_at?: string | null;
+            /** Format: int64 */
+            paid_out_minor: number;
+            /**
+             * Format: int64
+             * @description Collected and still in its holding period.
+             */
+            pending_minor: number;
         };
         Balances: {
             /** Format: int32 */
@@ -2919,6 +3000,13 @@ export interface components {
             };
         };
         /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
+        Data_PayoutAccounts: {
+            data: {
+                active?: null | components["schemas"]["PayoutAccount"];
+                pending?: null | components["schemas"]["PayoutAccount"];
+            };
+        };
+        /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
         Data_Project: {
             data: {
                 /** Format: date-time */
@@ -3024,6 +3112,19 @@ export interface components {
             data: {
                 /** Format: int64 */
                 ended: number;
+            };
+        };
+        /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
+        Data_SettlementOverview: {
+            data: {
+                balances: components["schemas"]["Balance"][];
+                items: components["schemas"]["SettlementItem"][];
+                /**
+                 * Format: uuid
+                 * @description `null` for a business; the project for a developer.
+                 */
+                project_id?: string | null;
+                rules: components["schemas"]["SettlementRules"];
             };
         };
         /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
@@ -4184,6 +4285,30 @@ export interface components {
             /** Format: int64 */
             succeeded_today: number;
         };
+        PayoutAccount: {
+            /** @description The name MTN has registered for the number. */
+            account_name: string;
+            /**
+             * Format: date-time
+             * @description When a pending change takes effect.
+             */
+            activates_at: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: uuid */
+            id: string;
+            /** @description Masked, e.g. `256*******456`. */
+            number: string;
+            /** Format: uuid */
+            project_id?: string | null;
+            status: components["schemas"]["PayoutAccountStatus"];
+        };
+        /** @enum {string} */
+        PayoutAccountStatus: "pending" | "active" | "replaced" | "cancelled";
+        PayoutAccounts: {
+            active?: null | components["schemas"]["PayoutAccount"];
+            pending?: null | components["schemas"]["PayoutAccount"];
+        };
         Plan: {
             code: string;
             description: string;
@@ -4488,6 +4613,70 @@ export interface components {
         SessionsEnded: {
             /** Format: int64 */
             ended: number;
+        };
+        SetPayoutAccountInput: {
+            /** @description An MTN Mobile Money number, e.g. `0772123456`. */
+            phone: string;
+        };
+        /** @description One collected payment and its settlement. */
+        SettlementItem: {
+            /** Format: date-time */
+            available_at: string;
+            /** Format: date-time */
+            created_at: string;
+            description: string;
+            environment: components["schemas"]["Environment"];
+            /** Format: int32 */
+            fee_basis_points: number;
+            /** Format: int64 */
+            fee_minor: number;
+            /** Format: int64 */
+            gross_minor: number;
+            /** Format: int32 */
+            hold_hours: number;
+            /** Format: int64 */
+            net_minor: number;
+            /** Format: uuid */
+            payment_id: string;
+            provider_reference?: string | null;
+            /** Format: date-time */
+            released_at?: string | null;
+        };
+        SettlementOverview: {
+            balances: components["schemas"]["Balance"][];
+            items: components["schemas"]["SettlementItem"][];
+            /**
+             * Format: uuid
+             * @description `null` for a business; the project for a developer.
+             */
+            project_id?: string | null;
+            rules: components["schemas"]["SettlementRules"];
+        };
+        SettlementRules: {
+            /** Format: int64 */
+            established_after_days: number;
+            /**
+             * Format: int64
+             * @description Kivanta's fee per collected payment, in basis points (100 = 1%).
+             */
+            fee_basis_points: number;
+            /** Format: int64 */
+            hold_hours_established: number;
+            /**
+             * Format: int64
+             * @description Hold for payees with less than `established_after_days` of collections.
+             */
+            hold_hours_new: number;
+            /**
+             * Format: int64
+             * @description Smallest payout, UGX.
+             */
+            minimum_payout_minor: number;
+            /**
+             * Format: int64
+             * @description How long a new payout number waits before it is used.
+             */
+            payout_account_change_delay_hours: number;
         };
         SpikeRule: {
             /** Format: int64 */
@@ -8086,6 +8275,122 @@ export interface operations {
             };
         };
     };
+    payout_account_get: {
+        parameters: {
+            query?: {
+                /** @description Required for developer organisations; leave out for a business. */
+                project_id?: string | null;
+            };
+            header?: never;
+            path: {
+                organization_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_PayoutAccounts"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    payout_account_set: {
+        parameters: {
+            query?: {
+                /** @description Required for developer organisations; leave out for a business. */
+                project_id?: string | null;
+            };
+            header?: never;
+            path: {
+                organization_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetPayoutAccountInput"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_PayoutAccounts"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    payout_account_cancel_change: {
+        parameters: {
+            query?: {
+                /** @description Required for developer organisations; leave out for a business. */
+                project_id?: string | null;
+            };
+            header?: never;
+            path: {
+                organization_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_PayoutAccounts"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     business_daily_report: {
         parameters: {
             query: {
@@ -8142,6 +8447,46 @@ export interface operations {
                 };
                 content: {
                     "text/csv": string;
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    settlement_overview: {
+        parameters: {
+            query?: {
+                /** @description Required for developer organisations; leave out for a business. */
+                project_id?: string | null;
+            };
+            header?: never;
+            path: {
+                organization_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_SettlementOverview"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
             422: {

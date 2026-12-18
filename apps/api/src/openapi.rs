@@ -79,6 +79,10 @@ use crate::routes;
         routes::business_payments::public_link,
         routes::business_payments::public_pay,
         routes::business_payments::public_status,
+        routes::payouts::overview,
+        routes::payouts::get_account,
+        routes::payouts::set_account,
+        routes::payouts::cancel_change,
         routes::billing::overview,
         routes::billing::choose_plan,
         routes::billing::cancel,
@@ -159,6 +163,7 @@ use crate::routes;
         (name = "public", description = "Public checkout for payment links (no authentication)"),
         (name = "notifications", description = "SMS and email messages, credit bundles and receipts"),
         (name = "billing", description = "Kivanta plans and invoices"),
+        (name = "payouts", description = "Balances held by Kivanta and payout numbers"),
         (name = "verification", description = "Organisation verification (KYC/KYB)"),
         (name = "admin", description = "Platform administration (staff only)"),
     )

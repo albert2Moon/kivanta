@@ -1,0 +1,8 @@
+{
+  "fee_basis_points": 100,
+  "hold_hours_new": 48,
+  "hold_hours_established": 24,
+  "established_after_days": 30,
+  "minimum_payout_minor": 10000,
+  "payout_account_change_delay_hours": 48
+}

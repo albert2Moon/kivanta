@@ -87,6 +87,13 @@ pub enum ProviderError {
     Transport(String),
 }
 
+/// The registered holder of an active mobile money account.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AccountHolder {
+    /// The name the provider has registered for the number, e.g. "Jane Nakato".
+    pub name: String,
+}
+
 /// Contract every mobile money adapter implements.
 #[async_trait]
 pub trait MobileMoneyProvider: Send + Sync {
@@ -108,4 +115,13 @@ pub trait MobileMoneyProvider: Send + Sync {
         headers: &http::HeaderMap,
         body: &[u8],
     ) -> Result<VerifiedCallback, ProviderError>;
+
+    /// Looks up who holds `msisdn`. `Ok(None)` when it is not an active account.
+    /// Used to confirm a payout number before money is sent to it.
+    async fn account_holder(
+        &self,
+        _msisdn: &Msisdn,
+    ) -> Result<Option<AccountHolder>, ProviderError> {
+        Err(ProviderError::NotImplemented(self.id()))
+    }
 }

@@ -69,3 +69,29 @@ pub async fn risk(pool: PgPool, shutdown: CancellationToken) -> anyhow::Result<(
         }
     }
 }
+
+const SETTLEMENT_EVERY: Duration = Duration::from_secs(60);
+
+/// Makes held money available once its holding period ends, and applies
+/// payout number changes whose 48-hour wait is over.
+pub async fn settlement(pool: PgPool, shutdown: CancellationToken) -> anyhow::Result<()> {
+    let mut interval = tokio::time::interval(SETTLEMENT_EVERY);
+    interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    loop {
+        tokio::select! {
+            () = shutdown.cancelled() => return Ok(()),
+            _ = interval.tick() => {
+                match kivanta_payments::settlement::release_due(&pool).await {
+                    Ok(0) => {}
+                    Ok(n) => tracing::info!(released = n, "held collections made available"),
+                    Err(err) => tracing::error!(error = ?err, "releasing held collections failed"),
+                }
+                match kivanta_payments::payout_accounts::activate_due(&pool).await {
+                    Ok(0) => {}
+                    Ok(n) => tracing::info!(activated = n, "payout number changes applied"),
+                    Err(err) => tracing::error!(error = ?err, "applying payout number changes failed"),
+                }
+            }
+        }
+    }
+}

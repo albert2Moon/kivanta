@@ -31,6 +31,8 @@ pub mod topics {
     pub const VERIFICATION_DECIDED: &str = "organizations.verification.decided";
     /// Email about an unpaid Kivanta invoice. Payload: `{ "invoice_id": …, "kind": … }`.
     pub const BILLING_REMINDER_DUE: &str = "billing.invoice.reminder_due";
+    /// A payout number was set or changed. Payload: `{ "payout_account_id": … }`.
+    pub const PAYOUT_ACCOUNT_CHANGED: &str = "payouts.payout_account.changed";
 }
 
 #[derive(Debug, Clone)]

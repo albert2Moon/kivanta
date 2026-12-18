@@ -25,7 +25,7 @@ use crate::{
     openapi,
     routes::{
         admin, auth, billing, business_payments, control, credentials, health, invitations, me,
-        notifications, onboarding, organizations, payments, projects, verification,
+        notifications, onboarding, organizations, payments, payouts, projects, verification,
     },
     state::AppState,
 };
@@ -303,6 +303,18 @@ pub fn build_router(state: AppState) -> Router {
         .route("/admin/staff/{user_id}/{role}", delete(admin::revoke_staff))
         .route("/admin/audit-logs", get(admin::audit_logs))
         .route("/admin/billing", get(billing::control_overview))
+        .route(
+            "/organizations/{organization_id}/settlement",
+            get(payouts::overview),
+        )
+        .route(
+            "/organizations/{organization_id}/payout-account",
+            get(payouts::get_account).put(payouts::set_account),
+        )
+        .route(
+            "/organizations/{organization_id}/payout-account/pending",
+            delete(payouts::cancel_change),
+        )
         .route(
             "/admin/billing/invoices/{invoice_id}/void",
             post(billing::control_void),

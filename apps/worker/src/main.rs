@@ -91,6 +91,7 @@ async fn main() -> anyhow::Result<()> {
         shutdown.clone(),
     ));
     tasks.spawn(scheduler::risk(pool.clone(), shutdown.clone()));
+    tasks.spawn(scheduler::settlement(pool.clone(), shutdown.clone()));
     tasks.spawn(messages::run(
         pool.clone(),
         config.clone(),

@@ -219,6 +219,54 @@ pub fn billing_reminder(to: &Recipient<'_>, r: &BillingReminder<'_>, link: &str)
     }
 }
 
+pub struct PayoutNumberChange<'a> {
+    /// The business, or "Project (Organisation)".
+    pub payee: &'a str,
+    /// Masked number.
+    pub number: &'a str,
+    pub account_name: &'a str,
+    /// Set when the change waits, e.g. "20 Dec 2026, 14:00 EAT".
+    pub takes_effect: Option<&'a str>,
+}
+
+pub fn payout_number_changed(
+    to: &Recipient<'_>,
+    c: &PayoutNumberChange<'_>,
+    link: &str,
+) -> EmailMessage {
+    let first = first_name(to.name);
+    let (subject, body) = match c.takes_effect {
+        Some(when) => (
+            format!("Payout number for {} is changing", c.payee),
+            format!(
+                "The payout number for {} is being changed to {} (registered to {}). It takes effect on {when}; until then payouts keep going to the current number.",
+                c.payee, c.number, c.account_name
+            ),
+        ),
+        None => (
+            format!("Payout number set for {}", c.payee),
+            format!(
+                "Payouts for {} will go to {} (registered to {}).",
+                c.payee, c.number, c.account_name
+            ),
+        ),
+    };
+    let footer =
+        "If you didn't make this change, cancel it from the Balance page and change your password.";
+    EmailMessage {
+        to: to.email.to_owned(),
+        subject,
+        text_body: format!("Hi {first},\n\n{body}\n\n{link}\n\n{footer}\n"),
+        html_body: Some(layout(
+            &format!("Hi {},", escape(first)),
+            &escape(&body),
+            "Review payout number",
+            link,
+            footer,
+        )),
+    }
+}
+
 fn first_name(full: &str) -> &str {
     full.split_whitespace().next().unwrap_or("there")
 }

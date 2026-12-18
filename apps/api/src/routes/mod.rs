@@ -11,6 +11,7 @@ pub mod notifications;
 pub mod onboarding;
 pub mod organizations;
 pub mod payments;
+pub mod payouts;
 pub mod projects;
 pub mod verification;
 
