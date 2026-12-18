@@ -41,3 +41,21 @@ pub async fn run(
         }
     }
 }
+
+const RISK_SCAN_EVERY: Duration = Duration::from_secs(300);
+
+/// Raises risk flags for staff review. Flags never block payments.
+pub async fn risk(pool: PgPool, shutdown: CancellationToken) -> anyhow::Result<()> {
+    let mut interval = tokio::time::interval(RISK_SCAN_EVERY);
+    interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    loop {
+        tokio::select! {
+            () = shutdown.cancelled() => return Ok(()),
+            _ = interval.tick() => match kivanta_payments::risk::scan(&pool).await {
+                Ok(0) => {}
+                Ok(n) => tracing::info!(raised = n, "risk flags raised"),
+                Err(err) => tracing::error!(error = ?err, "risk scan failed"),
+            },
+        }
+    }
+}

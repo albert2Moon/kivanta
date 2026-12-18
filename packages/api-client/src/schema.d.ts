@@ -276,6 +276,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/risk": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Risk flags for review (default: open ones) and the rules that raise them. */
+        get: operations["control_risk"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/risk/{flag_id}/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record a decision on an open flag. Flags never block payments. */
+        post: operations["control_risk_review"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/staff": {
         parameters: {
             query?: never;
@@ -1748,6 +1782,10 @@ export interface components {
         AccountType: "developer" | "business";
         /** @enum {string} */
         ActorType: "user" | "api_credential" | "system";
+        AmountRule: {
+            /** Format: int64 */
+            amount_minor: number;
+        };
         ApiKey: {
             /** Format: date-time */
             created_at: string;
@@ -2020,6 +2058,12 @@ export interface components {
             payment_id: string;
             payment_status: components["schemas"]["PaymentStatus"];
             status: string;
+        };
+        CountRule: {
+            /** Format: int64 */
+            count: number;
+            /** Format: int64 */
+            window_minutes: number;
         };
         CreateApiKeyInput: {
             environment: components["schemas"]["Environment"];
@@ -2799,6 +2843,15 @@ export interface components {
             };
         };
         /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
+        Data_RiskOverview: {
+            data: {
+                flags: components["schemas"]["RiskFlag"][];
+                /** Format: int64 */
+                open: number;
+                rules: components["schemas"]["RiskRules"];
+            };
+        };
+        /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
         Data_SessionsEnded: {
             data: {
                 /** Format: int64 */
@@ -3515,6 +3568,8 @@ export interface components {
             field: string;
             message: string;
         };
+        /** @enum {string} */
+        FlagStatus: "open" | "dismissed" | "confirmed";
         GrantStaffInput: {
             /** @description Email of an existing Kivanta account. */
             email: string;
@@ -4057,8 +4112,57 @@ export interface components {
             description: string;
             phone: string;
         };
+        ReviewInput: {
+            /** @description `dismissed` (not a problem) or `confirmed` (a real problem, acted on). */
+            decision: components["schemas"]["FlagStatus"];
+            /** @description What was found or done; 3–500 characters. */
+            note: string;
+        };
         /** @enum {string} */
         ReviewStatus: "not_started" | "submitted" | "in_review" | "approved" | "rejected" | "expired";
+        RiskFlag: {
+            /** Format: date-time */
+            created_at: string;
+            details: Record<string, never>;
+            environment: components["schemas"]["Environment"];
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            organization_id?: string | null;
+            organization_name?: string | null;
+            /** @description Masked. */
+            payer?: string | null;
+            /** Format: uuid */
+            payment_id?: string | null;
+            review_note?: string | null;
+            /** Format: date-time */
+            reviewed_at?: string | null;
+            reviewed_by_name?: string | null;
+            rule: components["schemas"]["RiskRule"];
+            status: components["schemas"]["FlagStatus"];
+            summary: string;
+        };
+        RiskOverview: {
+            flags: components["schemas"]["RiskFlag"][];
+            /** Format: int64 */
+            open: number;
+            rules: components["schemas"]["RiskRules"];
+        };
+        /** @enum {string} */
+        RiskRule: "repeated_failures" | "prompt_flooding" | "large_payment" | "volume_spike";
+        RiskRules: {
+            /** @description One live payment at or above this amount. */
+            large_payment: components["schemas"]["AmountRule"];
+            /** @description Payment requests to one payer within the window. */
+            prompt_flooding: components["schemas"]["CountRule"];
+            /** @description Failed or expired payments from one payer within the window. */
+            repeated_failures: components["schemas"]["CountRule"];
+            /**
+             * @description A business's live takings today above `multiple` × its 30-day daily
+             *     average, and above `min_amount_minor`.
+             */
+            volume_spike: components["schemas"]["SpikeRule"];
+        };
         SaveOnboardingInput: {
             account_type: components["schemas"]["AccountType"];
             current_step: string;
@@ -4079,6 +4183,12 @@ export interface components {
         SessionsEnded: {
             /** Format: int64 */
             ended: number;
+        };
+        SpikeRule: {
+            /** Format: int64 */
+            min_amount_minor: number;
+            /** Format: int64 */
+            multiple: number;
         };
         /** @description A platform staff role assignment. */
         StaffMember: {
@@ -4769,6 +4879,76 @@ export interface operations {
                 };
             };
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    control_risk: {
+        parameters: {
+            query?: {
+                /** @description Default `open`. */
+                status?: null | components["schemas"]["FlagStatus"];
+                environment?: null | components["schemas"]["Environment"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_RiskOverview"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    control_risk_review: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                flag_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReviewInput"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

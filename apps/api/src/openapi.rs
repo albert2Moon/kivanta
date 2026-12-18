@@ -95,6 +95,8 @@ use crate::routes;
         routes::control::redeliver,
         routes::control::notifications,
         routes::control::credits,
+        routes::control::risk,
+        routes::control::risk_review,
         routes::notifications::api_send,
         routes::notifications::api_get,
         routes::notifications::overview,

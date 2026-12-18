@@ -4,6 +4,7 @@
 //! - **outbox processor**: delivers events written transactionally by the API,
 //! - **payments**: checks pending payments with their provider and sends webhooks,
 //! - **messages**: sends queued SMS and email to the provider,
+//! - **risk**: raises risk flags on payments for staff review,
 //! - **scheduler**: periodic maintenance (session cleanup),
 //! - **health server** (optional): `/health` and `/ready` for orchestrators.
 //!
@@ -75,6 +76,7 @@ async fn main() -> anyhow::Result<()> {
         providers,
         shutdown.clone(),
     ));
+    tasks.spawn(scheduler::risk(pool.clone(), shutdown.clone()));
     tasks.spawn(messages::run(
         pool.clone(),
         config.clone(),

@@ -21,6 +21,7 @@ pub mod engine;
 pub mod invoices;
 pub mod links;
 pub mod reports;
+pub mod risk;
 
 use kivanta_core::text_enum;
 use kivanta_providers::ProviderId;

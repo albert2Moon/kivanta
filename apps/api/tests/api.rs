@@ -4435,3 +4435,115 @@ async fn billing_plans_invoices_and_payment(pool: PgPool) {
         0
     );
 }
+
+#[sqlx::test(migrator = "kivanta_database::MIGRATOR")]
+async fn risk_flags_are_raised_once_and_reviewed(pool: PgPool) {
+    let fake = std::sync::Arc::new(FakeProvider::default());
+    let app = app_with(pool.clone(), fake_providers(&fake));
+    let admin = staff(&app, &pool, "admin@kivanta.test", "platform_super_admin").await;
+    let support = staff(&app, &pool, "support@kivanta.test", "platform_support").await;
+    let (owner, org) = business(&app, "shop@example.com", "Shop").await;
+
+    // Six payments to one number that the provider refuses (numbers ending 000).
+    for i in 0..6 {
+        let req = Request::builder()
+            .method(Method::POST)
+            .uri(format!("/v1/organizations/{org}/payments"))
+            .header("authorization", format!("Bearer {owner}"))
+            .header("idempotency-key", format!("risk-{i}"))
+            .header("content-type", "application/json")
+            .body(Body::from(
+                json!({ "amount_minor": 1000, "phone": "0772123000", "description": "x" })
+                    .to_string(),
+            ))
+            .expect("request");
+        let res = app.clone().oneshot(req).await.expect("response");
+        assert_eq!(res.status(), StatusCode::CREATED);
+    }
+    // And one large live payment (inserted directly: live needs a verified business).
+    sqlx::query("UPDATE payments SET environment = 'live', amount_minor = 6000000 WHERE id = (SELECT id FROM payments LIMIT 1)")
+        .execute(&pool).await.expect("large");
+
+    assert_eq!(
+        kivanta_payments::risk::scan(&pool).await.expect("scan"),
+        2,
+        "failures + large"
+    );
+    assert_eq!(
+        kivanta_payments::risk::scan(&pool).await.expect("scan"),
+        0,
+        "raised once"
+    );
+
+    let (status, body) = call(&app, Method::GET, "/v1/admin/risk", Some(&support), None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["open"], 2);
+    let flag = body["data"]["flags"]
+        .as_array()
+        .expect("flags")
+        .iter()
+        .find(|f| f["rule"] == "large_payment")
+        .cloned()
+        .expect("large");
+    assert_eq!(flag["organization_name"], "Shop");
+    assert!(
+        flag["payer"]
+            .as_str()
+            .expect("payer")
+            .starts_with("256*******")
+    );
+    let id = flag["id"].as_str().expect("id").to_owned();
+
+    let review =
+        json!({ "decision": "confirmed", "note": "Called the business; legitimate bulk order." });
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &format!("/v1/admin/risk/{id}/review"),
+        Some(&support),
+        Some(review.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "support is read-only");
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &format!("/v1/admin/risk/{id}/review"),
+        Some(&admin),
+        Some(json!({ "decision": "open", "note": "x" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &format!("/v1/admin/risk/{id}/review"),
+        Some(&admin),
+        Some(review.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &format!("/v1/admin/risk/{id}/review"),
+        Some(&admin),
+        Some(review),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "reviewed once");
+    let (_, body) = call(
+        &app,
+        Method::GET,
+        "/v1/admin/risk?status=confirmed",
+        Some(&admin),
+        None,
+    )
+    .await;
+    assert!(
+        body["data"]["flags"][0]["reviewed_by_name"].is_string(),
+        "{body}"
+    );
+    let (status, _) = call(&app, Method::GET, "/v1/admin/risk", Some(&owner), None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}

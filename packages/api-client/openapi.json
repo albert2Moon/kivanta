@@ -920,6 +920,135 @@
         ]
       }
     },
+    "/v1/admin/risk": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Risk flags for review (default: open ones) and the rules that raise them.",
+        "operationId": "control_risk",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "description": "Default `open`.",
+            "required": false,
+            "schema": {
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "$ref": "#/components/schemas/FlagStatus"
+                }
+              ]
+            }
+          },
+          {
+            "name": "environment",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "$ref": "#/components/schemas/Environment"
+                }
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_RiskOverview"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/v1/admin/risk/{flag_id}/review": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Record a decision on an open flag. Flags never block payments.",
+        "operationId": "control_risk_review",
+        "parameters": [
+          {
+            "name": "flag_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/v1/admin/staff": {
       "get": {
         "tags": [
@@ -6816,6 +6945,18 @@
           "system"
         ]
       },
+      "AmountRule": {
+        "type": "object",
+        "required": [
+          "amount_minor"
+        ],
+        "properties": {
+          "amount_minor": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "ApiKey": {
         "type": "object",
         "required": [
@@ -7671,6 +7812,23 @@
           },
           "status": {
             "type": "string"
+          }
+        }
+      },
+      "CountRule": {
+        "type": "object",
+        "required": [
+          "count",
+          "window_minutes"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "window_minutes": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },
@@ -10081,6 +10239,38 @@
           }
         }
       },
+      "Data_RiskOverview": {
+        "type": "object",
+        "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "rules",
+              "open",
+              "flags"
+            ],
+            "properties": {
+              "flags": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/RiskFlag"
+                }
+              },
+              "open": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "rules": {
+                "$ref": "#/components/schemas/RiskRules"
+              }
+            }
+          }
+        }
+      },
       "Data_SessionsEnded": {
         "type": "object",
         "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
@@ -12437,6 +12627,14 @@
           }
         }
       },
+      "FlagStatus": {
+        "type": "string",
+        "enum": [
+          "open",
+          "dismissed",
+          "confirmed"
+        ]
+      },
       "GrantStaffInput": {
         "type": "object",
         "required": [
@@ -14192,6 +14390,23 @@
           }
         }
       },
+      "ReviewInput": {
+        "type": "object",
+        "required": [
+          "decision",
+          "note"
+        ],
+        "properties": {
+          "decision": {
+            "$ref": "#/components/schemas/FlagStatus",
+            "description": "`dismissed` (not a problem) or `confirmed` (a real problem, acted on)."
+          },
+          "note": {
+            "type": "string",
+            "description": "What was found or done; 3–500 characters."
+          }
+        }
+      },
       "ReviewStatus": {
         "type": "string",
         "enum": [
@@ -14202,6 +14417,148 @@
           "rejected",
           "expired"
         ]
+      },
+      "RiskFlag": {
+        "type": "object",
+        "required": [
+          "id",
+          "rule",
+          "environment",
+          "summary",
+          "details",
+          "status",
+          "created_at"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "details": {
+            "type": "object"
+          },
+          "environment": {
+            "$ref": "#/components/schemas/Environment"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "organization_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "organization_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "payer": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Masked."
+          },
+          "payment_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "review_note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reviewed_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "reviewed_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "rule": {
+            "$ref": "#/components/schemas/RiskRule"
+          },
+          "status": {
+            "$ref": "#/components/schemas/FlagStatus"
+          },
+          "summary": {
+            "type": "string"
+          }
+        }
+      },
+      "RiskOverview": {
+        "type": "object",
+        "required": [
+          "rules",
+          "open",
+          "flags"
+        ],
+        "properties": {
+          "flags": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RiskFlag"
+            }
+          },
+          "open": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "rules": {
+            "$ref": "#/components/schemas/RiskRules"
+          }
+        }
+      },
+      "RiskRule": {
+        "type": "string",
+        "enum": [
+          "repeated_failures",
+          "prompt_flooding",
+          "large_payment",
+          "volume_spike"
+        ]
+      },
+      "RiskRules": {
+        "type": "object",
+        "required": [
+          "repeated_failures",
+          "prompt_flooding",
+          "large_payment",
+          "volume_spike"
+        ],
+        "properties": {
+          "large_payment": {
+            "$ref": "#/components/schemas/AmountRule",
+            "description": "One live payment at or above this amount."
+          },
+          "prompt_flooding": {
+            "$ref": "#/components/schemas/CountRule",
+            "description": "Payment requests to one payer within the window."
+          },
+          "repeated_failures": {
+            "$ref": "#/components/schemas/CountRule",
+            "description": "Failed or expired payments from one payer within the window."
+          },
+          "volume_spike": {
+            "$ref": "#/components/schemas/SpikeRule",
+            "description": "A business's live takings today above `multiple` × its 30-day daily\naverage, and above `min_amount_minor`."
+          }
+        }
       },
       "SaveOnboardingInput": {
         "type": "object",
@@ -14267,6 +14624,23 @@
             "type": "integer",
             "format": "int64",
             "minimum": 0
+          }
+        }
+      },
+      "SpikeRule": {
+        "type": "object",
+        "required": [
+          "multiple",
+          "min_amount_minor"
+        ],
+        "properties": {
+          "min_amount_minor": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "multiple": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },

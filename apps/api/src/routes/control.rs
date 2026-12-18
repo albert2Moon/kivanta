@@ -133,3 +133,34 @@ pub async fn credits(
     platform(&state, &current, PlatformPermission::PricingManage).await?;
     Ok(Data::new(control::credits(&state.db).await?))
 }
+
+/// Risk flags for review (default: open ones) and the rules that raise them.
+#[utoipa::path(get, operation_id = "control_risk", path = "/v1/admin/risk", tag = "admin",
+    security(("session" = [])), params(kivanta_payments::risk::RiskFilter),
+    responses((status = 200, body = Data<kivanta_payments::risk::RiskOverview>), (status = 404, body = ErrorBody)))]
+pub async fn risk(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Query(filter): Query<kivanta_payments::risk::RiskFilter>,
+) -> ApiResult<Json<Data<kivanta_payments::risk::RiskOverview>>> {
+    platform(&state, &current, PlatformPermission::TransactionsRead).await?;
+    Ok(Data::new(
+        kivanta_payments::risk::overview(&state.db, &filter).await?,
+    ))
+}
+
+/// Record a decision on an open flag. Flags never block payments.
+#[utoipa::path(post, operation_id = "control_risk_review", path = "/v1/admin/risk/{flag_id}/review", tag = "admin",
+    security(("session" = [])), params(("flag_id" = Uuid, Path)), request_body = kivanta_payments::risk::ReviewInput,
+    responses((status = 204), (status = 409, body = ErrorBody), (status = 422, body = ErrorBody)))]
+pub async fn risk_review(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path(flag_id): Path<Uuid>,
+    Json(input): Json<kivanta_payments::risk::ReviewInput>,
+) -> ApiResult<StatusCode> {
+    platform(&state, &current, PlatformPermission::OrganizationsManage).await?;
+    kivanta_payments::risk::review(&state.db, current.user.id, flag_id, input, &current.ctx)
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}

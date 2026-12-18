@@ -43,9 +43,15 @@ export async function getActiveMembership(
 }
 
 /** Where a signed-in user belongs right now. */
+/**
+ * Where a signed-in user lands. Kivanta staff go to Control; everyone else to
+ * their organisation's workspace, or to onboarding when they have none yet.
+ * (Navigation only: the API decides access to every page's data.)
+ */
 export function homePathFor(
   session: MeResponse,
-): "/dashboard/developer" | "/dashboard/business" | "/onboarding" {
+): "/admin" | "/dashboard/developer" | "/dashboard/business" | "/onboarding" {
+  if (session.platform.roles.length > 0) return "/admin";
   const first = session.memberships[0];
   if (!first) return "/onboarding";
   return first.organization.kind === "business" ? "/dashboard/business" : "/dashboard/developer";

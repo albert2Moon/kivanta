@@ -30,7 +30,7 @@ export function LoginForm() {
     setFormError(null);
     try {
       await postJson("/api/auth/login", values);
-      router.replace(safeNextPath(params.get("next")) as Route);
+      router.replace(safeNextPath(params.get("next"), "/dashboard") as Route);
       router.refresh();
     } catch (error) {
       if (error instanceof ApiRequestError && error.status === 401)

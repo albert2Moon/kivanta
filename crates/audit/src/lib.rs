@@ -71,6 +71,7 @@ pub mod actions {
     pub const MESSAGE_SENT: &str = "message.queued";
     pub const NOTIFICATION_SETTINGS_UPDATED: &str = "notification_settings.updated";
     pub const PAYMENT_REQUESTED: &str = "payment.requested";
+    pub const RISK_FLAG_REVIEWED: &str = "risk_flag.reviewed";
     pub const BILLING_PLAN_CHOSEN: &str = "billing.plan_chosen";
     pub const BILLING_PLAN_CANCELLED: &str = "billing.plan_cancelled";
     pub const BILLING_PAYMENT_STARTED: &str = "billing.payment_started";

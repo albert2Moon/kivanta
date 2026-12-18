@@ -1,0 +1,7 @@
+{
+  "_note": "Starting thresholds. Tune before launch. Amounts are UGX (no decimals). Rebuild the worker after changing this file.",
+  "repeated_failures": { "count": 5, "window_minutes": 60 },
+  "prompt_flooding": { "count": 10, "window_minutes": 10 },
+  "large_payment": { "amount_minor": 5000000 },
+  "volume_spike": { "multiple": 5, "min_amount_minor": 1000000 }
+}

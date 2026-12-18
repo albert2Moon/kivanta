@@ -329,6 +329,8 @@ pub fn build_router(state: AppState) -> Router {
         )
         .route("/admin/notifications", get(control::notifications))
         .route("/admin/credits", get(control::credits))
+        .route("/admin/risk", get(control::risk))
+        .route("/admin/risk/{flag_id}/review", post(control::risk_review))
         .route("/admin/system/dead-events", get(admin::dead_events))
         .route(
             "/admin/system/dead-events/{event_id}/retry",

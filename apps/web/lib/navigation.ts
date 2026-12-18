@@ -427,10 +427,10 @@ export const navigation: Record<NavSection, NavItem[]> = {
       href: "/admin/risk",
       label: "Risk",
       icon: ShieldAlert,
-      status: "planned",
+      status: "available",
       permission: "platform.transactions.read",
-      summary: "Risk signals and monitoring.",
-      planned: ["Velocity and anomaly rules", "Case management"],
+      summary: "Risk signals on payments, for review.",
+      planned: ["Editing thresholds here"],
     },
   ],
 };

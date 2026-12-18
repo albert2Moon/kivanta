@@ -7,7 +7,7 @@ _Last updated: 2026-12-20._
 
 ## Current stage
 
-**Stage 5 (payments): steps 1 to 5 done for MTN and Africa's Talking, including Billing; only Control Risk remains.** Airtel Money waits for its sandbox. MTN sandbox access exists; Airtel's does not yet.
+**Stage 5 (payments): done for MTN and Africa's Talking, including Control Billing and Risk.** Remaining: Airtel Money (waits for its sandbox) and live provider credentials. Airtel Money waits for its sandbox. MTN sandbox access exists; Airtel's does not yet.
 Stage 4 is done in the repository; the first production server is not set up yet.
 
 Work goes **one workspace at a time**: finish one before touching the next.
@@ -110,6 +110,7 @@ MTN MoMo sandbox access exists since 2026-12-18; Airtel Money is still blocked. 
 5. Control: providers, transactions, webhooks, notifications, credits, billing, risk.
    - **Done (2026-12-19):** Control pages for Providers (which connections are configured, never secrets; payment outcomes per provider over 24 hours), Transactions (every payment with filters, status history and an audited "Check now" that asks the provider again), Webhooks (delivery rates per endpoint, failed deliveries, audited "Send again" with the same event id), Notifications (delivery by channel and status, recent failures) and Credits (revenue, credits sold, used and outstanding, bundles and purchases). All figures are counted from stored records.
    - **Billing done (2026-12-20):** monthly plans (placeholder prices in `config/billing-plans.json`; set real ones before launch). Only verified organisations are invoiced: one invoice per calendar month in Kampala time, issued by the worker, due in 7 days; the first one covers only the days left in the month. Invoices are paid with MTN MoMo through the payment engine and marked paid only when MTN confirms; one payment attempt at a time per invoice. Billing pages for businesses and developers; Control Billing with totals, invoices and an audited void.
-   - Not yet: Risk (no rules agreed yet, so the page stays "coming soon"); suspending organisations for overdue invoices (overdue is only shown); refunds of a payment for an invoice that was voided first; live MTN credentials, without which invoices can't be paid outside tests; provider credentials stored encrypted and managed from Control; editing bundle prices from Control.
+   - **Risk done (2026-12-20):** the worker checks every 5 minutes for repeated failures from one number, prompt flooding, large live payments and volume spikes (starting thresholds in `config/risk-rules.json`; tune before launch). Each signal is raised once; flags never block payments. Control → Risk is a review queue where staff confirm or dismiss each flag with a note (audited).
+   - Not yet: suspending organisations for overdue invoices (overdue is only shown); refunds of a payment for an invoice that was voided first; live MTN credentials, without which invoices can't be paid outside tests; provider credentials stored encrypted and managed from Control; editing bundle prices from Control.
 
 A payment is only marked successful when the provider confirms it.

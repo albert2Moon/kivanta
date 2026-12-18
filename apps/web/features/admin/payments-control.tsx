@@ -16,9 +16,19 @@ import { StatusText } from "@/components/kivanta/status-text";
 import { Amount, TransactionStatusBadge } from "@/components/kivanta/transaction-status-badge";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
+import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Textarea } from "@/components/ui/textarea";
 import { EnvironmentBadge } from "@/features/organizations/status";
 import { PaymentDetailSheet, badgeStatus } from "@/features/payments/transactions-view";
 import { browserApi } from "@/lib/api/browser";
@@ -739,6 +749,199 @@ export function CreditsControl() {
           }
         />
       </Section>
+    </>
+  );
+}
+
+/* --------------------------------------------------------------------- Risk */
+
+type Flag = Schemas["RiskFlag"];
+
+const ruleLabel: Record<string, string> = {
+  repeated_failures: "Repeated failures",
+  prompt_flooding: "Prompt flooding",
+  large_payment: "Large payment",
+  volume_spike: "Volume spike",
+};
+
+const reviewOptions = [
+  { value: "open", label: "Open" },
+  { value: "confirmed", label: "Confirmed" },
+  { value: "dismissed", label: "Dismissed" },
+];
+
+export function RiskControl() {
+  const queryClient = useQueryClient();
+  const [status, setStatus] = useState("open");
+  const [reviewing, setReviewing] = useState<Flag | null>(null);
+  const [note, setNote] = useState("");
+  const risk = useQuery({
+    queryKey: ["admin", "risk", status],
+    refetchInterval: 60_000,
+    queryFn: async () =>
+      unwrap(
+        await browserApi.GET("/v1/admin/risk", {
+          params: { query: { status: status as Flag["status"] } },
+        }),
+      ),
+  });
+  const review = useMutation({
+    mutationFn: async (decision: "confirmed" | "dismissed") =>
+      ensureOk(
+        await browserApi.POST("/v1/admin/risk/{flag_id}/review", {
+          params: { path: { flag_id: reviewing!.id } },
+          body: { decision, note },
+        }),
+      ),
+    onSuccess: () => {
+      toast.success("Review saved");
+      setReviewing(null);
+      setNote("");
+      queryClient.invalidateQueries({ queryKey: ["admin", "risk"] });
+    },
+    onError: (e) => toast.error(e.message),
+  });
+  const columns = useMemo<ColumnDef<Flag, unknown>[]>(
+    () => [
+      {
+        accessorKey: "created_at",
+        header: "Raised",
+        cell: ({ row }) => (
+          <span className="whitespace-nowrap text-muted-foreground">
+            {formatDateTimeEat(row.original.created_at)}
+          </span>
+        ),
+      },
+      {
+        accessorKey: "rule",
+        header: "Signal",
+        cell: ({ row }) => ruleLabel[row.original.rule] ?? row.original.rule,
+      },
+      { accessorKey: "summary", header: "What happened" },
+      {
+        accessorKey: "organization_name",
+        header: "Organisation",
+        cell: ({ row }) =>
+          row.original.organization_id && row.original.organization_name ? (
+            orgLink(row.original.organization_id, row.original.organization_name)
+          ) : (
+            <span className="text-muted-foreground">Several</span>
+          ),
+      },
+      {
+        accessorKey: "payer",
+        header: "Payer",
+        cell: ({ row }) => <span className="font-mono text-code">{row.original.payer ?? "—"}</span>,
+      },
+      {
+        accessorKey: "environment",
+        header: "Environment",
+        cell: ({ row }) => <EnvironmentBadge environment={row.original.environment} />,
+      },
+      {
+        id: "review",
+        enableSorting: false,
+        header: () => <span className="sr-only">Review</span>,
+        cell: ({ row }) =>
+          row.original.status === "open" ? (
+            <div className="text-right">
+              <Button size="sm" variant="outline" onClick={() => setReviewing(row.original)}>
+                Review
+              </Button>
+            </div>
+          ) : (
+            <span className="text-caption text-muted-foreground">
+              {row.original.reviewed_by_name} · {row.original.review_note}
+            </span>
+          ),
+      },
+    ],
+    [],
+  );
+  const rules = risk.data?.rules;
+  return (
+    <>
+      {rules ? (
+        <KpiRow
+          items={[
+            { label: "Open flags", value: risk.data!.open },
+            {
+              label: "Repeated failures",
+              value: `${rules.repeated_failures.count} in ${rules.repeated_failures.window_minutes} min`,
+            },
+            {
+              label: "Prompt flooding",
+              value: `${rules.prompt_flooding.count} in ${rules.prompt_flooding.window_minutes} min`,
+            },
+            { label: "Large payment", value: <Amount value={rules.large_payment.amount_minor} /> },
+            {
+              label: "Volume spike",
+              value: `${rules.volume_spike.multiple}× average`,
+              footnote: (
+                <>
+                  and over <Amount value={rules.volume_spike.min_amount_minor} />
+                </>
+              ),
+            },
+          ]}
+        />
+      ) : null}
+      <p className="text-ui text-muted-foreground">
+        The worker checks every 5 minutes. Thresholds come from config/risk-rules.json. Flags never
+        block payments; to stop an organisation, suspend it from its Organisation page.
+      </p>
+      <div className="w-44">
+        <OptionSelect value={status} onValueChange={setStatus} options={reviewOptions} />
+      </div>
+      {risk.isPending ? (
+        <Skeleton className="h-40" />
+      ) : risk.isError ? (
+        <Failed error={risk.error} />
+      ) : (
+        <DataTable
+          columns={columns}
+          data={risk.data.flags}
+          empty={
+            <Nothing
+              title={status === "open" ? "Nothing to review" : "No flags"}
+              description="Flags appear when a payment pattern crosses one of the thresholds above."
+            />
+          }
+        />
+      )}
+      <Dialog open={reviewing !== null} onOpenChange={(o) => !o && setReviewing(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{reviewing ? ruleLabel[reviewing.rule] : ""}</DialogTitle>
+            <DialogDescription>{reviewing?.summary}</DialogDescription>
+          </DialogHeader>
+          <Field>
+            <FieldLabel htmlFor="risk-note">What you found or did</FieldLabel>
+            <Textarea
+              id="risk-note"
+              rows={3}
+              maxLength={500}
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+            />
+          </Field>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              disabled={review.isPending || note.trim().length < 3}
+              onClick={() => review.mutate("dismissed")}
+            >
+              Dismiss
+            </Button>
+            <Button
+              disabled={review.isPending || note.trim().length < 3}
+              onClick={() => review.mutate("confirmed")}
+            >
+              Confirm
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </>
   );
 }
