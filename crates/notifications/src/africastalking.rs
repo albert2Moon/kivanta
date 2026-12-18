@@ -74,7 +74,9 @@ pub struct AfricasTalkingSms {
 
 impl AfricasTalkingSms {
     pub fn new(config: AfricasTalkingConfig) -> Self {
+        // Africa's Talking's firewall answers 403 to requests without a User-Agent.
         let client = Client::builder()
+            .user_agent(concat!("kivanta/", env!("CARGO_PKG_VERSION")))
             .timeout(Duration::from_secs(20))
             .redirect(reqwest::redirect::Policy::none())
             .build()
