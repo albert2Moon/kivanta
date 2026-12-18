@@ -15,6 +15,7 @@ use kivanta_payments::{
         self, CreateLinkInput, LinkStatusInput, PaymentLink, PublicLink, PublicPayInput,
         PublicPayment,
     },
+    refunds::{self, LatePaymentInput},
     reports::{self, DailyReport, ReportRange},
 };
 use uuid::Uuid;
@@ -341,6 +342,23 @@ pub async fn void_invoice(
     .await?;
     Ok(Data::new(
         invoices::void(&state.db, &access, invoice_id, &current.ctx).await?,
+    ))
+}
+
+/// Keep or refund a payment that arrived after the invoice was voided.
+#[utoipa::path(post, operation_id = "business_decide_late_payment", path = "/v1/organizations/{organization_id}/invoices/{invoice_id}/late-payment", tag = "business-payments",
+    security(("session" = [])), params(("organization_id" = Uuid, Path), ("invoice_id" = Uuid, Path)),
+    request_body = LatePaymentInput,
+    responses((status = 200, body = Data<Invoice>), (status = 409, body = ErrorBody)))]
+pub async fn decide_late_payment(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path((organization_id, invoice_id)): Path<(Uuid, Uuid)>,
+    Json(input): Json<LatePaymentInput>,
+) -> ApiResult<Json<Data<Invoice>>> {
+    let access = access(&state, &current, organization_id, Permission::PayoutsManage).await?;
+    Ok(Data::new(
+        refunds::decide(&state.db, &access, invoice_id, input, &current.ctx).await?,
     ))
 }
 

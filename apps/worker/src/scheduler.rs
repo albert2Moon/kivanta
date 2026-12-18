@@ -115,6 +115,11 @@ pub async fn settlement(
                     Ok(s) => tracing::info!(sent = s.sent, succeeded = s.succeeded, failed = s.failed, review = s.review, "payouts processed"),
                     Err(err) => tracing::error!(error = ?err, "processing payouts failed"),
                 }
+                match kivanta_payments::refunds::process(&pool, |e| snapshot.payouts(e)).await {
+                    Ok(s) if s == kivanta_payments::refunds::ProcessSummary::default() => {}
+                    Ok(s) => tracing::info!(sent = s.sent, succeeded = s.succeeded, failed = s.failed, review = s.review, "refunds processed"),
+                    Err(err) => tracing::error!(error = ?err, "processing refunds failed"),
+                }
                 match kivanta_payments::reconciliation::run_due(&pool, chrono::Utc::now(), |e| {
                     kivanta_payments::reconciliation::adapters(&snapshot, e)
                 })

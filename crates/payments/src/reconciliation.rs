@@ -300,7 +300,8 @@ async fn funds_check(pool: &PgPool, environment: Environment, mtn: &Mtn) -> Resu
     let owed = sum(
         pool,
         "SELECT COALESCE(SUM(amount_minor), 0)::bigint FROM ledger_entries
-          WHERE environment = $1 AND account IN ('payee_pending', 'payee_available', 'payee_in_payout')",
+          WHERE environment = $1 AND account IN ('payee_pending', 'payee_available', 'payee_in_payout',
+                                                 'refunds_in_progress')",
         environment,
     )
     .await?;

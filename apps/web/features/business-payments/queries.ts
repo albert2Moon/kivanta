@@ -203,6 +203,25 @@ export function useInvoiceMutations(organizationId: string) {
         ),
       onSuccess: refresh,
     }),
+    latePayment: useMutation({
+      mutationFn: async ({
+        invoiceId,
+        decision,
+      }: {
+        invoiceId: string;
+        decision: "keep" | "refund";
+      }) =>
+        unwrap(
+          await browserApi.POST(
+            "/v1/organizations/{organization_id}/invoices/{invoice_id}/late-payment",
+            {
+              params: { path: { organization_id: organizationId, invoice_id: invoiceId } },
+              body: { decision },
+            },
+          ),
+        ),
+      onSuccess: refresh,
+    }),
   };
 }
 

@@ -7016,3 +7016,229 @@ async fn control_sets_bundle_prices(pool: PgPool) {
     assert_eq!(audited["before"]["amount_minor"], 5000);
     assert_eq!(audited["after"]["amount_minor"], 6000);
 }
+
+#[sqlx::test(migrator = "kivanta_database::MIGRATOR")]
+async fn invoices_paid_after_voiding_are_kept_or_refunded(pool: PgPool) {
+    use kivanta_projects::Environment;
+
+    let fake = std::sync::Arc::new(FakeProvider::default());
+    let providers = fake_providers(&fake);
+    let app = app_with(pool.clone(), fake_providers(&fake));
+    let mtn = std::sync::Arc::new(FakePayouts::default());
+    let adapter = {
+        let mtn = mtn.clone();
+        move |e: Environment| {
+            (e == Environment::Sandbox)
+                .then(|| mtn.clone() as std::sync::Arc<dyn kivanta_providers::PayoutProvider>)
+        }
+    };
+    let (owner, org) = business(&app, "shop@example.com", "Shop").await;
+    let invoices = format!("/v1/organizations/{org}/invoices");
+    let account = |pool: PgPool, name: &'static str| async move {
+        sqlx::query_scalar::<_, i64>(
+            "SELECT COALESCE(SUM(amount_minor), 0)::bigint FROM ledger_entries WHERE account = $1",
+        )
+        .bind(name)
+        .fetch_one(&pool)
+        .await
+        .expect("sum")
+    };
+
+    // Two invoices are paid while being voided.
+    let mut voided = Vec::new();
+    for (i, amount) in [(1, 100_000), (2, 20_000)] {
+        let (_, body) = call(
+            &app,
+            Method::POST,
+            &invoices,
+            Some(&owner),
+            Some(json!({
+                "customer_name": "Late", "customer_phone": "0772123456",
+                "items": [{ "description": "X", "quantity": 1, "unit_amount_minor": amount }]
+            })),
+        )
+        .await;
+        let id = body["data"]["id"].as_str().expect("id").to_owned();
+        let slug = body["data"]["link_slug"].as_str().expect("slug").to_owned();
+        let (status, body) = call(
+            &app,
+            Method::POST,
+            &format!("/v1/public/payment-links/{slug}/payments"),
+            None,
+            Some(json!({ "phone": "0772123456", "idempotency_key": format!("late-{i}") })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let payment = body["data"]["id"].as_str().expect("id").to_owned();
+        let (status, _) = call(
+            &app,
+            Method::POST,
+            &format!("{invoices}/{id}/void"),
+            Some(&owner),
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        fake.outcomes.lock().expect("lock").insert(
+            payment.clone(),
+            kivanta_providers::ProviderOutcome::Successful {
+                provider_reference: format!("FT-{i}"),
+            },
+        );
+        voided.push((id, payment));
+    }
+    sqlx::query("UPDATE payments SET next_check_at = now()")
+        .execute(&pool)
+        .await
+        .expect("due");
+    kivanta_payments::engine::reconcile_due(&pool, &providers, 10)
+        .await
+        .expect("reconcile");
+    let (first, first_payment) = voided[0].clone();
+    let (second, _) = voided[1].clone();
+    let (_, body) = call(
+        &app,
+        Method::GET,
+        &format!("{invoices}/{first}"),
+        Some(&owner),
+        None,
+    )
+    .await;
+    assert_eq!(body["data"]["status"], "void");
+    assert_eq!(body["data"]["late_payment_state"], "awaiting", "{body}");
+    assert_eq!(body["data"]["late_payment_id"], first_payment.as_str());
+    let held_before = account(pool.clone(), "payee_pending").await;
+    let fees_before = account(pool.clone(), "kivanta_fees").await;
+
+    // Keep: a normal payment, decided once.
+    let late = |id: &str| format!("{invoices}/{id}/late-payment");
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        &late(&second),
+        Some(&owner),
+        Some(json!({ "decision": "keep" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["late_payment_state"], "kept");
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &late(&second),
+        Some(&owner),
+        Some(json!({ "decision": "refund" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+
+    // Refund from held money; MTN refuses, so the money comes back as available.
+    let (_, gross, fee, net): (i64, i64, i64, i64) = sqlx::query_as(
+        "SELECT 0::bigint, gross_minor, fee_minor, net_minor FROM settlement_items WHERE payment_id = $1::uuid",
+    )
+    .bind(&first_payment)
+    .fetch_one(&pool)
+    .await
+    .expect("item");
+    assert_eq!(gross, 100_000);
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        &late(&first),
+        Some(&owner),
+        Some(json!({ "decision": "refund" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["late_payment_state"], "refunding");
+    assert_eq!(
+        account(pool.clone(), "payee_pending").await,
+        held_before - net
+    );
+    assert_eq!(
+        account(pool.clone(), "kivanta_fees").await,
+        fees_before - fee
+    );
+    assert_eq!(account(pool.clone(), "refunds_in_progress").await, gross);
+    mtn.reject.store(true, std::sync::atomic::Ordering::SeqCst);
+    let s = kivanta_payments::refunds::process(&pool, &adapter)
+        .await
+        .expect("process");
+    assert_eq!(s.failed, 1);
+    let (_, body) = call(
+        &app,
+        Method::GET,
+        &format!("{invoices}/{first}"),
+        Some(&owner),
+        None,
+    )
+    .await;
+    assert_eq!(body["data"]["late_payment_state"], "refund_failed");
+    assert_eq!(account(pool.clone(), "refunds_in_progress").await, 0);
+    assert_eq!(account(pool.clone(), "payee_available").await, net);
+    assert_eq!(account(pool.clone(), "kivanta_fees").await, fees_before);
+
+    // Asked again: now from available money, and MTN pays the payer in full.
+    mtn.reject.store(false, std::sync::atomic::Ordering::SeqCst);
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        &late(&first),
+        Some(&owner),
+        Some(json!({ "decision": "refund" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(account(pool.clone(), "payee_available").await, 0);
+    let s = kivanta_payments::refunds::process(&pool, &adapter)
+        .await
+        .expect("process");
+    assert_eq!(s.sent, 1);
+    let sent = mtn
+        .transfers
+        .lock()
+        .expect("lock")
+        .last()
+        .cloned()
+        .expect("transfer");
+    assert_eq!(sent.amount.amount_minor, gross);
+    let refund: String =
+        sqlx::query_scalar("SELECT id::text FROM refunds WHERE status = 'submitted'")
+            .fetch_one(&pool)
+            .await
+            .expect("refund");
+    mtn.outcomes.lock().expect("lock").insert(
+        refund,
+        kivanta_providers::ProviderOutcome::Successful {
+            provider_reference: "R-1".into(),
+        },
+    );
+    sqlx::query("UPDATE refunds SET next_attempt_at = now()")
+        .execute(&pool)
+        .await
+        .expect("due");
+    let s = kivanta_payments::refunds::process(&pool, &adapter)
+        .await
+        .expect("process");
+    assert_eq!(s.succeeded, 1);
+    let (_, body) = call(
+        &app,
+        Method::GET,
+        &format!("{invoices}/{first}"),
+        Some(&owner),
+        None,
+    )
+    .await;
+    assert_eq!(body["data"]["late_payment_state"], "refunded");
+    assert_eq!(account(pool.clone(), "refunded").await, gross);
+    assert_eq!(account(pool.clone(), "refunds_in_progress").await, 0);
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &late(&first),
+        Some(&owner),
+        Some(json!({ "decision": "refund" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "refunded only once");
+}

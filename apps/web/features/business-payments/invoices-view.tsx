@@ -21,7 +21,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -104,7 +104,14 @@ export function InvoicesView() {
       {
         accessorKey: "status",
         header: "Status",
-        cell: ({ row }) => <StateLabel state={row.original.status} />,
+        cell: ({ row }) =>
+          row.original.late_payment_state ? (
+            <StatusText tone={row.original.late_payment_state === "awaiting" ? "blocked" : "off"}>
+              Paid after voiding
+            </StatusText>
+          ) : (
+            <StateLabel state={row.original.status} />
+          ),
       },
     ],
     [],
@@ -244,6 +251,7 @@ function InvoiceSheet({
             <p className="text-ui text-muted-foreground">Paid {formatDate(invoice.paid_at)}.</p>
           ) : null}
           {invoice.note ? <p className="text-ui text-muted-foreground">{invoice.note}</p> : null}
+          <LatePayment invoice={invoice} />
           <Reminders invoice={invoice} />
           {canManage && invoice.status === "open" ? (
             <div>
@@ -282,6 +290,82 @@ function InvoiceSheet({
         </AlertDialog>
       </SheetContent>
     </Sheet>
+  );
+}
+
+const lateState: Record<string, string> = {
+  kept: "Kept as a normal payment.",
+  refunding: "Refund on its way to the payer.",
+  refunded: "Refunded to the payer in full.",
+  refund_failed:
+    "MTN couldn't send the refund. The money is back in your available balance; you can try again or keep it.",
+};
+
+/** A payment that arrived after the invoice was voided: keep it or refund it. */
+function LatePayment({ invoice }: { invoice: Invoice }) {
+  const { organization } = useActiveMembership();
+  const canDecide = useCan("payouts.manage");
+  const { latePayment } = useInvoiceMutations(organization.id);
+  const [refund, setRefund] = useState(false);
+  const state = invoice.late_payment_state;
+  if (!state) return null;
+  const open = state === "awaiting" || state === "refund_failed";
+  const decide = async (decision: "keep" | "refund") => {
+    try {
+      await latePayment.mutateAsync({ invoiceId: invoice.id, decision });
+      toast.success(decision === "keep" ? "Payment kept" : "Refund started");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Couldn't save your decision.");
+    }
+    setRefund(false);
+  };
+  return (
+    <Alert>
+      <AlertTitle>Paid after voiding</AlertTitle>
+      <AlertDescription className="grid gap-3">
+        <p>
+          {state === "awaiting"
+            ? "The customer paid while this invoice was being voided. Keep the payment, or refund it to the number that paid."
+            : lateState[state]}
+        </p>
+        {open && canDecide ? (
+          <div className="flex flex-wrap gap-2">
+            <Button
+              variant="outline"
+              disabled={latePayment.isPending}
+              onClick={() => decide("keep")}
+            >
+              Keep payment
+            </Button>
+            <Button
+              variant="outline"
+              disabled={latePayment.isPending}
+              onClick={() => setRefund(true)}
+            >
+              Refund payer
+            </Button>
+          </div>
+        ) : null}
+      </AlertDescription>
+      <AlertDialog open={refund} onOpenChange={setRefund}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Refund {invoiceNumber(invoice.number)}?</AlertDialogTitle>
+            <AlertDialogDescription>
+              The payer gets the full amount back. It comes out of your held or available balance,
+              Kivanta returns its fee, and MTN&apos;s transfer fee is taken from your available
+              balance.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction disabled={latePayment.isPending} onClick={() => decide("refund")}>
+              Refund payer
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </Alert>
   );
 }
 

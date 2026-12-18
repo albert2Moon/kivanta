@@ -184,6 +184,10 @@ pub fn build_router(state: AppState) -> Router {
             post(business_payments::void_invoice),
         )
         .route(
+            "/organizations/{organization_id}/invoices/{invoice_id}/late-payment",
+            post(business_payments::decide_late_payment),
+        )
+        .route(
             "/organizations/{organization_id}/invoices/{invoice_id}/reminders",
             get(business_payments::invoice_reminders)
                 .post(business_payments::send_invoice_reminder),

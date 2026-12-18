@@ -74,6 +74,7 @@ use crate::routes;
         routes::business_payments::create_invoice,
         routes::business_payments::get_invoice,
         routes::business_payments::void_invoice,
+        routes::business_payments::decide_late_payment,
         routes::business_payments::invoice_reminders,
         routes::business_payments::send_invoice_reminder,
         routes::business_payments::daily_report,

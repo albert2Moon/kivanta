@@ -53,13 +53,19 @@ pub struct Invoice {
     pub link_slug: String,
     pub paid_payment_id: Option<Uuid>,
     pub paid_at: Option<DateTime<Utc>>,
+    /// A payment that arrived after the invoice was voided.
+    pub late_payment_id: Option<Uuid>,
+    /// `awaiting` (an owner decides), `kept`, `refunding`, `refunded` or
+    /// `refund_failed` (the money is back with the business).
+    pub late_payment_state: Option<String>,
     pub created_at: DateTime<Utc>,
 }
 
 const SELECT: &str = "SELECT i.id, i.number, i.customer_name,
         CASE WHEN i.customer_phone IS NULL THEN NULL ELSE '256*******' || right(i.customer_phone, 3) END AS customer_phone,
         i.customer_email, i.items, i.total_minor, i.currency, i.due_date, i.note, i.status,
-        i.branch_id, l.slug AS link_slug, i.paid_payment_id, i.paid_at, i.created_at
+        i.branch_id, l.slug AS link_slug, i.paid_payment_id, i.paid_at,
+        i.late_payment_id, i.late_payment_state, i.created_at
    FROM invoices i JOIN payment_links l ON l.id = i.payment_link_id";
 
 #[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
@@ -288,7 +294,18 @@ pub(crate) async fn settle(
             .bind(payment_link_id)
             .execute(&mut *conn)
             .await?;
+        return Ok(());
     }
+    // Paid after it was voided: the money is collected as usual and an owner
+    // decides whether to keep it or refund it (see `crate::refunds`).
+    sqlx::query(
+        "UPDATE invoices SET late_payment_id = $2, late_payment_state = 'awaiting'
+          WHERE payment_link_id = $1 AND status = 'void' AND late_payment_id IS NULL",
+    )
+    .bind(payment_link_id)
+    .bind(payment_id)
+    .execute(&mut *conn)
+    .await?;
     Ok(())
 }
 

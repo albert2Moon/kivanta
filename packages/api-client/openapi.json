@@ -5229,6 +5229,72 @@
         ]
       }
     },
+    "/v1/organizations/{organization_id}/invoices/{invoice_id}/late-payment": {
+      "post": {
+        "tags": [
+          "business-payments"
+        ],
+        "summary": "Keep or refund a payment that arrived after the invoice was voided.",
+        "operationId": "business_decide_late_payment",
+        "parameters": [
+          {
+            "name": "organization_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "invoice_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LatePaymentInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_Invoice"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/v1/organizations/{organization_id}/invoices/{invoice_id}/reminders": {
       "get": {
         "tags": [
@@ -12004,6 +12070,21 @@
                   "$ref": "#/components/schemas/InvoiceItem"
                 }
               },
+              "late_payment_id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid",
+                "description": "A payment that arrived after the invoice was voided."
+              },
+              "late_payment_state": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "`awaiting` (an owner decides), `kept`, `refunding`, `refunded` or\n`refund_failed` (the money is back with the business)."
+              },
               "link_slug": {
                 "type": "string",
                 "description": "Public checkout slug: `/pay/<slug>`."
@@ -14725,6 +14806,21 @@
                     "$ref": "#/components/schemas/InvoiceItem"
                   }
                 },
+                "late_payment_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid",
+                  "description": "A payment that arrived after the invoice was voided."
+                },
+                "late_payment_state": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "`awaiting` (an owner decides), `kept`, `refunding`, `refunded` or\n`refund_failed` (the money is back with the business)."
+                },
                 "link_slug": {
                   "type": "string",
                   "description": "Public checkout slug: `/pay/<slug>`."
@@ -16695,6 +16791,21 @@
               "$ref": "#/components/schemas/InvoiceItem"
             }
           },
+          "late_payment_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "A payment that arrived after the invoice was voided."
+          },
+          "late_payment_state": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`awaiting` (an owner decides), `kept`, `refunding`, `refunded` or\n`refund_failed` (the money is back with the business)."
+          },
           "link_slug": {
             "type": "string",
             "description": "Public checkout slug: `/pay/<slug>`."
@@ -16815,6 +16926,24 @@
           "paid",
           "void"
         ]
+      },
+      "LatePaymentDecision": {
+        "type": "string",
+        "enum": [
+          "keep",
+          "refund"
+        ]
+      },
+      "LatePaymentInput": {
+        "type": "object",
+        "required": [
+          "decision"
+        ],
+        "properties": {
+          "decision": {
+            "$ref": "#/components/schemas/LatePaymentDecision"
+          }
+        }
       },
       "LinkPurpose": {
         "type": "string",

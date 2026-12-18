@@ -1461,6 +1461,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/organizations/{organization_id}/invoices/{invoice_id}/late-payment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Keep or refund a payment that arrived after the invoice was voided. */
+        post: operations["business_decide_late_payment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/organizations/{organization_id}/invoices/{invoice_id}/reminders": {
         parameters: {
             query?: never;
@@ -3225,6 +3242,16 @@ export interface components {
                 /** Format: uuid */
                 id: string;
                 items: components["schemas"]["InvoiceItem"][];
+                /**
+                 * Format: uuid
+                 * @description A payment that arrived after the invoice was voided.
+                 */
+                late_payment_id?: string | null;
+                /**
+                 * @description `awaiting` (an owner decides), `kept`, `refunding`, `refunded` or
+                 *     `refund_failed` (the money is back with the business).
+                 */
+                late_payment_state?: string | null;
                 /** @description Public checkout slug: `/pay/<slug>`. */
                 link_slug: string;
                 note?: string | null;
@@ -4084,6 +4111,16 @@ export interface components {
                 /** Format: uuid */
                 id: string;
                 items: components["schemas"]["InvoiceItem"][];
+                /**
+                 * Format: uuid
+                 * @description A payment that arrived after the invoice was voided.
+                 */
+                late_payment_id?: string | null;
+                /**
+                 * @description `awaiting` (an owner decides), `kept`, `refunding`, `refunded` or
+                 *     `refund_failed` (the money is back with the business).
+                 */
+                late_payment_state?: string | null;
                 /** @description Public checkout slug: `/pay/<slug>`. */
                 link_slug: string;
                 note?: string | null;
@@ -4697,6 +4734,16 @@ export interface components {
             /** Format: uuid */
             id: string;
             items: components["schemas"]["InvoiceItem"][];
+            /**
+             * Format: uuid
+             * @description A payment that arrived after the invoice was voided.
+             */
+            late_payment_id?: string | null;
+            /**
+             * @description `awaiting` (an owner decides), `kept`, `refunding`, `refunded` or
+             *     `refund_failed` (the money is back with the business).
+             */
+            late_payment_state?: string | null;
             /** @description Public checkout slug: `/pay/<slug>`. */
             link_slug: string;
             note?: string | null;
@@ -4739,6 +4786,11 @@ export interface components {
         };
         /** @enum {string} */
         InvoiceStatus: "open" | "paid" | "void";
+        /** @enum {string} */
+        LatePaymentDecision: "keep" | "refund";
+        LatePaymentInput: {
+            decision: components["schemas"]["LatePaymentDecision"];
+        };
         /** @enum {string} */
         LinkPurpose: "link" | "branch_qr" | "invoice";
         /** @enum {string} */
@@ -9216,6 +9268,40 @@ export interface operations {
                 };
             };
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    business_decide_late_payment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organization_id: string;
+                invoice_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LatePaymentInput"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_Invoice"];
+                };
+            };
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

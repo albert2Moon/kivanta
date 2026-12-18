@@ -68,6 +68,11 @@ pub mod actions {
     pub const INVOICE_CREATED: &str = "invoice.created";
     pub const INVOICE_VOIDED: &str = "invoice.voided";
     pub const INVOICE_REMINDER_SENT: &str = "invoice.reminder_sent";
+    pub const INVOICE_LATE_PAYMENT_KEPT: &str = "invoice.late_payment_kept";
+    pub const INVOICE_LATE_PAYMENT_REFUND_REQUESTED: &str = "invoice.late_payment_refund_requested";
+    pub const INVOICE_LATE_PAYMENT_REFUNDED: &str = "invoice.late_payment_refunded";
+    pub const INVOICE_LATE_PAYMENT_REFUND_FAILED: &str = "invoice.late_payment_refund_failed";
+    pub const INVOICE_LATE_PAYMENT_REFUND_REVIEW: &str = "invoice.late_payment_refund_review";
     pub const CREDIT_BUNDLE_PURCHASED: &str = "credit_bundle.purchase_started";
     pub const CREDIT_BUNDLE_CREATED: &str = "credit_bundle.created";
     pub const CREDIT_BUNDLE_UPDATED: &str = "credit_bundle.updated";
