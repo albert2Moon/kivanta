@@ -10,8 +10,19 @@ import {
   getSortedRowModel,
   useReactTable,
 } from "@tanstack/react-table";
-import { ArrowDown, ArrowUp, ArrowUpDown, Search } from "lucide-react";
-import { useState } from "react";
+import {
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
+  ChevronLeft,
+  ChevronRight,
+  ChevronsLeft,
+  ChevronsRight,
+  Search,
+} from "lucide-react";
+import { useEffect, useState } from "react";
+
+import { OptionSelect } from "@/components/kivanta/option-select";
 
 import { Button } from "@/components/ui/button";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
@@ -35,9 +46,33 @@ declare module "@tanstack/react-table" {
   }
 }
 
+/** Rows-per-page choices offered under every table. */
+export const PAGE_SIZES = [10, 25, 50, 100] as const;
+
+/**
+ * Paging done by the API (see `useCursorPages`): the table shows one page of
+ * rows it was given and asks for the next or previous one.
+ */
+export interface ServerPaging {
+  /** 0-based. */
+  pageIndex: number;
+  pageSize: number;
+  hasNextPage: boolean;
+  /** A page is loading: the buttons wait. */
+  isFetching?: boolean;
+  onFirst: () => void;
+  onPrevious: () => void;
+  onNext: () => void;
+  onPageSizeChange: (size: number) => void;
+}
+
 /**
  * shadcn data-table pattern on TanStack Table: sorting, text filtering and
  * pagination. `density`: 44px rows (developer, Control) or 52px (business).
+ *
+ * Without `server`, all rows are given and the table pages through them
+ * itself. With `server`, `data` is one page from the API and sorting and the
+ * search box apply to that page only.
  */
 export function DataTable<T>({
   columns,
@@ -46,6 +81,7 @@ export function DataTable<T>({
   filterPlaceholder,
   pageSize = 10,
   empty,
+  server,
 }: {
   columns: ColumnDef<T, unknown>[];
   data: T[];
@@ -55,6 +91,7 @@ export function DataTable<T>({
   pageSize?: number;
   /** Rendered instead of the table when there are no rows at all. */
   empty?: React.ReactNode;
+  server?: ServerPaging;
 }) {
   const [sorting, setSorting] = useState<SortingState>([]);
   const [globalFilter, setGlobalFilter] = useState("");
@@ -63,17 +100,27 @@ export function DataTable<T>({
   const table = useReactTable({
     data,
     columns,
-    state: { sorting, globalFilter },
+    state: server
+      ? {
+          sorting,
+          globalFilter,
+          pagination: { pageIndex: 0, pageSize: Math.max(data.length, 1) },
+        }
+      : { sorting, globalFilter },
     onSortingChange: setSorting,
     onGlobalFilterChange: setGlobalFilter,
     getCoreRowModel: getCoreRowModel(),
     getSortedRowModel: getSortedRowModel(),
     getFilteredRowModel: getFilteredRowModel(),
-    getPaginationRowModel: getPaginationRowModel(),
+    ...(server ? { manualPagination: true } : { getPaginationRowModel: getPaginationRowModel() }),
     initialState: { pagination: { pageSize } },
   });
+  // A new search starts from the first page.
+  useEffect(() => {
+    if (!server) table.setPageIndex(0);
+  }, [globalFilter, server, table]);
 
-  if (data.length === 0 && empty) return <>{empty}</>;
+  if (data.length === 0 && empty && !(server && server.pageIndex > 0)) return <>{empty}</>;
 
   const rowHeight = density === "compact" ? "h-11" : "h-13";
   const pageCount = table.getPageCount();
@@ -165,32 +212,103 @@ export function DataTable<T>({
           </TableBody>
         </Table>
       </div>
-      {pageCount > 1 ? (
-        <div className="flex items-center justify-between gap-3 text-caption text-muted-foreground">
-          <span className="amount">
-            Page {table.getState().pagination.pageIndex + 1} of {pageCount},{" "}
-            {table.getFilteredRowModel().rows.length} rows
-          </span>
-          <div className="flex gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => table.previousPage()}
-              disabled={!table.getCanPreviousPage()}
-            >
-              Previous
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => table.nextPage()}
-              disabled={!table.getCanNextPage()}
-            >
-              Next
-            </Button>
-          </div>
-        </div>
-      ) : null}
+      {server ? (
+        <Pager
+          summary={`Page ${server.pageIndex + 1}`}
+          pageSize={server.pageSize}
+          onPageSizeChange={server.onPageSizeChange}
+          busy={server.isFetching}
+          first={{ onClick: server.onFirst, disabled: server.pageIndex === 0 }}
+          previous={{ onClick: server.onPrevious, disabled: server.pageIndex === 0 }}
+          next={{ onClick: server.onNext, disabled: !server.hasNextPage }}
+          show={server.pageIndex > 0 || server.hasNextPage || data.length > PAGE_SIZES[0]}
+        />
+      ) : (
+        <Pager
+          summary={(() => {
+            const total = table.getFilteredRowModel().rows.length;
+            const { pageIndex, pageSize: size } = table.getState().pagination;
+            const from = total === 0 ? 0 : pageIndex * size + 1;
+            const to = Math.min(total, (pageIndex + 1) * size);
+            return `${from.toLocaleString("en-UG")}–${to.toLocaleString("en-UG")} of ${total.toLocaleString("en-UG")}`;
+          })()}
+          pageSize={table.getState().pagination.pageSize}
+          onPageSizeChange={(size) => table.setPageSize(size)}
+          first={{ onClick: () => table.firstPage(), disabled: !table.getCanPreviousPage() }}
+          previous={{ onClick: () => table.previousPage(), disabled: !table.getCanPreviousPage() }}
+          next={{ onClick: () => table.nextPage(), disabled: !table.getCanNextPage() }}
+          last={{ onClick: () => table.lastPage(), disabled: !table.getCanNextPage() }}
+          show={pageCount > 1 || table.getFilteredRowModel().rows.length > PAGE_SIZES[0]}
+        />
+      )}
     </div>
+  );
+}
+
+type PagerButton = { onClick: () => void; disabled: boolean };
+
+function Pager({
+  summary,
+  pageSize,
+  onPageSizeChange,
+  first,
+  previous,
+  next,
+  last,
+  busy,
+  show,
+}: {
+  summary: string;
+  pageSize: number;
+  onPageSizeChange: (size: number) => void;
+  first: PagerButton;
+  previous: PagerButton;
+  next: PagerButton;
+  last?: PagerButton;
+  busy?: boolean;
+  show: boolean;
+}) {
+  if (!show) return null;
+  const sizes: number[] = [...PAGE_SIZES];
+  if (!sizes.includes(pageSize)) sizes.push(pageSize);
+  const button = (b: PagerButton, label: string, icon: React.ReactNode) => (
+    <Button
+      variant="outline"
+      size="icon-sm"
+      onClick={b.onClick}
+      disabled={b.disabled || busy}
+      aria-label={label}
+      title={label}
+    >
+      {icon}
+    </Button>
+  );
+  return (
+    <nav
+      aria-label="Pages"
+      className="flex flex-wrap items-center justify-between gap-3 text-caption text-muted-foreground"
+    >
+      <div className="flex items-center gap-2">
+        <span>Rows per page</span>
+        <div className="w-20">
+          <OptionSelect
+            value={String(pageSize)}
+            onValueChange={(v) => onPageSizeChange(Number(v))}
+            options={sizes
+              .sort((a, b) => a - b)
+              .map((n) => ({ value: String(n), label: String(n) }))}
+          />
+        </div>
+      </div>
+      <div className="flex items-center gap-2">
+        <span className="amount" aria-live="polite">
+          {summary}
+        </span>
+        {button(first, "First page", <ChevronsLeft />)}
+        {button(previous, "Previous page", <ChevronLeft />)}
+        {button(next, "Next page", <ChevronRight />)}
+        {last ? button(last, "Last page", <ChevronsRight />) : null}
+      </div>
+    </nav>
   );
 }

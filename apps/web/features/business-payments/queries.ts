@@ -4,6 +4,7 @@ import { unwrap } from "@kivanta/api-client";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { browserApi } from "@/lib/api/browser";
+import { useCursorPages } from "@/lib/use-cursor-pages";
 
 const org = (organizationId: string) => ({
   params: { path: { organization_id: organizationId } },
@@ -15,16 +16,18 @@ export function useBusinessPayments(
   organizationId: string,
   filter: { branch: string; status: string },
 ) {
-  return useQuery({
-    queryKey: ["organizations", organizationId, "payments", filter],
+  return useCursorPages({
+    queryKey: ["organizations", organizationId, "payments", "list"],
+    filters: filter,
     refetchInterval: 10_000,
-    queryFn: async () =>
+    fetchPage: async ({ before, limit }) =>
       unwrap(
         await browserApi.GET("/v1/organizations/{organization_id}/payments", {
           params: {
             path: { organization_id: organizationId },
             query: {
-              limit: 100,
+              limit,
+              before,
               branch_id: filter.branch === "all" ? undefined : filter.branch,
               status: filter.status === "all" ? undefined : (filter.status as Status),
             },

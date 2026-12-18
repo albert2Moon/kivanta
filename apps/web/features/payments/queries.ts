@@ -4,21 +4,24 @@ import { unwrap } from "@kivanta/api-client";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { browserApi } from "@/lib/api/browser";
+import { useCursorPages } from "@/lib/use-cursor-pages";
 
 const project = (projectId: string) => ({ params: { path: { project_id: projectId } } });
 
 export function usePayments(projectId: string | undefined, environment: string) {
-  return useQuery({
-    queryKey: ["projects", projectId, "payments", environment],
+  return useCursorPages({
+    queryKey: ["projects", projectId, "payments", "list"],
+    filters: environment,
     enabled: Boolean(projectId),
     refetchInterval: 10_000,
-    queryFn: async () =>
+    fetchPage: async ({ before, limit }) =>
       unwrap(
         await browserApi.GET("/v1/projects/{project_id}/payments", {
           params: {
             path: { project_id: projectId! },
             query: {
-              limit: 100,
+              limit,
+              before,
               environment: environment === "all" ? undefined : (environment as "sandbox" | "live"),
             },
           },

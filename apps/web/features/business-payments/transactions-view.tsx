@@ -186,7 +186,8 @@ export function BusinessTransactionsView() {
       ) : (
         <DataTable
           columns={columns}
-          data={payments.data}
+          data={payments.rows}
+          server={payments.paging}
           density="comfortable"
           filterPlaceholder="Search transactions"
           empty={

@@ -9,7 +9,7 @@ import Link from "next/link";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
-import { DataTable } from "@/components/kivanta/data-table";
+import { DataTable, type ServerPaging } from "@/components/kivanta/data-table";
 import { OptionSelect } from "@/components/kivanta/option-select";
 import { StatusText } from "@/components/kivanta/status-text";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -573,8 +573,11 @@ const organizationColumn: ColumnDef<AuditEntry, unknown> = {
 
 export function AuditLogView({ organizationId }: { organizationId?: string }) {
   const [action, setAction] = useState("");
+  const [page, setPage] = useState({ action, index: 0, size: 50 });
+  // A new filter starts from the newest page.
+  if (page.action !== action) setPage({ action, index: 0, size: page.size });
   const log = useInfiniteQuery({
-    queryKey: ["admin", "audit", action, organizationId ?? ""],
+    queryKey: ["admin", "audit", action, organizationId ?? "", page.size],
     initialPageParam: undefined as string | undefined,
     queryFn: async ({ pageParam }) =>
       unwrap(
@@ -584,14 +587,29 @@ export function AuditLogView({ organizationId }: { organizationId?: string }) {
               action: action || undefined,
               organization_id: organizationId,
               before: pageParam,
-              limit: 50,
+              limit: page.size,
             },
           },
         }),
       ),
     getNextPageParam: (page) => page.next_before ?? undefined,
   });
-  const entries = log.data?.pages.flatMap((p) => p.entries) ?? [];
+  const pages = log.data?.pages ?? [];
+  const entries = pages[page.index]?.entries ?? [];
+  const hasNextPage = page.index + 1 < pages.length || Boolean(log.hasNextPage);
+  const paging: ServerPaging = {
+    pageIndex: page.index,
+    pageSize: page.size,
+    hasNextPage,
+    isFetching: log.isFetchingNextPage,
+    onFirst: () => setPage((p) => ({ ...p, index: 0 })),
+    onPrevious: () => setPage((p) => ({ ...p, index: Math.max(0, p.index - 1) })),
+    onNext: async () => {
+      if (page.index + 1 >= pages.length) await log.fetchNextPage();
+      setPage((p) => ({ ...p, index: p.index + 1 }));
+    },
+    onPageSizeChange: (size) => setPage((p) => ({ ...p, index: 0, size })),
+  };
   const columns = useMemo<ColumnDef<AuditEntry, unknown>[]>(
     () => [
       {
@@ -656,7 +674,7 @@ export function AuditLogView({ organizationId }: { organizationId?: string }) {
           <DataTable
             columns={columns}
             data={entries}
-            pageSize={entries.length || 1}
+            server={paging}
             empty={
               <Empty className="border border-border bg-card">
                 <EmptyHeader>
@@ -668,22 +686,6 @@ export function AuditLogView({ organizationId }: { organizationId?: string }) {
               </Empty>
             }
           />
-          {log.hasNextPage ? (
-            <div className="flex justify-center">
-              <Button
-                variant="outline"
-                onClick={() => log.fetchNextPage()}
-                disabled={log.isFetchingNextPage}
-              >
-                {log.isFetchingNextPage ? <Spinner data-icon="inline-start" /> : null}
-                Load older entries
-              </Button>
-            </div>
-          ) : entries.length > 0 ? (
-            <p className="text-center text-caption text-muted-foreground">
-              That&apos;s everything.
-            </p>
-          ) : null}
         </>
       )}
       <Badge variant="outline" className="sr-only">

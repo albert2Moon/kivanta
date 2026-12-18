@@ -146,7 +146,8 @@ export function TransactionsView() {
       ) : (
         <DataTable
           columns={columns}
-          data={payments.data ?? []}
+          data={payments.rows}
+          server={payments.paging}
           filterPlaceholder="Search payments"
           empty={
             <Empty className="border border-border">

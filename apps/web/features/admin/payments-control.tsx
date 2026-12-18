@@ -33,6 +33,7 @@ import { EnvironmentBadge } from "@/features/organizations/status";
 import { PaymentDetailSheet, badgeStatus } from "@/features/payments/transactions-view";
 import { ConnectionActions } from "@/features/admin/provider-credentials";
 import { browserApi } from "@/lib/api/browser";
+import { useCursorPages } from "@/lib/use-cursor-pages";
 import { formatDateTimeEat } from "@/lib/format";
 
 type ControlPayment = Schemas["ControlPayment"];
@@ -285,10 +286,11 @@ export function TransactionsControl() {
   const [reference, setReference] = useState("");
   const [openId, setOpenId] = useState<string | null>(null);
   const all = (v: string) => (v === "all" ? undefined : v);
-  const payments = useQuery({
-    queryKey: ["admin", "payments", filter, reference],
+  const payments = useCursorPages({
+    queryKey: ["admin", "payments", "list"],
+    filters: [filter, reference],
     refetchInterval: 15_000,
-    queryFn: async () =>
+    fetchPage: async ({ before, limit }) =>
       unwrap(
         await browserApi.GET("/v1/admin/payments", {
           params: {
@@ -297,7 +299,8 @@ export function TransactionsControl() {
               environment: all(filter.environment) as ControlPayment["environment"] | undefined,
               source: all(filter.source) as ControlPayment["source"] | undefined,
               reference: reference.trim() || undefined,
-              limit: 200,
+              limit,
+              before,
             },
           },
         }),
@@ -422,7 +425,8 @@ export function TransactionsControl() {
       ) : (
         <DataTable
           columns={columns}
-          data={payments.data}
+          data={payments.rows}
+          server={payments.paging}
           empty={<Nothing title="No payments" description="No payment matches these filters." />}
         />
       )}

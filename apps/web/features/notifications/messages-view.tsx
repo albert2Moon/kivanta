@@ -149,7 +149,7 @@ export function MessagesView({
         title={title}
         label={test ? <TestDataLabel /> : undefined}
         description={description}
-        actions={messages.data && messages.data.length > 0 ? sendButton : null}
+        actions={messages.rows.length > 0 ? sendButton : null}
       />
       {showReceipts ? <ReceiptSettings creditsHref={creditsHref} /> : null}
       {messages.isPending ? (
@@ -161,7 +161,8 @@ export function MessagesView({
       ) : (
         <DataTable
           columns={columns}
-          data={messages.data}
+          data={messages.rows}
+          server={messages.paging}
           empty={
             <Empty className="border border-border">
               <EmptyHeader>

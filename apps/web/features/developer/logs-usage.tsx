@@ -20,6 +20,7 @@ import { useActiveMembership } from "@/features/organizations/org-context";
 import { ProjectPicker } from "@/features/payments/project-picker";
 import { useProjects } from "@/features/projects/queries";
 import { browserApi } from "@/lib/api/browser";
+import { useCursorPages } from "@/lib/use-cursor-pages";
 import { formatDate, formatDateTime } from "@/lib/format";
 
 type Log = Schemas["RequestLog"];
@@ -55,11 +56,12 @@ export function RequestLogsView() {
   const [outcome, setOutcome] = useState("all");
   const [requestId, setRequestId] = useState("");
   const activeProject = projectId || projects.data?.[0]?.id;
-  const logs = useQuery({
-    queryKey: ["projects", activeProject, "request-logs", environment, outcome, requestId],
+  const logs = useCursorPages({
+    queryKey: ["projects", activeProject, "request-logs"],
+    filters: [environment, outcome, requestId],
     enabled: Boolean(activeProject),
     refetchInterval: 10_000,
-    queryFn: async () =>
+    fetchPage: async ({ before, limit }) =>
       unwrap(
         await browserApi.GET("/v1/projects/{project_id}/request-logs", {
           params: {
@@ -68,7 +70,8 @@ export function RequestLogsView() {
               environment: env(environment),
               outcome: outcome === "all" ? undefined : outcome,
               request_id: requestId.trim() || undefined,
-              limit: 200,
+              limit,
+              before,
             },
           },
         }),
@@ -200,7 +203,8 @@ export function RequestLogsView() {
       ) : (
         <DataTable
           columns={columns}
-          data={logs.data}
+          data={logs.rows}
+          server={logs.paging}
           empty={
             <Nothing
               title="No requests"

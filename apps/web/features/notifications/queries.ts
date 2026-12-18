@@ -4,6 +4,7 @@ import { unwrap } from "@kivanta/api-client";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { browserApi } from "@/lib/api/browser";
+import { useCursorPages } from "@/lib/use-cursor-pages";
 
 const org = (organizationId: string) => ({
   params: { path: { organization_id: organizationId } },
@@ -86,15 +87,16 @@ export function useBuyBundle(organizationId: string) {
 }
 
 export function useMessages(organizationId: string, projectId?: string) {
-  return useQuery({
-    queryKey: ["organizations", organizationId, "messages", projectId ?? "all"],
+  return useCursorPages({
+    queryKey: ["organizations", organizationId, "messages", "list"],
+    filters: projectId ?? "all",
     refetchInterval: 10_000,
-    queryFn: async () =>
+    fetchPage: async ({ before, limit }) =>
       unwrap(
         await browserApi.GET("/v1/organizations/{organization_id}/messages", {
           params: {
             path: { organization_id: organizationId },
-            query: { limit: 100, project_id: projectId },
+            query: { limit, before, project_id: projectId },
           },
         }),
       ),
