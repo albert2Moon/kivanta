@@ -25,7 +25,16 @@ const links: { href: Route; label: string }[] = [
   { href: "/pricing", label: "Pricing" },
 ];
 
-export function MarketingHeader() {
+/** Where a signed-in visitor's workspace is; `null` when signed out. */
+type Home = "/admin" | "/dashboard/developer" | "/dashboard/business" | "/onboarding" | null;
+
+function homeLabel(home: Exclude<Home, null>) {
+  if (home === "/admin") return "Open Control";
+  if (home === "/onboarding") return "Continue setup";
+  return "Open dashboard";
+}
+
+export function MarketingHeader({ home }: { home: Home }) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   return (
@@ -51,21 +60,33 @@ export function MarketingHeader() {
         </div>
         <div className="flex items-center gap-1">
           <ThemeToggle />
-          <Button
-            variant="ghost"
-            className="hidden sm:inline-flex"
-            render={<Link href="/auth/login" />}
-            nativeButton={false}
-          >
-            Sign in
-          </Button>
-          <Button
-            className="hidden sm:inline-flex"
-            render={<Link href="/auth/register" />}
-            nativeButton={false}
-          >
-            Get early access
-          </Button>
+          {home ? (
+            <Button
+              className="hidden sm:inline-flex"
+              render={<Link href={home} />}
+              nativeButton={false}
+            >
+              {homeLabel(home)}
+            </Button>
+          ) : (
+            <>
+              <Button
+                variant="ghost"
+                className="hidden sm:inline-flex"
+                render={<Link href="/auth/login" />}
+                nativeButton={false}
+              >
+                Sign in
+              </Button>
+              <Button
+                className="hidden sm:inline-flex"
+                render={<Link href="/auth/register" />}
+                nativeButton={false}
+              >
+                Get early access
+              </Button>
+            </>
+          )}
           <Sheet open={open} onOpenChange={setOpen}>
             <SheetTrigger
               render={
@@ -91,12 +112,24 @@ export function MarketingHeader() {
                 ))}
               </nav>
               <div className="mt-4 grid gap-2 px-4">
-                <Button variant="outline" render={<Link href="/auth/login" />} nativeButton={false}>
-                  Sign in
-                </Button>
-                <Button render={<Link href="/auth/register" />} nativeButton={false}>
-                  Get early access
-                </Button>
+                {home ? (
+                  <Button render={<Link href={home} />} nativeButton={false}>
+                    {homeLabel(home)}
+                  </Button>
+                ) : (
+                  <>
+                    <Button
+                      variant="outline"
+                      render={<Link href="/auth/login" />}
+                      nativeButton={false}
+                    >
+                      Sign in
+                    </Button>
+                    <Button render={<Link href="/auth/register" />} nativeButton={false}>
+                      Get early access
+                    </Button>
+                  </>
+                )}
               </div>
             </SheetContent>
           </Sheet>

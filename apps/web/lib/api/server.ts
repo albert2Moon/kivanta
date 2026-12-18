@@ -29,6 +29,16 @@ export const getSession = cache(async (): Promise<MeResponse | null> => {
   return data.data;
 });
 
+/** Like {@link getSession}, but null when the API can't be reached, for public
+ * pages that only adapt to a signed-in visitor. */
+export async function getOptionalSession(): Promise<MeResponse | null> {
+  try {
+    return await getSession();
+  } catch {
+    return null;
+  }
+}
+
 export type OrganizationKind = MembershipSummary["organization"]["kind"];
 
 /** Picks the dashboard's organization: the preferred cookie if it is a valid

@@ -1,7 +1,11 @@
 import { MarketingFooter } from "@/components/layout/marketing-footer";
 import { MarketingHeader } from "@/components/layout/marketing-header";
+import { getOptionalSession, homePathFor } from "@/lib/api/server";
 
-export default function MarketingLayout({ children }: { children: React.ReactNode }) {
+export default async function MarketingLayout({ children }: { children: React.ReactNode }) {
+  // Signed-in visitors get a way back to their workspace instead of the sign-in form.
+  const session = await getOptionalSession();
+  const home = session ? homePathFor(session) : null;
   return (
     <div className="flex min-h-dvh flex-col">
       <a
@@ -10,7 +14,7 @@ export default function MarketingLayout({ children }: { children: React.ReactNod
       >
         Skip to content
       </a>
-      <MarketingHeader />
+      <MarketingHeader home={home} />
       <main id="main" className="flex-1">
         {children}
       </main>
