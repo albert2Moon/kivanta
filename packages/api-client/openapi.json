@@ -182,6 +182,76 @@
         ]
       }
     },
+    "/v1/admin/credits": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "control_credits",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_ControlCreditsOverview"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/v1/admin/notifications": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "control_notifications",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_NotificationsOverview"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/v1/admin/organizations": {
       "get": {
         "tags": [
@@ -367,6 +437,233 @@
         ]
       }
     },
+    "/v1/admin/payments": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "control_payments",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "$ref": "#/components/schemas/PaymentStatus"
+                }
+              ]
+            }
+          },
+          {
+            "name": "environment",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "$ref": "#/components/schemas/Environment"
+                }
+              ]
+            }
+          },
+          {
+            "name": "source",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "$ref": "#/components/schemas/PaymentSource"
+                }
+              ]
+            }
+          },
+          {
+            "name": "organization_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "reference",
+            "in": "query",
+            "description": "Exact payment id or provider reference.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1–200, default 100.",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "date-time"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_Vec_ControlPayment"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/v1/admin/payments/{payment_id}": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "control_payment",
+        "parameters": [
+          {
+            "name": "payment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_PaymentDetail"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/v1/admin/payments/{payment_id}/recheck": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Ask the worker to check an open or expired payment with its provider now.",
+        "operationId": "control_payment_recheck",
+        "parameters": [
+          {
+            "name": "payment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/v1/admin/projects": {
       "get": {
         "tags": [
@@ -476,6 +773,42 @@
             }
           },
           "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/v1/admin/providers": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Which provider connections are configured, and payment outcomes per provider\nover the last 24 hours.",
+        "operationId": "control_providers",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_ProvidersOverview"
+                }
+              }
+            }
+          },
+          "404": {
             "description": "",
             "content": {
               "application/json": {
@@ -1256,6 +1589,126 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/v1/admin/webhooks/deliveries/{delivery_id}/redeliver": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Send a failed webhook delivery again (same event id and payload).",
+        "operationId": "control_redeliver",
+        "parameters": [
+          {
+            "name": "delivery_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/v1/admin/webhooks/endpoints": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "control_webhook_endpoints",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_Vec_ControlEndpoint"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/v1/admin/webhooks/failed-deliveries": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "control_failed_deliveries",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_Vec_FailedDelivery"
                 }
               }
             }
@@ -6462,6 +6915,180 @@
           "sms"
         ]
       },
+      "ControlCreditsOverview": {
+        "type": "object",
+        "required": [
+          "bundles",
+          "totals",
+          "purchases"
+        ],
+        "properties": {
+          "bundles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Bundle"
+            }
+          },
+          "purchases": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ControlPurchase"
+            }
+          },
+          "totals": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CreditTotals"
+            }
+          }
+        }
+      },
+      "ControlEndpoint": {
+        "type": "object",
+        "required": [
+          "id",
+          "organization_id",
+          "organization_name",
+          "project_id",
+          "environment",
+          "url",
+          "status",
+          "deliveries_7d",
+          "delivered_7d",
+          "failed_7d",
+          "pending"
+        ],
+        "properties": {
+          "delivered_7d": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "deliveries_7d": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Deliveries created in the last 7 days."
+          },
+          "environment": {
+            "$ref": "#/components/schemas/Environment"
+          },
+          "failed_7d": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Gave up after every retry."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "last_error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "organization_name": {
+            "type": "string"
+          },
+          "pending": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Waiting for their next attempt."
+          },
+          "project_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          }
+        }
+      },
+      "ControlPayment": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Payment"
+          },
+          {
+            "type": "object",
+            "required": [
+              "organization_id",
+              "organization_name"
+            ],
+            "properties": {
+              "organization_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "organization_name": {
+                "type": "string"
+              }
+            }
+          }
+        ]
+      },
+      "ControlPurchase": {
+        "type": "object",
+        "required": [
+          "id",
+          "organization_name",
+          "environment",
+          "bundle_code",
+          "kind",
+          "credits",
+          "amount_minor",
+          "payment_id",
+          "payment_status",
+          "status",
+          "created_at"
+        ],
+        "properties": {
+          "amount_minor": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "bundle_code": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "credits": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "environment": {
+            "$ref": "#/components/schemas/Environment"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "organization_name": {
+            "type": "string"
+          },
+          "payment_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "payment_status": {
+            "$ref": "#/components/schemas/PaymentStatus"
+          },
+          "status": {
+            "type": "string"
+          }
+        }
+      },
       "CreateApiKeyInput": {
         "type": "object",
         "required": [
@@ -6752,6 +7379,45 @@
           "status": {
             "type": "string",
             "description": "`awaiting_payment` or `credited`."
+          }
+        }
+      },
+      "CreditTotals": {
+        "type": "object",
+        "required": [
+          "environment",
+          "kind",
+          "purchased",
+          "used",
+          "outstanding",
+          "revenue_minor"
+        ],
+        "properties": {
+          "environment": {
+            "$ref": "#/components/schemas/Environment"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "outstanding": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Sum of all current balances."
+          },
+          "purchased": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Credits sold (purchases confirmed by the provider)."
+          },
+          "revenue_minor": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Money received for confirmed bundles, UGX."
+          },
+          "used": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Credits used by messages, net of refunds."
           }
         }
       },
@@ -7131,6 +7797,43 @@
               },
               "status": {
                 "$ref": "#/components/schemas/BranchStatus"
+              }
+            }
+          }
+        }
+      },
+      "Data_ControlCreditsOverview": {
+        "type": "object",
+        "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "bundles",
+              "totals",
+              "purchases"
+            ],
+            "properties": {
+              "bundles": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/Bundle"
+                }
+              },
+              "purchases": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ControlPurchase"
+                }
+              },
+              "totals": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/CreditTotals"
+                }
               }
             }
           }
@@ -7697,6 +8400,44 @@
               "sms_receipts": {
                 "type": "boolean",
                 "description": "Text the payer a receipt when a dashboard, link or QR payment succeeds.\nEach receipt uses one SMS credit."
+              }
+            }
+          }
+        }
+      },
+      "Data_NotificationsOverview": {
+        "type": "object",
+        "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "stats",
+              "recent_failures",
+              "connections"
+            ],
+            "properties": {
+              "connections": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ProviderConnection"
+                },
+                "description": "SMS and email provider connections."
+              },
+              "recent_failures": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/FailedMessage"
+                }
+              },
+              "stats": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/MessageStats"
+                }
               }
             }
           }
@@ -8415,6 +9156,36 @@
           }
         }
       },
+      "Data_ProvidersOverview": {
+        "type": "object",
+        "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "connections",
+              "health"
+            ],
+            "properties": {
+              "connections": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ProviderConnection"
+                }
+              },
+              "health": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ProviderHealth"
+                }
+              }
+            }
+          }
+        }
+      },
       "Data_PublicLink": {
         "type": "object",
         "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
@@ -8850,6 +9621,120 @@
           }
         }
       },
+      "Data_Vec_ControlEndpoint": {
+        "type": "object",
+        "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "organization_id",
+                "organization_name",
+                "project_id",
+                "environment",
+                "url",
+                "status",
+                "deliveries_7d",
+                "delivered_7d",
+                "failed_7d",
+                "pending"
+              ],
+              "properties": {
+                "delivered_7d": {
+                  "type": "integer",
+                  "format": "int64"
+                },
+                "deliveries_7d": {
+                  "type": "integer",
+                  "format": "int64",
+                  "description": "Deliveries created in the last 7 days."
+                },
+                "environment": {
+                  "$ref": "#/components/schemas/Environment"
+                },
+                "failed_7d": {
+                  "type": "integer",
+                  "format": "int64",
+                  "description": "Gave up after every retry."
+                },
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "last_error": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "organization_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "organization_name": {
+                  "type": "string"
+                },
+                "pending": {
+                  "type": "integer",
+                  "format": "int64",
+                  "description": "Waiting for their next attempt."
+                },
+                "project_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "status": {
+                  "type": "string"
+                },
+                "url": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "Data_Vec_ControlPayment": {
+        "type": "object",
+        "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/Payment"
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "organization_id",
+                    "organization_name"
+                  ],
+                  "properties": {
+                    "organization_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "organization_name": {
+                      "type": "string"
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        }
+      },
       "Data_Vec_CreditPurchase": {
         "type": "object",
         "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
@@ -9117,6 +10002,75 @@
                 },
                 "status": {
                   "$ref": "#/components/schemas/DeliveryStatus"
+                }
+              }
+            }
+          }
+        }
+      },
+      "Data_Vec_FailedDelivery": {
+        "type": "object",
+        "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "endpoint_id",
+                "url",
+                "organization_name",
+                "payment_id",
+                "event_type",
+                "attempts",
+                "created_at"
+              ],
+              "properties": {
+                "attempts": {
+                  "type": "integer",
+                  "format": "int32"
+                },
+                "created_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "endpoint_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "event_type": {
+                  "type": "string"
+                },
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "last_error": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "last_status_code": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "int32"
+                },
+                "organization_name": {
+                  "type": "string"
+                },
+                "payment_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "url": {
+                  "type": "string"
                 }
               }
             }
@@ -10570,6 +11524,107 @@
           }
         }
       },
+      "FailedDelivery": {
+        "type": "object",
+        "required": [
+          "id",
+          "endpoint_id",
+          "url",
+          "organization_name",
+          "payment_id",
+          "event_type",
+          "attempts",
+          "created_at"
+        ],
+        "properties": {
+          "attempts": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "endpoint_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "event_type": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "last_error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "last_status_code": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "organization_name": {
+            "type": "string"
+          },
+          "payment_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "url": {
+            "type": "string"
+          }
+        }
+      },
+      "FailedMessage": {
+        "type": "object",
+        "required": [
+          "id",
+          "organization_name",
+          "channel",
+          "environment",
+          "source",
+          "attempts",
+          "created_at"
+        ],
+        "properties": {
+          "attempts": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "channel": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "environment": {
+            "$ref": "#/components/schemas/Environment"
+          },
+          "failure_reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "organization_name": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          }
+        }
+      },
       "FieldError": {
         "type": "object",
         "description": "A validation problem with a single input field.",
@@ -11110,6 +12165,47 @@
           "receipt"
         ]
       },
+      "MessageStats": {
+        "type": "object",
+        "required": [
+          "channel",
+          "environment",
+          "total",
+          "queued",
+          "sent",
+          "delivered",
+          "failed"
+        ],
+        "properties": {
+          "channel": {
+            "type": "string"
+          },
+          "delivered": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "environment": {
+            "$ref": "#/components/schemas/Environment"
+          },
+          "failed": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "queued": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "sent": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Messages created in the last 7 days, by current status."
+          }
+        }
+      },
       "MessageStatus": {
         "type": "string",
         "enum": [
@@ -11145,6 +12241,35 @@
           "sms_receipts": {
             "type": "boolean",
             "description": "Text the payer a receipt when a dashboard, link or QR payment succeeds.\nEach receipt uses one SMS credit."
+          }
+        }
+      },
+      "NotificationsOverview": {
+        "type": "object",
+        "required": [
+          "stats",
+          "recent_failures",
+          "connections"
+        ],
+        "properties": {
+          "connections": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProviderConnection"
+            },
+            "description": "SMS and email provider connections."
+          },
+          "recent_failures": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FailedMessage"
+            }
+          },
+          "stats": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MessageStats"
+            }
           }
         }
       },
@@ -11875,12 +13000,126 @@
           }
         }
       },
+      "ProviderConnection": {
+        "type": "object",
+        "description": "One configured (or missing) provider connection. Never includes secrets.",
+        "required": [
+          "provider",
+          "purpose",
+          "configured",
+          "detail"
+        ],
+        "properties": {
+          "configured": {
+            "type": "boolean"
+          },
+          "detail": {
+            "type": "string",
+            "description": "Non-secret details, e.g. the API host or SMTP host."
+          },
+          "environment": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/Environment",
+                "description": "Which Kivanta environment it serves, when configured."
+              }
+            ]
+          },
+          "provider": {
+            "type": "string",
+            "description": "`mtn_momo_ug`, `airtel_money_ug`, `africastalking` or `email`."
+          },
+          "purpose": {
+            "type": "string",
+            "description": "`payments`, `sms` or `email`."
+          }
+        }
+      },
+      "ProviderHealth": {
+        "type": "object",
+        "description": "Payment outcomes in the last 24 hours, per provider and environment.",
+        "required": [
+          "provider",
+          "environment",
+          "total",
+          "succeeded",
+          "failed",
+          "expired",
+          "open"
+        ],
+        "properties": {
+          "environment": {
+            "$ref": "#/components/schemas/Environment"
+          },
+          "expired": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "failed": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "last_failure_reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "last_succeeded_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "open": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Still `created` or `pending`."
+          },
+          "provider": {
+            "$ref": "#/components/schemas/ProviderId"
+          },
+          "succeeded": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "ProviderId": {
         "type": "string",
         "enum": [
           "mtn_momo_ug",
           "airtel_money_ug"
         ]
+      },
+      "ProvidersOverview": {
+        "type": "object",
+        "required": [
+          "connections",
+          "health"
+        ],
+        "properties": {
+          "connections": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProviderConnection"
+            }
+          },
+          "health": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProviderHealth"
+            }
+          }
+        }
       },
       "PublicInvoice": {
         "type": "object",

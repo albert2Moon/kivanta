@@ -24,8 +24,8 @@ use crate::{
     error::ApiError,
     openapi,
     routes::{
-        admin, auth, business_payments, credentials, health, invitations, me, notifications,
-        onboarding, organizations, payments, projects, verification,
+        admin, auth, business_payments, control, credentials, health, invitations, me,
+        notifications, onboarding, organizations, payments, projects, verification,
     },
     state::AppState,
 };
@@ -290,6 +290,24 @@ pub fn build_router(state: AppState) -> Router {
         .route("/admin/staff", get(admin::staff).post(admin::grant_staff))
         .route("/admin/staff/{user_id}/{role}", delete(admin::revoke_staff))
         .route("/admin/audit-logs", get(admin::audit_logs))
+        .route("/admin/providers", get(control::providers))
+        .route("/admin/payments", get(control::payments))
+        .route("/admin/payments/{payment_id}", get(control::payment))
+        .route(
+            "/admin/payments/{payment_id}/recheck",
+            post(control::recheck),
+        )
+        .route("/admin/webhooks/endpoints", get(control::webhook_endpoints))
+        .route(
+            "/admin/webhooks/failed-deliveries",
+            get(control::failed_deliveries),
+        )
+        .route(
+            "/admin/webhooks/deliveries/{delivery_id}/redeliver",
+            post(control::redeliver),
+        )
+        .route("/admin/notifications", get(control::notifications))
+        .route("/admin/credits", get(control::credits))
         .route("/admin/system/dead-events", get(admin::dead_events))
         .route(
             "/admin/system/dead-events/{event_id}/retry",

@@ -55,6 +55,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/credits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["control_credits"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["control_notifications"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/organizations": {
         parameters: {
             query?: never;
@@ -107,6 +139,55 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/payments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["control_payments"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/payments/{payment_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["control_payment"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/payments/{payment_id}/recheck": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Ask the worker to check an open or expired payment with its provider now. */
+        post: operations["control_payment_recheck"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/projects": {
         parameters: {
             query?: never;
@@ -137,6 +218,26 @@ export interface paths {
          *     organisation; revoking stops the project's live keys immediately.
          */
         post: operations["admin_project_live_access"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/providers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Which provider connections are configured, and payment outcomes per provider
+         *     over the last 24 hours.
+         */
+        get: operations["control_providers"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -352,6 +453,55 @@ export interface paths {
         };
         /** Download a submitted document. Every view is recorded in the audit log. */
         get: operations["admin_verification_document"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/webhooks/deliveries/{delivery_id}/redeliver": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Send a failed webhook delivery again (same event id and payload). */
+        post: operations["control_redeliver"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/webhooks/endpoints": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["control_webhook_endpoints"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/webhooks/failed-deliveries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["control_failed_deliveries"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1641,6 +1791,64 @@ export interface components {
         };
         /** @enum {string} */
         Channel: "email" | "sms";
+        ControlCreditsOverview: {
+            bundles: components["schemas"]["Bundle"][];
+            purchases: components["schemas"]["ControlPurchase"][];
+            totals: components["schemas"]["CreditTotals"][];
+        };
+        ControlEndpoint: {
+            /** Format: int64 */
+            delivered_7d: number;
+            /**
+             * Format: int64
+             * @description Deliveries created in the last 7 days.
+             */
+            deliveries_7d: number;
+            environment: components["schemas"]["Environment"];
+            /**
+             * Format: int64
+             * @description Gave up after every retry.
+             */
+            failed_7d: number;
+            /** Format: uuid */
+            id: string;
+            last_error?: string | null;
+            /** Format: uuid */
+            organization_id: string;
+            organization_name: string;
+            /**
+             * Format: int64
+             * @description Waiting for their next attempt.
+             */
+            pending: number;
+            /** Format: uuid */
+            project_id: string;
+            status: string;
+            url: string;
+        };
+        ControlPayment: components["schemas"]["Payment"] & {
+            /** Format: uuid */
+            organization_id: string;
+            organization_name: string;
+        };
+        ControlPurchase: {
+            /** Format: int64 */
+            amount_minor: number;
+            bundle_code: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: int32 */
+            credits: number;
+            environment: components["schemas"]["Environment"];
+            /** Format: uuid */
+            id: string;
+            kind: string;
+            organization_name: string;
+            /** Format: uuid */
+            payment_id: string;
+            payment_status: components["schemas"]["PaymentStatus"];
+            status: string;
+        };
         CreateApiKeyInput: {
             environment: components["schemas"]["Environment"];
             name: string;
@@ -1729,6 +1937,30 @@ export interface components {
             payment_status: components["schemas"]["PaymentStatus"];
             /** @description `awaiting_payment` or `credited`. */
             status: string;
+        };
+        CreditTotals: {
+            environment: components["schemas"]["Environment"];
+            kind: string;
+            /**
+             * Format: int64
+             * @description Sum of all current balances.
+             */
+            outstanding: number;
+            /**
+             * Format: int64
+             * @description Credits sold (purchases confirmed by the provider).
+             */
+            purchased: number;
+            /**
+             * Format: int64
+             * @description Money received for confirmed bundles, UGX.
+             */
+            revenue_minor: number;
+            /**
+             * Format: int64
+             * @description Credits used by messages, net of refunds.
+             */
+            used: number;
         };
         CreditTransaction: {
             /** Format: date-time */
@@ -1860,6 +2092,14 @@ export interface components {
                 name: string;
                 phone?: string | null;
                 status: components["schemas"]["BranchStatus"];
+            };
+        };
+        /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
+        Data_ControlCreditsOverview: {
+            data: {
+                bundles: components["schemas"]["Bundle"][];
+                purchases: components["schemas"]["ControlPurchase"][];
+                totals: components["schemas"]["CreditTotals"][];
             };
         };
         /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
@@ -2041,6 +2281,15 @@ export interface components {
                  *     Each receipt uses one SMS credit.
                  */
                 sms_receipts: boolean;
+            };
+        };
+        /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
+        Data_NotificationsOverview: {
+            data: {
+                /** @description SMS and email provider connections. */
+                connections: components["schemas"]["ProviderConnection"][];
+                recent_failures: components["schemas"]["FailedMessage"][];
+                stats: components["schemas"]["MessageStats"][];
             };
         };
         /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
@@ -2271,6 +2520,13 @@ export interface components {
             };
         };
         /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
+        Data_ProvidersOverview: {
+            data: {
+                connections: components["schemas"]["ProviderConnection"][];
+                health: components["schemas"]["ProviderHealth"][];
+            };
+        };
+        /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
         Data_PublicLink: {
             /** @description What the checkout page shows. Nothing about other payments or the business's account. */
             data: {
@@ -2393,6 +2649,47 @@ export interface components {
             }[];
         };
         /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
+        Data_Vec_ControlEndpoint: {
+            data: {
+                /** Format: int64 */
+                delivered_7d: number;
+                /**
+                 * Format: int64
+                 * @description Deliveries created in the last 7 days.
+                 */
+                deliveries_7d: number;
+                environment: components["schemas"]["Environment"];
+                /**
+                 * Format: int64
+                 * @description Gave up after every retry.
+                 */
+                failed_7d: number;
+                /** Format: uuid */
+                id: string;
+                last_error?: string | null;
+                /** Format: uuid */
+                organization_id: string;
+                organization_name: string;
+                /**
+                 * Format: int64
+                 * @description Waiting for their next attempt.
+                 */
+                pending: number;
+                /** Format: uuid */
+                project_id: string;
+                status: string;
+                url: string;
+            }[];
+        };
+        /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
+        Data_Vec_ControlPayment: {
+            data: (components["schemas"]["Payment"] & {
+                /** Format: uuid */
+                organization_id: string;
+                organization_name: string;
+            })[];
+        };
+        /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
         Data_Vec_CreditPurchase: {
             data: {
                 /** Format: int64 */
@@ -2478,6 +2775,27 @@ export interface components {
                 /** Format: uuid */
                 payment_id: string;
                 status: components["schemas"]["DeliveryStatus"];
+            }[];
+        };
+        /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
+        Data_Vec_FailedDelivery: {
+            data: {
+                /** Format: int32 */
+                attempts: number;
+                /** Format: date-time */
+                created_at: string;
+                /** Format: uuid */
+                endpoint_id: string;
+                event_type: string;
+                /** Format: uuid */
+                id: string;
+                last_error?: string | null;
+                /** Format: int32 */
+                last_status_code?: number | null;
+                organization_name: string;
+                /** Format: uuid */
+                payment_id: string;
+                url: string;
             }[];
         };
         /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
@@ -2915,6 +3233,37 @@ export interface components {
             details?: components["schemas"]["FieldError"][];
             message: string;
         };
+        FailedDelivery: {
+            /** Format: int32 */
+            attempts: number;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: uuid */
+            endpoint_id: string;
+            event_type: string;
+            /** Format: uuid */
+            id: string;
+            last_error?: string | null;
+            /** Format: int32 */
+            last_status_code?: number | null;
+            organization_name: string;
+            /** Format: uuid */
+            payment_id: string;
+            url: string;
+        };
+        FailedMessage: {
+            /** Format: int32 */
+            attempts: number;
+            channel: string;
+            /** Format: date-time */
+            created_at: string;
+            environment: components["schemas"]["Environment"];
+            failure_reason?: string | null;
+            /** Format: uuid */
+            id: string;
+            organization_name: string;
+            source: string;
+        };
         /** @description A validation problem with a single input field. */
         FieldError: {
             /** @description Dotted path of the offending field, e.g. `email` or `data.business_name`. */
@@ -3079,6 +3428,23 @@ export interface components {
         };
         /** @enum {string} */
         MessageSource: "api" | "dashboard" | "receipt";
+        MessageStats: {
+            channel: string;
+            /** Format: int64 */
+            delivered: number;
+            environment: components["schemas"]["Environment"];
+            /** Format: int64 */
+            failed: number;
+            /** Format: int64 */
+            queued: number;
+            /** Format: int64 */
+            sent: number;
+            /**
+             * Format: int64
+             * @description Messages created in the last 7 days, by current status.
+             */
+            total: number;
+        };
         /** @enum {string} */
         MessageStatus: "queued" | "sent" | "delivered" | "failed";
         /** @description An amount in the currency's minor unit (e.g. UGX 5,000 is `amount_minor = 5000`). */
@@ -3093,6 +3459,12 @@ export interface components {
              *     Each receipt uses one SMS credit.
              */
             sms_receipts: boolean;
+        };
+        NotificationsOverview: {
+            /** @description SMS and email provider connections. */
+            connections: components["schemas"]["ProviderConnection"][];
+            recent_failures: components["schemas"]["FailedMessage"][];
+            stats: components["schemas"]["MessageStats"][];
         };
         OnboardingCompletion: {
             organization: components["schemas"]["Organization"];
@@ -3317,8 +3689,44 @@ export interface components {
         ProjectStatusInput: {
             status: components["schemas"]["ProjectStatus"];
         };
+        /** @description One configured (or missing) provider connection. Never includes secrets. */
+        ProviderConnection: {
+            configured: boolean;
+            /** @description Non-secret details, e.g. the API host or SMTP host. */
+            detail: string;
+            environment?: null | components["schemas"]["Environment"];
+            /** @description `mtn_momo_ug`, `airtel_money_ug`, `africastalking` or `email`. */
+            provider: string;
+            /** @description `payments`, `sms` or `email`. */
+            purpose: string;
+        };
+        /** @description Payment outcomes in the last 24 hours, per provider and environment. */
+        ProviderHealth: {
+            environment: components["schemas"]["Environment"];
+            /** Format: int64 */
+            expired: number;
+            /** Format: int64 */
+            failed: number;
+            last_failure_reason?: string | null;
+            /** Format: date-time */
+            last_succeeded_at?: string | null;
+            /**
+             * Format: int64
+             * @description Still `created` or `pending`.
+             */
+            open: number;
+            provider: components["schemas"]["ProviderId"];
+            /** Format: int64 */
+            succeeded: number;
+            /** Format: int64 */
+            total: number;
+        };
         /** @enum {string} */
         ProviderId: "mtn_momo_ug" | "airtel_money_ug";
+        ProvidersOverview: {
+            connections: components["schemas"]["ProviderConnection"][];
+            health: components["schemas"]["ProviderHealth"][];
+        };
         /** @description What the public checkout shows for an invoice. */
         PublicInvoice: {
             customer_name: string;
@@ -3658,6 +4066,60 @@ export interface operations {
             };
         };
     };
+    control_credits: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_ControlCreditsOverview"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    control_notifications: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_NotificationsOverview"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     admin_organizations: {
         parameters: {
             query?: {
@@ -3767,6 +4229,107 @@ export interface operations {
             };
         };
     };
+    control_payments: {
+        parameters: {
+            query?: {
+                status?: null | components["schemas"]["PaymentStatus"];
+                environment?: null | components["schemas"]["Environment"];
+                source?: null | components["schemas"]["PaymentSource"];
+                organization_id?: string | null;
+                /** @description Exact payment id or provider reference. */
+                reference?: string | null;
+                /** @description 1–200, default 100. */
+                limit?: number | null;
+                before?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_Vec_ControlPayment"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    control_payment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                payment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_PaymentDetail"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    control_payment_recheck: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                payment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     admin_projects: {
         parameters: {
             query?: {
@@ -3836,6 +4399,33 @@ export interface operations {
                 };
             };
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    control_providers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_ProvidersOverview"];
+                };
+            };
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -4340,6 +4930,95 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    control_redeliver: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                delivery_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    control_webhook_endpoints: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_Vec_ControlEndpoint"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    control_failed_deliveries: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_Vec_FailedDelivery"];
                 };
             };
             404: {

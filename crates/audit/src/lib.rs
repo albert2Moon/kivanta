@@ -71,6 +71,8 @@ pub mod actions {
     pub const MESSAGE_SENT: &str = "message.queued";
     pub const NOTIFICATION_SETTINGS_UPDATED: &str = "notification_settings.updated";
     pub const PAYMENT_REQUESTED: &str = "payment.requested";
+    pub const PAYMENT_RECHECK_REQUESTED: &str = "payment.recheck_requested";
+    pub const WEBHOOK_REDELIVERY_REQUESTED: &str = "webhook_delivery.redelivery_requested";
     pub const PAYMENT_LINK_CREATED: &str = "payment_link.created";
     pub const PAYMENT_LINK_ENABLED: &str = "payment_link.enabled";
     pub const PAYMENT_LINK_DISABLED: &str = "payment_link.disabled";

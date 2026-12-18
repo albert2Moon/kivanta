@@ -4052,3 +4052,204 @@ async fn developer_messages_api(pool: PgPool) {
     .await;
     assert_eq!(body["data"].as_array().expect("list").len(), 1, "{body}");
 }
+
+#[sqlx::test(migrator = "kivanta_database::MIGRATOR")]
+async fn control_payments_webhooks_and_credits(pool: PgPool) {
+    let fake = std::sync::Arc::new(FakeProvider::default());
+    let providers = fake_providers(&fake);
+    let app = app_with(pool.clone(), fake_providers(&fake));
+    let admin = staff(&app, &pool, "admin@kivanta.test", "platform_super_admin").await;
+    let support = staff(&app, &pool, "support@kivanta.test", "platform_support").await;
+    let (owner, org) = business(&app, "shop@example.com", "Shop").await;
+
+    // A business payment that stays pending, and a bundle purchase that succeeds.
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri(format!("/v1/organizations/{org}/payments"))
+        .header("authorization", format!("Bearer {owner}"))
+        .header("idempotency-key", "c-1")
+        .header("content-type", "application/json")
+        .body(Body::from(
+            json!({ "amount_minor": 7000, "phone": "0772123456", "description": "Soap" })
+                .to_string(),
+        ))
+        .expect("request");
+    let res = app.clone().oneshot(req).await.expect("response");
+    let bytes = res.into_body().collect().await.expect("body").to_bytes();
+    let pending: Value = serde_json::from_slice(&bytes).expect("json");
+    let pending = pending["data"]["id"].as_str().expect("id").to_owned();
+    let (_, bought) = buy_bundle(
+        &app,
+        &owner,
+        &format!("/v1/organizations/{org}"),
+        "cb-1",
+        json!({ "bundle": "sms_500", "phone": "0772123456" }),
+    )
+    .await;
+    let bundle_payment = bought["data"]["payment_id"]
+        .as_str()
+        .expect("payment")
+        .to_owned();
+    fake.outcomes.lock().expect("lock").insert(
+        bundle_payment.clone(),
+        kivanta_providers::ProviderOutcome::Successful {
+            provider_reference: "FT-C1".into(),
+        },
+    );
+    sqlx::query("UPDATE payments SET next_check_at = now()")
+        .execute(&pool)
+        .await
+        .expect("due");
+    kivanta_payments::engine::reconcile_due(&pool, &providers, 10)
+        .await
+        .expect("reconcile");
+
+    // Ordinary users can't see Control.
+    let (status, _) = call(&app, Method::GET, "/v1/admin/payments", Some(&owner), None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    // Transactions across the platform, filterable, with the organisation name.
+    let (status, body) = call(
+        &app,
+        Method::GET,
+        "/v1/admin/payments",
+        Some(&support),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"].as_array().expect("list").len(), 2);
+    assert_eq!(body["data"][0]["organization_name"], "Shop");
+    let (_, body) = call(
+        &app,
+        Method::GET,
+        "/v1/admin/payments?source=bundle&status=succeeded",
+        Some(&support),
+        None,
+    )
+    .await;
+    assert_eq!(body["data"].as_array().expect("list").len(), 1, "{body}");
+    let (_, body) = call(
+        &app,
+        Method::GET,
+        "/v1/admin/payments?reference=FT-C1",
+        Some(&support),
+        None,
+    )
+    .await;
+    assert_eq!(body["data"][0]["id"], bundle_payment.as_str());
+    let (status, body) = call(
+        &app,
+        Method::GET,
+        &format!("/v1/admin/payments/{bundle_payment}"),
+        Some(&support),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(
+        !body["data"]["events"]
+            .as_array()
+            .expect("events")
+            .is_empty()
+    );
+
+    // Re-check: staff with system access only, and only open payments.
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &format!("/v1/admin/payments/{pending}/recheck"),
+        Some(&support),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "support is read-only");
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &format!("/v1/admin/payments/{pending}/recheck"),
+        Some(&admin),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &format!("/v1/admin/payments/{bundle_payment}/recheck"),
+        Some(&admin),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "already succeeded");
+
+    // Providers: health counted from real payments.
+    let (status, body) = call(&app, Method::GET, "/v1/admin/providers", Some(&admin), None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let health = &body["data"]["health"][0];
+    assert_eq!(health["total"], 2);
+    assert_eq!(health["succeeded"], 1);
+    assert_eq!(health["open"], 1);
+    assert!(
+        body["data"]["connections"]
+            .as_array()
+            .expect("connections")
+            .iter()
+            .any(|c| c["provider"] == "airtel_money_ug" && c["configured"] == false)
+    );
+    assert!(!body.to_string().contains("api_key"), "never secrets");
+
+    // Credits: sold, outstanding and revenue.
+    let (_, body) = call(&app, Method::GET, "/v1/admin/credits", Some(&admin), None).await;
+    let sms = body["data"]["totals"]
+        .as_array()
+        .expect("totals")
+        .iter()
+        .find(|t| t["environment"] == "sandbox" && t["kind"] == "sms")
+        .cloned()
+        .expect("sms");
+    assert_eq!(sms["purchased"], 500);
+    assert_eq!(sms["outstanding"], 500);
+    assert_eq!(body["data"]["purchases"][0]["status"], "credited");
+
+    // Webhooks and notifications load; a delivery that isn't failed can't be resent.
+    let (status, _) = call(
+        &app,
+        Method::GET,
+        "/v1/admin/webhooks/endpoints",
+        Some(&admin),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _) = call(
+        &app,
+        Method::GET,
+        "/v1/admin/webhooks/failed-deliveries",
+        Some(&admin),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &format!(
+            "/v1/admin/webhooks/deliveries/{}/redeliver",
+            uuid::Uuid::nil()
+        ),
+        Some(&admin),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    let (status, _) = call(
+        &app,
+        Method::GET,
+        "/v1/admin/notifications",
+        Some(&admin),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+}

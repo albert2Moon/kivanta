@@ -1,0 +1,514 @@
+//! Control (platform staff) views of payments, webhooks, messages and credits.
+//! Callers must check platform permissions first. Every figure here is counted
+//! from stored records; nothing is estimated.
+
+use chrono::{DateTime, Utc};
+use kivanta_audit::{AuditEvent, actions};
+use kivanta_core::{Error, RequestContext, Result};
+use kivanta_notifications::africastalking::AfricasTalkingConfig;
+use kivanta_projects::Environment;
+use kivanta_providers::{ProviderId, adapters::mtn::MtnMomoConfig};
+use serde::{Deserialize, Serialize};
+use sqlx::PgPool;
+use uuid::Uuid;
+
+use crate::{
+    PaymentStatus,
+    engine::{self, COLUMNS, Payment, PaymentDetail, PaymentRow, PaymentSource},
+};
+
+// ---- Providers -----------------------------------------------------------------
+
+/// One configured (or missing) provider connection. Never includes secrets.
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+pub struct ProviderConnection {
+    /// `mtn_momo_ug`, `airtel_money_ug`, `africastalking` or `email`.
+    pub provider: String,
+    /// `payments`, `sms` or `email`.
+    pub purpose: String,
+    pub configured: bool,
+    /// Which Kivanta environment it serves, when configured.
+    pub environment: Option<Environment>,
+    /// Non-secret details, e.g. the API host or SMTP host.
+    pub detail: String,
+}
+
+/// Payment outcomes in the last 24 hours, per provider and environment.
+#[derive(Debug, Clone, Serialize, sqlx::FromRow, utoipa::ToSchema)]
+pub struct ProviderHealth {
+    pub provider: ProviderId,
+    pub environment: Environment,
+    pub total: i64,
+    pub succeeded: i64,
+    pub failed: i64,
+    pub expired: i64,
+    /// Still `created` or `pending`.
+    pub open: i64,
+    pub last_succeeded_at: Option<DateTime<Utc>>,
+    pub last_failure_reason: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+pub struct ProvidersOverview {
+    pub connections: Vec<ProviderConnection>,
+    pub health: Vec<ProviderHealth>,
+}
+
+fn host(url: &str) -> String {
+    url.trim_start_matches("https://")
+        .trim_start_matches("http://")
+        .split('/')
+        .next()
+        .unwrap_or_default()
+        .to_owned()
+}
+
+/// Reads this process's configuration. The worker uses the same environment
+/// file in every deployment Kivanta ships.
+fn connections() -> Vec<ProviderConnection> {
+    let mut out = Vec::new();
+    match MtnMomoConfig::from_env() {
+        Some(c) => out.push(ProviderConnection {
+            provider: "mtn_momo_ug".into(),
+            purpose: "payments".into(),
+            configured: true,
+            environment: Some(if c.target_environment == "sandbox" {
+                Environment::Sandbox
+            } else {
+                Environment::Live
+            }),
+            detail: format!("{} · target {}", host(&c.base_url), c.target_environment),
+        }),
+        None => out.push(ProviderConnection {
+            provider: "mtn_momo_ug".into(),
+            purpose: "payments".into(),
+            configured: false,
+            environment: None,
+            detail: "MTN_MOMO_* not set".into(),
+        }),
+    }
+    out.push(ProviderConnection {
+        provider: "airtel_money_ug".into(),
+        purpose: "payments".into(),
+        configured: false,
+        environment: None,
+        detail: "Not built yet: waiting for Airtel sandbox access".into(),
+    });
+    match AfricasTalkingConfig::from_env() {
+        Some(c) => out.push(ProviderConnection {
+            provider: "africastalking".into(),
+            purpose: "sms".into(),
+            configured: true,
+            environment: Some(if c.is_sandbox() {
+                Environment::Sandbox
+            } else {
+                Environment::Live
+            }),
+            detail: format!(
+                "{}{}",
+                host(&c.base_url),
+                c.sender_id
+                    .map(|s| format!(" · sender {s}"))
+                    .unwrap_or_default()
+            ),
+        }),
+        None => out.push(ProviderConnection {
+            provider: "africastalking".into(),
+            purpose: "sms".into(),
+            configured: false,
+            environment: None,
+            detail: "AFRICASTALKING_* not set".into(),
+        }),
+    }
+    let transport = std::env::var("EMAIL_TRANSPORT").unwrap_or_else(|_| "log".into());
+    out.push(ProviderConnection {
+        provider: "email".into(),
+        purpose: "email".into(),
+        configured: transport == "smtp",
+        environment: None,
+        detail: if transport == "smtp" {
+            format!(
+                "SMTP {}",
+                std::env::var("SMTP_HOST").unwrap_or_else(|_| "?".into())
+            )
+        } else {
+            "Log only: email is not delivered".into()
+        },
+    });
+    out
+}
+
+pub async fn providers(pool: &PgPool) -> Result<ProvidersOverview> {
+    let health = sqlx::query_as(
+        "SELECT provider, environment,
+                COUNT(*) AS total,
+                COUNT(*) FILTER (WHERE status = 'succeeded') AS succeeded,
+                COUNT(*) FILTER (WHERE status = 'failed') AS failed,
+                COUNT(*) FILTER (WHERE status = 'expired') AS expired,
+                COUNT(*) FILTER (WHERE status IN ('created', 'pending')) AS open,
+                MAX(completed_at) FILTER (WHERE status = 'succeeded') AS last_succeeded_at,
+                (ARRAY_AGG(failure_reason ORDER BY updated_at DESC)
+                    FILTER (WHERE status = 'failed'))[1] AS last_failure_reason
+           FROM payments
+          WHERE created_at > now() - interval '24 hours'
+          GROUP BY provider, environment
+          ORDER BY provider, environment",
+    )
+    .fetch_all(pool)
+    .await?;
+    Ok(ProvidersOverview {
+        connections: connections(),
+        health,
+    })
+}
+
+// ---- Transactions --------------------------------------------------------------
+
+#[derive(Debug, Clone, Default, Deserialize, utoipa::IntoParams)]
+pub struct ControlPaymentFilter {
+    pub status: Option<PaymentStatus>,
+    pub environment: Option<Environment>,
+    pub source: Option<PaymentSource>,
+    pub organization_id: Option<Uuid>,
+    /// Exact payment id or provider reference.
+    pub reference: Option<String>,
+    /// 1–200, default 100.
+    pub limit: Option<i64>,
+    pub before: Option<DateTime<Utc>>,
+}
+
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+pub struct ControlPayment {
+    #[serde(flatten)]
+    pub payment: Payment,
+    pub organization_id: Uuid,
+    pub organization_name: String,
+}
+
+pub async fn payments(pool: &PgPool, filter: &ControlPaymentFilter) -> Result<Vec<ControlPayment>> {
+    let reference = filter
+        .reference
+        .as_deref()
+        .map(str::trim)
+        .filter(|r| !r.is_empty());
+    let rows: Vec<PaymentRow> = sqlx::query_as(&format!(
+        "SELECT {COLUMNS} FROM payments
+          WHERE ($1::text IS NULL OR status = $1)
+            AND ($2::text IS NULL OR environment = $2)
+            AND ($3::text IS NULL OR source = $3)
+            AND ($4::uuid IS NULL OR organization_id = $4)
+            AND ($5::text IS NULL OR id::text = $5 OR provider_reference = $5)
+            AND ($6::timestamptz IS NULL OR created_at < $6)
+          ORDER BY created_at DESC LIMIT $7"
+    ))
+    .bind(filter.status)
+    .bind(filter.environment)
+    .bind(filter.source)
+    .bind(filter.organization_id)
+    .bind(reference)
+    .bind(filter.before)
+    .bind(filter.limit.unwrap_or(100).clamp(1, 200))
+    .fetch_all(pool)
+    .await?;
+    let ids: Vec<Uuid> = rows.iter().map(|r| r.organization_id).collect();
+    let names: Vec<(Uuid, String)> =
+        sqlx::query_as("SELECT id, name FROM organizations WHERE id = ANY($1)")
+            .bind(&ids)
+            .fetch_all(pool)
+            .await?;
+    Ok(rows
+        .iter()
+        .map(|r| ControlPayment {
+            payment: r.view(),
+            organization_id: r.organization_id,
+            organization_name: names
+                .iter()
+                .find(|(id, _)| *id == r.organization_id)
+                .map(|(_, n)| n.clone())
+                .unwrap_or_default(),
+        })
+        .collect())
+}
+
+pub async fn payment_detail(pool: &PgPool, id: Uuid) -> Result<PaymentDetail> {
+    let row: PaymentRow = sqlx::query_as(&format!("SELECT {COLUMNS} FROM payments WHERE id = $1"))
+        .bind(id)
+        .fetch_optional(pool)
+        .await?
+        .ok_or(Error::NotFound("payment"))?;
+    engine::detail_of(pool, &row).await
+}
+
+/// Asks the worker to check an open or expired payment with its provider now.
+/// The outcome still comes only from the provider.
+pub async fn recheck_payment(
+    pool: &PgPool,
+    staff_id: Uuid,
+    id: Uuid,
+    ctx: &RequestContext,
+) -> Result<()> {
+    let status: PaymentStatus = sqlx::query_scalar("SELECT status FROM payments WHERE id = $1")
+        .bind(id)
+        .fetch_optional(pool)
+        .await?
+        .ok_or(Error::NotFound("payment"))?;
+    if !matches!(
+        status,
+        PaymentStatus::Created | PaymentStatus::Pending | PaymentStatus::Expired
+    ) {
+        return Err(Error::Conflict(
+            "only open or expired payments can be checked again".into(),
+        ));
+    }
+    engine::check_now(pool, id).await?;
+    kivanta_audit::record(
+        pool,
+        &AuditEvent::by_user(staff_id, actions::PAYMENT_RECHECK_REQUESTED)
+            .target("payment", id)
+            .context(ctx),
+    )
+    .await?;
+    Ok(())
+}
+
+// ---- Webhooks ------------------------------------------------------------------
+
+#[derive(Debug, Clone, Serialize, sqlx::FromRow, utoipa::ToSchema)]
+pub struct ControlEndpoint {
+    pub id: Uuid,
+    pub organization_id: Uuid,
+    pub organization_name: String,
+    pub project_id: Uuid,
+    pub environment: Environment,
+    pub url: String,
+    pub status: String,
+    /// Deliveries created in the last 7 days.
+    pub deliveries_7d: i64,
+    pub delivered_7d: i64,
+    /// Gave up after every retry.
+    pub failed_7d: i64,
+    /// Waiting for their next attempt.
+    pub pending: i64,
+    pub last_error: Option<String>,
+}
+
+pub async fn webhook_endpoints(pool: &PgPool) -> Result<Vec<ControlEndpoint>> {
+    Ok(sqlx::query_as(
+        "SELECT e.id, e.organization_id, o.name AS organization_name, e.project_id,
+                e.environment, e.url, e.status,
+                COUNT(d.id) FILTER (WHERE d.created_at > now() - interval '7 days') AS deliveries_7d,
+                COUNT(d.id) FILTER (WHERE d.created_at > now() - interval '7 days' AND d.status = 'delivered') AS delivered_7d,
+                COUNT(d.id) FILTER (WHERE d.created_at > now() - interval '7 days' AND d.status = 'failed') AS failed_7d,
+                COUNT(d.id) FILTER (WHERE d.status = 'pending') AS pending,
+                (ARRAY_AGG(d.last_error ORDER BY d.created_at DESC) FILTER (WHERE d.last_error IS NOT NULL))[1] AS last_error
+           FROM webhook_endpoints e
+           JOIN organizations o ON o.id = e.organization_id
+      LEFT JOIN webhook_deliveries d ON d.endpoint_id = e.id
+          GROUP BY e.id, o.name
+          ORDER BY failed_7d DESC, deliveries_7d DESC, e.created_at DESC
+          LIMIT 500",
+    )
+    .fetch_all(pool)
+    .await?)
+}
+
+#[derive(Debug, Clone, Serialize, sqlx::FromRow, utoipa::ToSchema)]
+pub struct FailedDelivery {
+    pub id: Uuid,
+    pub endpoint_id: Uuid,
+    pub url: String,
+    pub organization_name: String,
+    pub payment_id: Uuid,
+    pub event_type: String,
+    pub attempts: i32,
+    pub last_status_code: Option<i32>,
+    pub last_error: Option<String>,
+    pub created_at: DateTime<Utc>,
+}
+
+pub async fn failed_deliveries(pool: &PgPool) -> Result<Vec<FailedDelivery>> {
+    Ok(sqlx::query_as(
+        "SELECT d.id, d.endpoint_id, e.url, o.name AS organization_name, d.payment_id,
+                d.event_type, d.attempts, d.last_status_code, d.last_error, d.created_at
+           FROM webhook_deliveries d
+           JOIN webhook_endpoints e ON e.id = d.endpoint_id
+           JOIN organizations o ON o.id = d.organization_id
+          WHERE d.status = 'failed'
+          ORDER BY d.created_at DESC LIMIT 100",
+    )
+    .fetch_all(pool)
+    .await?)
+}
+
+/// Sends a failed delivery again, with the same event id and payload, on the
+/// next worker pass. The endpoint must still be active.
+pub async fn redeliver(
+    pool: &PgPool,
+    staff_id: Uuid,
+    id: Uuid,
+    ctx: &RequestContext,
+) -> Result<()> {
+    let updated = sqlx::query(
+        "UPDATE webhook_deliveries d
+            SET status = 'pending', attempts = 0, next_attempt_at = now(), locked_until = NULL
+           FROM webhook_endpoints e
+          WHERE d.id = $1 AND e.id = d.endpoint_id AND d.status = 'failed' AND e.status = 'active'",
+    )
+    .bind(id)
+    .execute(pool)
+    .await?;
+    if updated.rows_affected() == 0 {
+        return Err(Error::Conflict(
+            "only failed deliveries to an active endpoint can be sent again".into(),
+        ));
+    }
+    kivanta_audit::record(
+        pool,
+        &AuditEvent::by_user(staff_id, actions::WEBHOOK_REDELIVERY_REQUESTED)
+            .target("webhook_delivery", id)
+            .context(ctx),
+    )
+    .await?;
+    Ok(())
+}
+
+// ---- Notifications and credits -------------------------------------------------
+
+#[derive(Debug, Clone, Serialize, sqlx::FromRow, utoipa::ToSchema)]
+pub struct MessageStats {
+    pub channel: String,
+    pub environment: Environment,
+    /// Messages created in the last 7 days, by current status.
+    pub total: i64,
+    pub queued: i64,
+    pub sent: i64,
+    pub delivered: i64,
+    pub failed: i64,
+}
+
+#[derive(Debug, Clone, Serialize, sqlx::FromRow, utoipa::ToSchema)]
+pub struct FailedMessage {
+    pub id: Uuid,
+    pub organization_name: String,
+    pub channel: String,
+    pub environment: Environment,
+    pub source: String,
+    pub failure_reason: Option<String>,
+    pub attempts: i32,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+pub struct NotificationsOverview {
+    pub stats: Vec<MessageStats>,
+    pub recent_failures: Vec<FailedMessage>,
+    /// SMS and email provider connections.
+    pub connections: Vec<ProviderConnection>,
+}
+
+pub async fn notifications(pool: &PgPool) -> Result<NotificationsOverview> {
+    let stats = sqlx::query_as(
+        "SELECT channel, environment, COUNT(*) AS total,
+                COUNT(*) FILTER (WHERE status = 'queued') AS queued,
+                COUNT(*) FILTER (WHERE status = 'sent') AS sent,
+                COUNT(*) FILTER (WHERE status = 'delivered') AS delivered,
+                COUNT(*) FILTER (WHERE status = 'failed') AS failed
+           FROM messages WHERE created_at > now() - interval '7 days'
+          GROUP BY channel, environment ORDER BY channel, environment",
+    )
+    .fetch_all(pool)
+    .await?;
+    let recent_failures = sqlx::query_as(
+        "SELECT m.id, o.name AS organization_name, m.channel, m.environment, m.source,
+                m.failure_reason, m.attempts, m.created_at
+           FROM messages m JOIN organizations o ON o.id = m.organization_id
+          WHERE m.status = 'failed'
+          ORDER BY m.updated_at DESC LIMIT 50",
+    )
+    .fetch_all(pool)
+    .await?;
+    Ok(NotificationsOverview {
+        stats,
+        recent_failures,
+        connections: connections()
+            .into_iter()
+            .filter(|c| c.purpose != "payments")
+            .collect(),
+    })
+}
+
+#[derive(Debug, Clone, Serialize, sqlx::FromRow, utoipa::ToSchema)]
+pub struct CreditTotals {
+    pub environment: Environment,
+    pub kind: String,
+    /// Credits sold (purchases confirmed by the provider).
+    pub purchased: i64,
+    /// Credits used by messages, net of refunds.
+    pub used: i64,
+    /// Sum of all current balances.
+    pub outstanding: i64,
+    /// Money received for confirmed bundles, UGX.
+    pub revenue_minor: i64,
+}
+
+#[derive(Debug, Clone, Serialize, sqlx::FromRow, utoipa::ToSchema)]
+pub struct ControlPurchase {
+    pub id: Uuid,
+    pub organization_name: String,
+    pub environment: Environment,
+    pub bundle_code: String,
+    pub kind: String,
+    pub credits: i32,
+    pub amount_minor: i64,
+    pub payment_id: Uuid,
+    pub payment_status: PaymentStatus,
+    pub status: String,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+pub struct ControlCreditsOverview {
+    pub bundles: Vec<kivanta_notifications::credits::Bundle>,
+    pub totals: Vec<CreditTotals>,
+    pub purchases: Vec<ControlPurchase>,
+}
+
+pub async fn credits(pool: &PgPool) -> Result<ControlCreditsOverview> {
+    let totals = sqlx::query_as(
+        "WITH k AS (
+            SELECT e.environment, c.kind
+              FROM (VALUES ('sandbox'), ('live')) e(environment)
+             CROSS JOIN (VALUES ('sms'), ('email')) c(kind))
+         SELECT k.environment, k.kind,
+                COALESCE((SELECT SUM(delta) FROM credit_transactions t
+                           WHERE t.environment = k.environment AND t.kind = k.kind
+                             AND t.reason = 'purchase'), 0)::bigint AS purchased,
+                COALESCE((SELECT -SUM(delta) FROM credit_transactions t
+                           WHERE t.environment = k.environment AND t.kind = k.kind
+                             AND t.reason IN ('message', 'refund')), 0)::bigint AS used,
+                COALESCE((SELECT SUM(balance) FROM credit_accounts a
+                           WHERE a.environment = k.environment AND a.kind = k.kind), 0)::bigint AS outstanding,
+                COALESCE((SELECT SUM(amount_minor) FROM credit_purchases p
+                           WHERE p.environment = k.environment AND p.kind = k.kind
+                             AND p.status = 'credited'), 0)::bigint AS revenue_minor
+           FROM k ORDER BY k.environment DESC, k.kind DESC",
+    )
+    .fetch_all(pool)
+    .await?;
+    let purchases = sqlx::query_as(
+        "SELECT c.id, o.name AS organization_name, c.environment, c.bundle_code, c.kind,
+                c.credits, c.amount_minor, c.payment_id, p.status AS payment_status,
+                c.status, c.created_at
+           FROM credit_purchases c
+           JOIN organizations o ON o.id = c.organization_id
+           JOIN payments p ON p.id = c.payment_id
+          ORDER BY c.created_at DESC LIMIT 100",
+    )
+    .fetch_all(pool)
+    .await?;
+    Ok(ControlCreditsOverview {
+        bundles: kivanta_notifications::credits::bundles().to_vec(),
+        totals,
+        purchases,
+    })
+}

@@ -147,7 +147,7 @@ pub struct Payment {
 }
 
 #[derive(Debug, Clone, sqlx::FromRow)]
-pub(crate) struct PaymentRow {
+pub struct PaymentRow {
     pub id: Uuid,
     pub organization_id: Uuid,
     pub project_id: Option<Uuid>,
@@ -170,7 +170,7 @@ pub(crate) struct PaymentRow {
     updated_at: DateTime<Utc>,
 }
 
-pub(crate) const COLUMNS: &str = "id, organization_id, project_id, environment, source, branch_id, payment_link_id, request_hash, amount_minor, \
+pub const COLUMNS: &str = "id, organization_id, project_id, environment, source, branch_id, payment_link_id, request_hash, amount_minor, \
     payer_msisdn, description, provider, status, provider_reference, failure_reason, \
     dispatch_attempts, expires_at, completed_at, created_at, updated_at";
 
@@ -810,7 +810,7 @@ pub async fn detail_for_project(
     detail_of(pool, &row).await
 }
 
-pub(crate) async fn detail_of(pool: &PgPool, row: &PaymentRow) -> Result<PaymentDetail> {
+pub async fn detail_of(pool: &PgPool, row: &PaymentRow) -> Result<PaymentDetail> {
     let events = sqlx::query_as::<_, PaymentEvent>(
         "SELECT from_status, to_status, evidence, detail, created_at
            FROM payment_events WHERE payment_id = $1 ORDER BY created_at, id",

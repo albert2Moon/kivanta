@@ -12,6 +12,7 @@
 //!   customer money. (SMS and email credits are Kivanta's own product.)
 
 pub mod business;
+pub mod control;
 pub mod credits;
 pub mod deliveries;
 pub mod endpoints;

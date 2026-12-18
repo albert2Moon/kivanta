@@ -7,7 +7,7 @@ _Last updated: 2026-12-18._
 
 ## Current stage
 
-**Stage 5 (payments): steps 1 to 4 done for MTN and Africa's Talking; next is step 5, the Control tools for payments.** MTN sandbox access exists; Airtel's does not yet.
+**Stage 5 (payments): steps 1 to 5 done for MTN and Africa's Talking, except Control Billing and Risk.** Airtel Money waits for its sandbox. MTN sandbox access exists; Airtel's does not yet.
 Stage 4 is done in the repository; the first production server is not set up yet.
 
 Work goes **one workspace at a time**: finish one before touching the next.
@@ -108,5 +108,7 @@ MTN MoMo sandbox access exists since 2026-12-18; Airtel Money is still blocked. 
    - **Done (2026-12-19):** SMS through Africa's Talking (built and tested against a local fake; the real-sandbox test, `cargo test -p kivanta-notifications --test africastalking_sandbox -- --ignored`, does not pass yet: on 2026-12-19 the sandbox refused the configured key with 403), email through the existing SMTP sender. Fixed bundles bought with MTN MoMo through the payment engine; credits are added in the same transaction in which the provider confirms the payment. Bundle prices are **placeholders** in `config/credit-bundles.json`: set real prices before launch. Balances with a full ledger, kept apart for test and live; a debit never takes a balance below zero; a message the provider refuses is refunded. `POST /v1/messages` for developers; Notifications pages with a Submitted → Accepted → Delivered step trail; optional SMS receipts to payers. Test-mode email only goes to the organisation's own team.
    - Not yet: templates, customer reminders, allocating credits to projects, live Africa's Talking credentials and sender ID.
 5. Control: providers, transactions, webhooks, notifications, credits, billing, risk.
+   - **Done (2026-12-19):** Control pages for Providers (which connections are configured, never secrets; payment outcomes per provider over 24 hours), Transactions (every payment with filters, status history and an audited "Check now" that asks the provider again), Webhooks (delivery rates per endpoint, failed deliveries, audited "Send again" with the same event id), Notifications (delivery by channel and status, recent failures) and Credits (revenue, credits sold, used and outstanding, bundles and purchases). All figures are counted from stored records.
+   - Not yet: Billing and Risk (no fee model or risk rules exist yet, so the pages stay "coming soon"); provider credentials stored encrypted and managed from Control; editing bundle prices from Control.
 
 A payment is only marked successful when the provider confirms it.
