@@ -8,6 +8,7 @@ use axum::{
 use kivanta_access::{MembershipAccess, Permission};
 use kivanta_core::Error;
 use kivanta_notifications::{
+    CreditKind,
     credits::CreditTransaction,
     messages::{
         self, Message, MessageDetail, MessageFilter, MessageSource, SendMessageInput, Sender,
@@ -16,6 +17,7 @@ use kivanta_notifications::{
 use kivanta_payments::{
     credits::{self, BuyBundleInput, CreditPurchase, CreditsOverview, NotificationSettings},
     message_templates::{self, MessageTemplate, MessageTemplateInput},
+    project_credits::{self, MoveCreditsInput, ProjectCredits},
 };
 use uuid::Uuid;
 
@@ -387,4 +389,51 @@ pub async fn delete_template(
     .await?;
     message_templates::delete(&state.db, &access, template_id, &current.ctx).await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+// ---- Credits set aside for projects ------------------------------------------------
+
+/// Each active project and the credits set aside for it (organisation's environment).
+#[utoipa::path(get, operation_id = "project_credits_list", path = "/v1/organizations/{organization_id}/project-credits", tag = "notifications",
+    security(("session" = [])), params(("organization_id" = Uuid, Path)),
+    responses((status = 200, body = Data<Vec<ProjectCredits>>)))]
+pub async fn list_project_credits(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path(organization_id): Path<Uuid>,
+) -> ApiResult<Json<Data<Vec<ProjectCredits>>>> {
+    let access = access(&state, &current, organization_id, Permission::CreditsRead).await?;
+    Ok(Data::new(project_credits::list(&state.db, &access).await?))
+}
+
+/// Move credits to a project (it then sends API messages only from its own
+/// credits) or back to the organisation.
+#[utoipa::path(post, operation_id = "project_credits_move", path = "/v1/organizations/{organization_id}/projects/{project_id}/credits", tag = "notifications",
+    security(("session" = [])), params(("organization_id" = Uuid, Path), ("project_id" = Uuid, Path)), request_body = MoveCreditsInput,
+    responses((status = 200, body = Data<ProjectCredits>), (status = 404, body = ErrorBody), (status = 409, body = ErrorBody, description = "Not enough credits"), (status = 422, body = ErrorBody)))]
+pub async fn move_project_credits(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path((organization_id, project_id)): Path<(Uuid, Uuid)>,
+    Json(input): Json<MoveCreditsInput>,
+) -> ApiResult<Json<Data<ProjectCredits>>> {
+    let access = access(&state, &current, organization_id, Permission::CreditsManage).await?;
+    Ok(Data::new(
+        project_credits::move_credits(&state.db, &access, project_id, input, &current.ctx).await?,
+    ))
+}
+
+/// Return what is left and let the project share the organisation's credits again.
+#[utoipa::path(delete, operation_id = "project_credits_close", path = "/v1/organizations/{organization_id}/projects/{project_id}/credits/{kind}", tag = "notifications",
+    security(("session" = [])), params(("organization_id" = Uuid, Path), ("project_id" = Uuid, Path), ("kind" = CreditKind, Path)),
+    responses((status = 200, body = Data<ProjectCredits>), (status = 404, body = ErrorBody), (status = 409, body = ErrorBody)))]
+pub async fn close_project_credits(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path((organization_id, project_id, kind)): Path<(Uuid, Uuid, CreditKind)>,
+) -> ApiResult<Json<Data<ProjectCredits>>> {
+    let access = access(&state, &current, organization_id, Permission::CreditsManage).await?;
+    Ok(Data::new(
+        project_credits::close(&state.db, &access, project_id, kind, &current.ctx).await?,
+    ))
 }

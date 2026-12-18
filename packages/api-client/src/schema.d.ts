@@ -1700,6 +1700,60 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/organizations/{organization_id}/project-credits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Each active project and the credits set aside for it (organisation's environment). */
+        get: operations["project_credits_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/organizations/{organization_id}/projects/{project_id}/credits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Move credits to a project (it then sends API messages only from its own
+         *     credits) or back to the organisation.
+         */
+        post: operations["project_credits_move"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/organizations/{organization_id}/projects/{project_id}/credits/{kind}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Return what is left and let the project share the organisation's credits again. */
+        delete: operations["project_credits_close"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/organizations/{organization_id}/reports/daily": {
         parameters: {
             query?: never;
@@ -2654,6 +2708,8 @@ export interface components {
         CredentialSource: "control" | "environment";
         /** @enum {string} */
         CreditKind: "email" | "sms";
+        /** @enum {string} */
+        CreditMove: "allocate" | "return";
         CreditPurchase: {
             /** Format: int64 */
             amount_minor: number;
@@ -2715,8 +2771,13 @@ export interface components {
             message_id?: string | null;
             /** Format: uuid */
             purchase_id?: string | null;
-            /** @description `purchase`, `message` or `refund`. */
+            /** @description `purchase`, `message`, `refund`, `allocate` (to a project) or `return` (from one). */
             reason: string;
+            /**
+             * Format: uuid
+             * @description For `allocate` / `return`: the project the credits moved to or from.
+             */
+            related_project_id?: string | null;
         };
         CreditsOverview: {
             balances: components["schemas"]["Balances"];
@@ -3461,6 +3522,26 @@ export interface components {
             };
         };
         /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
+        Data_ProjectCredits: {
+            /** @description A project and its own credits for the organisation's environment. */
+            data: {
+                /**
+                 * Format: int32
+                 * @description Email credits set aside; absent when the project shares the organisation's.
+                 */
+                email?: number | null;
+                environment: components["schemas"]["Environment"];
+                name: string;
+                /** Format: uuid */
+                project_id: string;
+                /**
+                 * Format: int32
+                 * @description SMS credits set aside; absent when the project shares the organisation's.
+                 */
+                sms?: number | null;
+            };
+        };
+        /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
         Data_ProvidersOverview: {
             data: {
                 connections: components["schemas"]["ProviderConnection"][];
@@ -3746,8 +3827,13 @@ export interface components {
                 message_id?: string | null;
                 /** Format: uuid */
                 purchase_id?: string | null;
-                /** @description `purchase`, `message` or `refund`. */
+                /** @description `purchase`, `message`, `refund`, `allocate` (to a project) or `return` (from one). */
                 reason: string;
+                /**
+                 * Format: uuid
+                 * @description For `allocate` / `return`: the project the credits moved to or from.
+                 */
+                related_project_id?: string | null;
             }[];
         };
         /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
@@ -4057,6 +4143,25 @@ export interface components {
                 sandbox_keys: number;
                 slug: string;
                 status: components["schemas"]["ProjectStatus"];
+            }[];
+        };
+        /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
+        Data_Vec_ProjectCredits: {
+            data: {
+                /**
+                 * Format: int32
+                 * @description Email credits set aside; absent when the project shares the organisation's.
+                 */
+                email?: number | null;
+                environment: components["schemas"]["Environment"];
+                name: string;
+                /** Format: uuid */
+                project_id: string;
+                /**
+                 * Format: int32
+                 * @description SMS credits set aside; absent when the project shares the organisation's.
+                 */
+                sms?: number | null;
             }[];
         };
         /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
@@ -4626,6 +4731,15 @@ export interface components {
             amount_minor: number;
             currency: components["schemas"]["Currency"];
         };
+        MoveCreditsInput: {
+            action: components["schemas"]["CreditMove"];
+            /**
+             * Format: int32
+             * @description 1 to 1,000,000.
+             */
+            credits: number;
+            kind: components["schemas"]["CreditKind"];
+        };
         NotificationSettings: {
             /**
              * Format: uuid
@@ -4990,6 +5104,23 @@ export interface components {
             sandbox_keys: number;
             slug: string;
             status: components["schemas"]["ProjectStatus"];
+        };
+        /** @description A project and its own credits for the organisation's environment. */
+        ProjectCredits: {
+            /**
+             * Format: int32
+             * @description Email credits set aside; absent when the project shares the organisation's.
+             */
+            email?: number | null;
+            environment: components["schemas"]["Environment"];
+            name: string;
+            /** Format: uuid */
+            project_id: string;
+            /**
+             * Format: int32
+             * @description SMS credits set aside; absent when the project shares the organisation's.
+             */
+            sms?: number | null;
         };
         /** @enum {string} */
         ProjectStatus: "active" | "archived";
@@ -9726,6 +9857,117 @@ export interface operations {
                 };
             };
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    project_credits_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organization_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_Vec_ProjectCredits"];
+                };
+            };
+        };
+    };
+    project_credits_move: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organization_id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MoveCreditsInput"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_ProjectCredits"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not enough credits */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    project_credits_close: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organization_id: string;
+                project_id: string;
+                kind: components["schemas"]["CreditKind"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_ProjectCredits"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

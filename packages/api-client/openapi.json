@@ -6737,6 +6737,203 @@
         ]
       }
     },
+    "/v1/organizations/{organization_id}/project-credits": {
+      "get": {
+        "tags": [
+          "notifications"
+        ],
+        "summary": "Each active project and the credits set aside for it (organisation's environment).",
+        "operationId": "project_credits_list",
+        "parameters": [
+          {
+            "name": "organization_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_Vec_ProjectCredits"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/v1/organizations/{organization_id}/projects/{project_id}/credits": {
+      "post": {
+        "tags": [
+          "notifications"
+        ],
+        "summary": "Move credits to a project (it then sends API messages only from its own\ncredits) or back to the organisation.",
+        "operationId": "project_credits_move",
+        "parameters": [
+          {
+            "name": "organization_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MoveCreditsInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_ProjectCredits"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Not enough credits",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/v1/organizations/{organization_id}/projects/{project_id}/credits/{kind}": {
+      "delete": {
+        "tags": [
+          "notifications"
+        ],
+        "summary": "Return what is left and let the project share the organisation's credits again.",
+        "operationId": "project_credits_close",
+        "parameters": [
+          {
+            "name": "organization_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/CreditKind"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_ProjectCredits"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/v1/organizations/{organization_id}/reports/daily": {
       "get": {
         "tags": [
@@ -10243,6 +10440,13 @@
           "sms"
         ]
       },
+      "CreditMove": {
+        "type": "string",
+        "enum": [
+          "allocate",
+          "return"
+        ]
+      },
       "CreditPurchase": {
         "type": "object",
         "required": [
@@ -10389,7 +10593,15 @@
           },
           "reason": {
             "type": "string",
-            "description": "`purchase`, `message` or `refund`."
+            "description": "`purchase`, `message`, `refund`, `allocate` (to a project) or `return` (from one)."
+          },
+          "related_project_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "For `allocate` / `return`: the project the credits moved to or from."
           }
         }
       },
@@ -12693,6 +12905,52 @@
           }
         }
       },
+      "Data_ProjectCredits": {
+        "type": "object",
+        "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "description": "A project and its own credits for the organisation's environment.",
+            "required": [
+              "project_id",
+              "name",
+              "environment"
+            ],
+            "properties": {
+              "email": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int32",
+                "description": "Email credits set aside; absent when the project shares the organisation's."
+              },
+              "environment": {
+                "$ref": "#/components/schemas/Environment"
+              },
+              "name": {
+                "type": "string"
+              },
+              "project_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "sms": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int32",
+                "description": "SMS credits set aside; absent when the project shares the organisation's."
+              }
+            }
+          }
+        }
+      },
       "Data_ProvidersOverview": {
         "type": "object",
         "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
@@ -13660,7 +13918,15 @@
                 },
                 "reason": {
                   "type": "string",
-                  "description": "`purchase`, `message` or `refund`."
+                  "description": "`purchase`, `message`, `refund`, `allocate` (to a project) or `return` (from one)."
+                },
+                "related_project_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid",
+                  "description": "For `allocate` / `return`: the project the credits moved to or from."
                 }
               }
             }
@@ -14668,6 +14934,55 @@
                 },
                 "status": {
                   "$ref": "#/components/schemas/ProjectStatus"
+                }
+              }
+            }
+          }
+        }
+      },
+      "Data_Vec_ProjectCredits": {
+        "type": "object",
+        "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "A project and its own credits for the organisation's environment.",
+              "required": [
+                "project_id",
+                "name",
+                "environment"
+              ],
+              "properties": {
+                "email": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "int32",
+                  "description": "Email credits set aside; absent when the project shares the organisation's."
+                },
+                "environment": {
+                  "$ref": "#/components/schemas/Environment"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "project_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "sms": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "int32",
+                  "description": "SMS credits set aside; absent when the project shares the organisation's."
                 }
               }
             }
@@ -16515,6 +16830,27 @@
           }
         }
       },
+      "MoveCreditsInput": {
+        "type": "object",
+        "required": [
+          "action",
+          "kind",
+          "credits"
+        ],
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/CreditMove"
+          },
+          "credits": {
+            "type": "integer",
+            "format": "int32",
+            "description": "1 to 1,000,000."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/CreditKind"
+          }
+        }
+      },
       "NotificationSettings": {
         "type": "object",
         "required": [
@@ -17622,6 +17958,43 @@
           },
           "status": {
             "$ref": "#/components/schemas/ProjectStatus"
+          }
+        }
+      },
+      "ProjectCredits": {
+        "type": "object",
+        "description": "A project and its own credits for the organisation's environment.",
+        "required": [
+          "project_id",
+          "name",
+          "environment"
+        ],
+        "properties": {
+          "email": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Email credits set aside; absent when the project shares the organisation's."
+          },
+          "environment": {
+            "$ref": "#/components/schemas/Environment"
+          },
+          "name": {
+            "type": "string"
+          },
+          "project_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "SMS credits set aside; absent when the project shares the organisation's."
           }
         }
       },

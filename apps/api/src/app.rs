@@ -255,6 +255,18 @@ pub fn build_router(state: AppState) -> Router {
             put(notifications::update_template).delete(notifications::delete_template),
         )
         .route(
+            "/organizations/{organization_id}/project-credits",
+            get(notifications::list_project_credits),
+        )
+        .route(
+            "/organizations/{organization_id}/projects/{project_id}/credits",
+            post(notifications::move_project_credits),
+        )
+        .route(
+            "/organizations/{organization_id}/projects/{project_id}/credits/{kind}",
+            delete(notifications::close_project_credits),
+        )
+        .route(
             "/provider-callbacks/africastalking/sms",
             post(notifications::africastalking_report),
         )

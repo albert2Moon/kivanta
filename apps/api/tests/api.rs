@@ -6550,3 +6550,156 @@ async fn control_edits_message_templates(pool: PgPool) {
     .await;
     assert_eq!(body["data"], json!([]));
 }
+
+#[sqlx::test(migrator = "kivanta_database::MIGRATOR")]
+async fn project_credits_are_set_aside_and_refunded_to_their_pool(pool: PgPool) {
+    let app = app_with(pool.clone(), kivanta_payments::engine::Providers::default());
+    let (token, org, project) = developer(&app, "dev@example.com", "Acme").await;
+    let (other, _) = business(&app, "shop@example.com", "Shop").await;
+    let key = sandbox_key(&app, &token, &project).await;
+    let send_sms = || {
+        let app = app.clone();
+        let key = key.clone();
+        async move {
+            let req = Request::builder()
+                .method(Method::POST)
+                .uri("/v1/messages")
+                .header("authorization", format!("Bearer {key}"))
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    json!({ "channel": "sms", "to": "+256772123456", "body": "Code 1234" })
+                        .to_string(),
+                ))
+                .expect("request");
+            app.oneshot(req).await.expect("response").status()
+        }
+    };
+    sqlx::query("INSERT INTO credit_accounts (organization_id, environment, kind, balance) VALUES ($1::uuid, 'sandbox', 'sms', 10)")
+        .bind(&org)
+        .execute(&pool)
+        .await
+        .expect("credits");
+    let base = format!("/v1/organizations/{org}");
+    let moves = format!("{base}/projects/{project}/credits");
+    let org_sms = || async {
+        let (_, body) = call(
+            &app,
+            Method::GET,
+            &format!("{base}/credits"),
+            Some(&token),
+            None,
+        )
+        .await;
+        body["data"]["balances"]["sms"].as_i64().expect("sms")
+    };
+    let project_sms = || async {
+        let (_, body) = call(
+            &app,
+            Method::GET,
+            &format!("{base}/project-credits"),
+            Some(&token),
+            None,
+        )
+        .await;
+        body["data"][0]["sms"].clone()
+    };
+    assert_eq!(
+        project_sms().await,
+        Value::Null,
+        "shares the organisation's credits"
+    );
+
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &moves,
+        Some(&token),
+        Some(json!({ "action": "allocate", "kind": "sms", "credits": 11 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "only 10 to give");
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        &moves,
+        Some(&token),
+        Some(json!({ "action": "allocate", "kind": "sms", "credits": 2 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!((org_sms().await, project_sms().await), (8, json!(2)));
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &format!("/v1/organizations/{org}/projects/{project}/credits"),
+        Some(&other),
+        Some(json!({ "action": "allocate", "kind": "sms", "credits": 1 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "other tenants can't");
+
+    // API messages now come out of the project's credits only.
+    assert_eq!(send_sms().await, StatusCode::CREATED);
+    assert_eq!(send_sms().await, StatusCode::CREATED);
+    assert_eq!(
+        send_sms().await,
+        StatusCode::CONFLICT,
+        "project pool empty; org credits untouched"
+    );
+    assert_eq!((org_sms().await, project_sms().await), (8, json!(0)));
+
+    // A failed message refunds the project's pool.
+    let row = kivanta_notifications::messages::claim_due(&pool, 1)
+        .await
+        .expect("claim")
+        .remove(0);
+    kivanta_notifications::messages::mark_failed(&pool, &row, "rejected")
+        .await
+        .expect("fail");
+    assert_eq!(project_sms().await, json!(1));
+
+    // Return and close: back to sharing.
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &moves,
+        Some(&token),
+        Some(json!({ "action": "return", "kind": "sms", "credits": 2 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "only 1 left");
+    let (status, body) = call(
+        &app,
+        Method::DELETE,
+        &format!("{moves}/sms"),
+        Some(&token),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!((org_sms().await, project_sms().await), (9, Value::Null));
+    assert_eq!(
+        send_sms().await,
+        StatusCode::CREATED,
+        "uses the organisation's credits again"
+    );
+    assert_eq!(org_sms().await, 8);
+    let (_, body) = call(
+        &app,
+        Method::GET,
+        &format!("{base}/credits/transactions"),
+        Some(&token),
+        None,
+    )
+    .await;
+    let reasons: Vec<&str> = body["data"]
+        .as_array()
+        .expect("list")
+        .iter()
+        .filter_map(|t| t["reason"].as_str())
+        .collect();
+    assert!(
+        reasons.contains(&"allocate") && reasons.contains(&"return"),
+        "{reasons:?}"
+    );
+}

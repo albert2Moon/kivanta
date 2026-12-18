@@ -83,6 +83,7 @@ export type MessageDetail = Schemas["MessageDetail"];
 export type MessageTemplate = Schemas["MessageTemplate"];
 export type ControlMessageTemplate = Schemas["ControlMessageTemplate"];
 export type InvoiceReminder = Schemas["InvoiceReminder"];
+export type ProjectCredits = Schemas["ProjectCredits"];
 export type CreditBundle = Schemas["Bundle"];
 export type CreditPurchase = Schemas["CreditPurchase"];
 export type CreditTransaction = Schemas["CreditTransaction"];

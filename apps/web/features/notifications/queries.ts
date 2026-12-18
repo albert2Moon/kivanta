@@ -231,3 +231,60 @@ export function useDeleteTemplate(organizationId: string) {
       }),
   });
 }
+
+export function useProjectCredits(organizationId: string) {
+  return useQuery({
+    queryKey: ["organizations", organizationId, "credits", "projects"],
+    queryFn: async () =>
+      unwrap(
+        await browserApi.GET(
+          "/v1/organizations/{organization_id}/project-credits",
+          org(organizationId),
+        ),
+      ),
+  });
+}
+
+export function useMoveProjectCredits(organizationId: string) {
+  const queryClient = useQueryClient();
+  const refresh = () =>
+    queryClient.invalidateQueries({ queryKey: ["organizations", organizationId, "credits"] });
+  return {
+    move: useMutation({
+      mutationFn: async (input: {
+        projectId: string;
+        action: "allocate" | "return";
+        kind: "sms" | "email";
+        credits: number;
+      }) =>
+        unwrap(
+          await browserApi.POST(
+            "/v1/organizations/{organization_id}/projects/{project_id}/credits",
+            {
+              params: { path: { organization_id: organizationId, project_id: input.projectId } },
+              body: { action: input.action, kind: input.kind, credits: input.credits },
+            },
+          ),
+        ),
+      onSuccess: refresh,
+    }),
+    close: useMutation({
+      mutationFn: async (input: { projectId: string; kind: "sms" | "email" }) =>
+        unwrap(
+          await browserApi.DELETE(
+            "/v1/organizations/{organization_id}/projects/{project_id}/credits/{kind}",
+            {
+              params: {
+                path: {
+                  organization_id: organizationId,
+                  project_id: input.projectId,
+                  kind: input.kind,
+                },
+              },
+            },
+          ),
+        ),
+      onSuccess: refresh,
+    }),
+  };
+}

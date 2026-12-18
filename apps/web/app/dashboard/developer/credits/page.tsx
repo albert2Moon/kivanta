@@ -8,7 +8,8 @@ export default function Page() {
   return (
     <CreditsView
       title="Credits"
-      description="Organisation-owned SMS and email credits, shared by all your projects. Buy a bundle with MTN Mobile Money."
+      description="Organisation-owned SMS and email credits, shared by your projects unless you set some aside for one. Buy a bundle with MTN Mobile Money."
+      showProjects
     />
   );
 }

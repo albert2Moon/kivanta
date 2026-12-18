@@ -218,6 +218,7 @@ pub(crate) async fn grant(conn: &mut PgConnection, payment_id: Uuid) -> Result<(
             kind,
             amount,
             Cause::Purchase(id),
+            credits::Pool::Organization,
         )
         .await?;
         tracing::info!(purchase_id = %id, credits = amount, "credit bundle credited");

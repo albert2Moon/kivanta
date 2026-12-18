@@ -25,6 +25,7 @@ pub mod message_templates;
 pub mod overdue;
 pub mod payout_accounts;
 pub mod payouts;
+pub mod project_credits;
 pub mod provider_credentials;
 pub mod reconciliation;
 pub mod reports;

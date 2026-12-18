@@ -69,6 +69,9 @@ pub mod actions {
     pub const INVOICE_VOIDED: &str = "invoice.voided";
     pub const INVOICE_REMINDER_SENT: &str = "invoice.reminder_sent";
     pub const CREDIT_BUNDLE_PURCHASED: &str = "credit_bundle.purchase_started";
+    pub const PROJECT_CREDITS_ALLOCATED: &str = "project_credits.allocated";
+    pub const PROJECT_CREDITS_RETURNED: &str = "project_credits.returned";
+    pub const PROJECT_CREDITS_CLOSED: &str = "project_credits.closed";
     pub const MESSAGE_SENT: &str = "message.queued";
     pub const NOTIFICATION_SETTINGS_UPDATED: &str = "notification_settings.updated";
     pub const MESSAGE_TEMPLATE_CREATED: &str = "message_template.created";

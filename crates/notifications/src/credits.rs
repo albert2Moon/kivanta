@@ -109,6 +109,57 @@ pub enum Cause {
     Purchase(Uuid),
     Message(Uuid),
     Refund(Uuid),
+    /// Credits moved between the organisation and a project's pool. Recorded
+    /// on both sides: the project is the counterpart on the organisation side.
+    Allocate {
+        project_id: Uuid,
+    },
+    Return {
+        project_id: Uuid,
+    },
+}
+
+/// Which balance a change applies to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Pool {
+    /// The organisation's shared credits.
+    Organization,
+    /// Credits set aside for one project.
+    Project(Uuid),
+}
+
+/// The pool a message from `project_id` uses: the project's own pool when it
+/// has one for this kind, otherwise the organisation's credits.
+pub async fn pool_for(
+    conn: &mut PgConnection,
+    project_id: Option<Uuid>,
+    environment: Environment,
+    kind: CreditKind,
+) -> Result<Pool> {
+    let Some(project_id) = project_id else {
+        return Ok(Pool::Organization);
+    };
+    let has: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM project_credit_accounts
+          WHERE project_id = $1 AND environment = $2 AND kind = $3)",
+    )
+    .bind(project_id)
+    .bind(environment)
+    .bind(kind)
+    .fetch_one(&mut *conn)
+    .await?;
+    Ok(if has {
+        Pool::Project(project_id)
+    } else {
+        Pool::Organization
+    })
+}
+
+fn kind_name(kind: CreditKind) -> &'static str {
+    match kind {
+        CreditKind::Sms => "SMS",
+        CreditKind::Email => "email",
+    }
 }
 
 /// Adds (`delta > 0`) or removes (`delta < 0`) credits and records why.
@@ -120,53 +171,90 @@ pub async fn apply(
     kind: CreditKind,
     delta: i32,
     cause: Cause,
+    pool: Pool,
 ) -> Result<()> {
-    change_balance(conn, organization_id, environment, kind, delta).await?;
-    record(conn, organization_id, environment, kind, delta, cause).await
+    change_balance(conn, organization_id, environment, kind, delta, pool).await?;
+    record(conn, organization_id, environment, kind, delta, cause, pool).await
 }
 
 /// Changes a balance without recording it; pair with [`record`] in the same
 /// transaction (used when the record's cause is inserted in between).
+/// Adding to a project pool creates it.
 pub async fn change_balance(
     conn: &mut PgConnection,
     organization_id: Uuid,
     environment: Environment,
     kind: CreditKind,
     delta: i32,
+    pool: Pool,
 ) -> Result<()> {
-    if delta < 0 {
-        let updated = sqlx::query(
-            "UPDATE credit_accounts SET balance = balance + $4, updated_at = now()
-              WHERE organization_id = $1 AND environment = $2 AND kind = $3 AND balance >= -$4",
-        )
-        .bind(organization_id)
-        .bind(environment)
-        .bind(kind)
-        .bind(delta)
-        .execute(&mut *conn)
-        .await?;
-        if updated.rows_affected() == 0 {
-            return Err(Error::PreconditionFailed(format!(
-                "not enough {} credits; buy a bundle first",
-                match kind {
-                    CreditKind::Sms => "SMS",
-                    CreditKind::Email => "email",
-                }
-            )));
+    match (pool, delta < 0) {
+        (Pool::Organization, true) => {
+            let updated = sqlx::query(
+                "UPDATE credit_accounts SET balance = balance + $4, updated_at = now()
+                  WHERE organization_id = $1 AND environment = $2 AND kind = $3 AND balance >= -$4",
+            )
+            .bind(organization_id)
+            .bind(environment)
+            .bind(kind)
+            .bind(delta)
+            .execute(&mut *conn)
+            .await?;
+            if updated.rows_affected() == 0 {
+                return Err(Error::PreconditionFailed(format!(
+                    "not enough {} credits; buy a bundle first",
+                    kind_name(kind)
+                )));
+            }
         }
-    } else {
-        sqlx::query(
-            "INSERT INTO credit_accounts (organization_id, environment, kind, balance)
-             VALUES ($1, $2, $3, $4)
-             ON CONFLICT (organization_id, environment, kind)
-             DO UPDATE SET balance = credit_accounts.balance + EXCLUDED.balance, updated_at = now()",
-        )
-        .bind(organization_id)
-        .bind(environment)
-        .bind(kind)
-        .bind(delta)
-        .execute(&mut *conn)
-        .await?;
+        (Pool::Organization, false) => {
+            sqlx::query(
+                "INSERT INTO credit_accounts (organization_id, environment, kind, balance)
+                 VALUES ($1, $2, $3, $4)
+                 ON CONFLICT (organization_id, environment, kind)
+                 DO UPDATE SET balance = credit_accounts.balance + EXCLUDED.balance, updated_at = now()",
+            )
+            .bind(organization_id)
+            .bind(environment)
+            .bind(kind)
+            .bind(delta)
+            .execute(&mut *conn)
+            .await?;
+        }
+        (Pool::Project(project_id), true) => {
+            let updated = sqlx::query(
+                "UPDATE project_credit_accounts SET balance = balance + $4, updated_at = now()
+                  WHERE project_id = $1 AND environment = $2 AND kind = $3 AND balance >= -$4",
+            )
+            .bind(project_id)
+            .bind(environment)
+            .bind(kind)
+            .bind(delta)
+            .execute(&mut *conn)
+            .await?;
+            if updated.rows_affected() == 0 {
+                return Err(Error::PreconditionFailed(format!(
+                    "not enough {} credits allocated to this project",
+                    kind_name(kind)
+                )));
+            }
+        }
+        (Pool::Project(project_id), false) => {
+            sqlx::query(
+                "INSERT INTO project_credit_accounts (project_id, organization_id, environment, kind, balance)
+                 VALUES ($1, $2, $3, $4, $5)
+                 ON CONFLICT (project_id, environment, kind)
+                 DO UPDATE SET balance = project_credit_accounts.balance + EXCLUDED.balance,
+                               updated_at = now()",
+            )
+            .bind(project_id)
+            .bind(organization_id)
+            .bind(environment)
+            .bind(kind)
+            .bind(delta)
+            .execute(&mut *conn)
+            .await?;
+        }
     }
     Ok(())
 }
@@ -178,16 +266,26 @@ pub async fn record(
     kind: CreditKind,
     delta: i32,
     cause: Cause,
+    pool: Pool,
 ) -> Result<()> {
-    let (reason, purchase_id, message_id) = match cause {
-        Cause::Purchase(id) => ("purchase", Some(id), None),
-        Cause::Message(id) => ("message", None, Some(id)),
-        Cause::Refund(id) => ("refund", None, Some(id)),
+    let (reason, purchase_id, message_id, related) = match cause {
+        Cause::Purchase(id) => ("purchase", Some(id), None, None),
+        Cause::Message(id) => ("message", None, Some(id), None),
+        Cause::Refund(id) => ("refund", None, Some(id), None),
+        Cause::Allocate { project_id } => ("allocate", None, None, Some(project_id)),
+        Cause::Return { project_id } => ("return", None, None, Some(project_id)),
     };
+    let project_id = match pool {
+        Pool::Organization => None,
+        Pool::Project(id) => Some(id),
+    };
+    // On a project's own side the project is already in project_id.
+    let related = if project_id.is_some() { None } else { related };
     sqlx::query(
         "INSERT INTO credit_transactions
-            (id, organization_id, environment, kind, delta, reason, purchase_id, message_id)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+            (id, organization_id, environment, kind, delta, reason, purchase_id, message_id,
+             project_id, related_project_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
     )
     .bind(Uuid::now_v7())
     .bind(organization_id)
@@ -197,6 +295,8 @@ pub async fn record(
     .bind(reason)
     .bind(purchase_id)
     .bind(message_id)
+    .bind(project_id)
+    .bind(related)
     .execute(&mut *conn)
     .await?;
     Ok(())
@@ -208,10 +308,12 @@ pub struct CreditTransaction {
     pub kind: CreditKind,
     /// Positive for purchases and refunds, negative for messages.
     pub delta: i32,
-    /// `purchase`, `message` or `refund`.
+    /// `purchase`, `message`, `refund`, `allocate` (to a project) or `return` (from one).
     pub reason: String,
     pub purchase_id: Option<Uuid>,
     pub message_id: Option<Uuid>,
+    /// For `allocate` / `return`: the project the credits moved to or from.
+    pub related_project_id: Option<Uuid>,
     pub created_at: DateTime<Utc>,
 }
 
@@ -221,9 +323,9 @@ pub async fn transactions(
     environment: Environment,
 ) -> Result<Vec<CreditTransaction>> {
     Ok(sqlx::query_as(
-        "SELECT id, kind, delta, reason, purchase_id, message_id, created_at
+        "SELECT id, kind, delta, reason, purchase_id, message_id, related_project_id, created_at
            FROM credit_transactions
-          WHERE organization_id = $1 AND environment = $2
+          WHERE organization_id = $1 AND environment = $2 AND project_id IS NULL
           ORDER BY created_at DESC LIMIT 200",
     )
     .bind(organization_id)

@@ -33,6 +33,7 @@ import {
   useCreditPurchases,
   useCredits,
 } from "@/features/notifications/queries";
+import { ProjectCreditsSection } from "@/features/notifications/project-credits";
 import { useActiveMembership, useCan } from "@/features/organizations/org-context";
 import { badgeStatus } from "@/features/payments/transactions-view";
 import { formatDateTime } from "@/lib/format";
@@ -40,7 +41,15 @@ import { formatDateTime } from "@/lib/format";
 const kindLabel = (kind: string) => (kind === "sms" ? "SMS" : "Email");
 const count = (n: number) => n.toLocaleString("en-UG");
 
-export function CreditsView({ title, description }: { title: string; description: string }) {
+export function CreditsView({
+  title,
+  description,
+  showProjects = false,
+}: {
+  title: string;
+  description: string;
+  showProjects?: boolean;
+}) {
   const { organization } = useActiveMembership();
   const canBuy = useCan("credits.manage");
   const credits = useCredits(organization.id);
@@ -110,6 +119,7 @@ export function CreditsView({ title, description }: { title: string; description
           </section>
         </>
       )}
+      {showProjects ? <ProjectCreditsSection /> : null}
       <Purchases />
       <History />
       {buying ? <BuyDialog bundle={buying} onClose={() => setBuying(null)} /> : null}
@@ -261,6 +271,8 @@ const reasonLabel: Record<string, string> = {
   purchase: "Bundle bought",
   message: "Message sent",
   refund: "Refund for a message not sent",
+  allocate: "Set aside for a project",
+  return: "Returned from a project",
 };
 
 function History() {

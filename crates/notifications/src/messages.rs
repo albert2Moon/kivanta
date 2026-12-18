@@ -275,12 +275,14 @@ pub async fn queue(
         Channel::Sms => CreditKind::Sms,
         Channel::Email => CreditKind::Email,
     };
+    let pool = credits::pool_for(conn, sender.project_id, sender.environment, kind).await?;
     credits::change_balance(
         conn,
         sender.organization_id,
         sender.environment,
         kind,
         -credits,
+        pool,
     )
     .await?;
     let row: MessageRow = sqlx::query_as(&format!(
@@ -311,6 +313,7 @@ pub async fn queue(
         kind,
         -credits,
         Cause::Message(row.id),
+        pool,
     )
     .await?;
     record_event(conn, row.id, MessageStatus::Queued, None).await?;
@@ -537,6 +540,19 @@ pub async fn mark_failed(pool: &PgPool, row: &MessageRow, reason: &str) -> Resul
     .execute(&mut *tx)
     .await?;
     if updated.rows_affected() == 1 {
+        // Back to the pool the credits came from; to the organisation if that
+        // project pool has since been closed.
+        let project: Option<Uuid> = sqlx::query_scalar(
+            "SELECT t.project_id FROM credit_transactions t
+               JOIN project_credit_accounts p
+                 ON p.project_id = t.project_id AND p.environment = t.environment AND p.kind = t.kind
+              WHERE t.message_id = $1 AND t.reason = 'message'",
+        )
+        .bind(row.id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .flatten();
+        let pool = project.map_or(credits::Pool::Organization, credits::Pool::Project);
         credits::apply(
             &mut tx,
             row.organization_id,
@@ -544,6 +560,7 @@ pub async fn mark_failed(pool: &PgPool, row: &MessageRow, reason: &str) -> Resul
             row.kind(),
             row.credits,
             Cause::Refund(row.id),
+            pool,
         )
         .await?;
         record_event(&mut tx, row.id, MessageStatus::Failed, Some(reason)).await?;
