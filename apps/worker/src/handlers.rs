@@ -74,7 +74,13 @@ impl Registry {
         );
         handlers.insert(
             topics::VERIFICATION_DECIDED,
-            Arc::new(SendVerificationDecision { mailer }),
+            Arc::new(SendVerificationDecision {
+                mailer: mailer.clone(),
+            }),
+        );
+        handlers.insert(
+            topics::BILLING_REMINDER_DUE,
+            Arc::new(SendBillingReminder { mailer }),
         );
         Ok(Self { handlers })
     }
@@ -256,5 +262,82 @@ impl Handler for SendVerificationDecision {
             "verification decision emailed"
         );
         Ok(())
+    }
+}
+
+/// Emails an organisation's owners and admins about an unpaid Kivanta invoice.
+struct SendBillingReminder {
+    mailer: Arc<Mailer>,
+}
+
+/// "UGX 30,000".
+fn ugx(amount_minor: i64) -> String {
+    let digits = amount_minor.to_string();
+    let mut out = String::new();
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    format!("UGX {out}")
+}
+
+#[async_trait]
+impl Handler for SendBillingReminder {
+    async fn handle(&self, event: &ClaimedEvent) -> anyhow::Result<()> {
+        let id: Uuid = event
+            .payload
+            .get("invoice_id")
+            .and_then(|v| v.as_str())
+            .and_then(|v| v.parse().ok())
+            .context("payload.invoice_id missing")?;
+        let kind: kivanta_payments::overdue::ReminderKind = event
+            .payload
+            .get("kind")
+            .and_then(|v| v.as_str())
+            .and_then(|v| v.parse().ok())
+            .context("payload.kind missing")?;
+        // Paid or voided since: nothing to remind about.
+        let Some(details) =
+            kivanta_payments::overdue::reminder_email(&self.mailer.pool, id).await?
+        else {
+            return Ok(());
+        };
+        let section = if details.organization_kind == "business" {
+            "business"
+        } else {
+            "developer"
+        };
+        let link = format!("{}/dashboard/{section}/billing", self.mailer.base_url);
+        let invoice = format!("KV-{:06}", details.invoice_number);
+        let amount = ugx(details.amount_minor);
+        let due = details.due_date.format("%-d %b %Y").to_string();
+        let reminder = emails::BillingReminder {
+            kind,
+            organization: &details.organization_name,
+            invoice: &invoice,
+            amount: &amount,
+            due: &due,
+            plan: &details.plan_name,
+            hold_after_days: kivanta_payments::overdue::HOLD_AFTER_DAYS,
+        };
+        // At-least-once delivery: a retry may resend to recipients that already got it.
+        for (email, name) in &details.recipients {
+            let message = emails::billing_reminder(&Recipient { email, name }, &reminder, &link);
+            self.mailer.sender.send_email(&message).await?;
+        }
+        tracing::info!(recipients = details.recipients.len(), kind = %kind, "billing reminder emailed");
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod billing_tests {
+    #[test]
+    fn formats_ugx() {
+        assert_eq!(super::ugx(30_000), "UGX 30,000");
+        assert_eq!(super::ugx(1_000_000), "UGX 1,000,000");
+        assert_eq!(super::ugx(500), "UGX 500");
     }
 }

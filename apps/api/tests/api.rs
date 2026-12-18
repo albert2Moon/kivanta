@@ -4925,3 +4925,179 @@ async fn provider_credentials_from_control(pool: PgPool) {
     .expect("audit");
     assert_eq!(removed, 1);
 }
+
+#[sqlx::test(migrator = "kivanta_database::MIGRATOR")]
+async fn overdue_invoices_remind_then_pause_live_payments(pool: PgPool) {
+    use kivanta_payments::overdue;
+    let fake = std::sync::Arc::new(FakeProvider::default());
+    let live = || {
+        let mut p = kivanta_payments::engine::Providers::default();
+        p.register(kivanta_projects::Environment::Live, fake.clone());
+        p
+    };
+    let providers = live();
+    let app = app_with(pool.clone(), live());
+    let admin = staff(&app, &pool, "admin@kivanta.test", "platform_super_admin").await;
+    let (owner, org) = business(&app, "shop@example.com", "Shop").await;
+    let base = format!("/v1/organizations/{org}/billing");
+    let (status, _) = call(
+        &app,
+        Method::PUT,
+        &format!("{base}/subscription"),
+        Some(&owner),
+        Some(json!({ "plan": "starter" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    sqlx::query("UPDATE organizations SET verification_status = 'verified' WHERE id = $1::uuid")
+        .bind(&org)
+        .execute(&pool)
+        .await
+        .expect("verify");
+    let today = kivanta_payments::billing::kampala_today();
+    kivanta_payments::billing::issue_due(&pool, today)
+        .await
+        .expect("issue");
+    let (invoice_id, due): (uuid::Uuid, chrono::NaiveDate) =
+        sqlx::query_as("SELECT id, due_date FROM billing_invoices")
+            .fetch_one(&pool)
+            .await
+            .expect("invoice");
+    let days = chrono::Duration::days;
+
+    // One email per stage, never repeated.
+    let reminders = |pool: PgPool| async move {
+        sqlx::query_scalar::<_, String>(
+            "SELECT payload->>'kind' FROM outbox_events WHERE topic = 'billing.invoice.reminder_due' ORDER BY created_at",
+        )
+        .fetch_all(&pool)
+        .await
+        .expect("events")
+    };
+    for (day, expected) in [
+        (today, 1),
+        (today, 0),
+        (due - days(2), 1),
+        (due - days(1), 0),
+        (due + days(1), 1),
+        (due + days(7), 1),
+        (due + days(8), 0),
+    ] {
+        let summary = overdue::run(&pool, day).await.expect("run");
+        assert_eq!(summary.reminders, expected, "{day}");
+        assert_eq!(summary.held, 0);
+    }
+    assert_eq!(
+        reminders(pool.clone()).await,
+        ["issued", "due_soon", "overdue", "final_notice"]
+    );
+    let email = overdue::reminder_email(&pool, invoice_id)
+        .await
+        .expect("email")
+        .expect("open");
+    assert_eq!(email.recipients.len(), 1);
+    assert_eq!(email.organization_name, "Shop");
+
+    // Live payments still work before the hold.
+    let request = |idem: &'static str| {
+        let app = app.clone();
+        let owner = owner.clone();
+        let uri = format!("/v1/organizations/{org}/payments");
+        async move {
+            let req = Request::builder()
+                .method(Method::POST)
+                .uri(uri)
+                .header("authorization", format!("Bearer {owner}"))
+                .header("idempotency-key", idem)
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    json!({ "amount_minor": 5000, "currency": "UGX", "phone": "0772123456", "description": "Sugar" })
+                        .to_string(),
+                ))
+                .expect("request");
+            let res = app.oneshot(req).await.expect("response");
+            let status = res.status();
+            let bytes = res.into_body().collect().await.expect("body").to_bytes();
+            (
+                status,
+                serde_json::from_slice::<Value>(&bytes).unwrap_or(Value::Null),
+            )
+        }
+    };
+    let (status, body) = request("sale-1").await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+
+    // 14 days past due: live payments pause, once, with an email and an audit entry.
+    let summary = overdue::run(&pool, due + days(14)).await.expect("run");
+    assert_eq!((summary.held, summary.reminders), (1, 1));
+    assert_eq!(
+        overdue::run(&pool, due + days(15)).await.expect("run").held,
+        0
+    );
+    assert_eq!(
+        reminders(pool.clone()).await.last().map(String::as_str),
+        Some("hold")
+    );
+    let (status, body) = request("sale-2").await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert!(body.to_string().contains("paused"), "{body}");
+    let (_, body) = call(&app, Method::GET, &base, Some(&owner), None).await;
+    assert_eq!(body["data"]["hold"]["invoice_id"], invoice_id.to_string());
+    assert_eq!(body["data"]["hold_after_days"], 14);
+    let (_, body) = call(&app, Method::GET, "/v1/admin/billing", Some(&admin), None).await;
+    assert_eq!(body["data"]["holds"][0]["organization_name"], "Shop");
+    let placed: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM audit_logs WHERE action = 'billing.hold_placed'")
+            .fetch_one(&pool)
+            .await
+            .expect("audit");
+    assert_eq!(placed, 1);
+
+    // Paying the invoice is never blocked, and lifts the hold as soon as MTN confirms.
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri(format!("{base}/invoices/{invoice_id}/pay"))
+        .header("authorization", format!("Bearer {owner}"))
+        .header("idempotency-key", "bill-1")
+        .header("content-type", "application/json")
+        .body(Body::from(json!({ "phone": "0772123456" }).to_string()))
+        .expect("request");
+    let res = app.clone().oneshot(req).await.expect("response");
+    assert_eq!(res.status(), StatusCode::OK);
+    let bytes = res.into_body().collect().await.expect("body").to_bytes();
+    let body: Value = serde_json::from_slice(&bytes).expect("json");
+    let payment = body["data"]["payment_id"]
+        .as_str()
+        .expect("payment")
+        .to_owned();
+    fake.outcomes.lock().expect("lock").insert(
+        payment,
+        kivanta_providers::ProviderOutcome::Successful {
+            provider_reference: "FT-H1".into(),
+        },
+    );
+    sqlx::query("UPDATE payments SET next_check_at = now()")
+        .execute(&pool)
+        .await
+        .expect("due");
+    kivanta_payments::engine::reconcile_due(&pool, &providers, 10)
+        .await
+        .expect("reconcile");
+    let (_, body) = call(&app, Method::GET, &base, Some(&owner), None).await;
+    assert!(body["data"]["hold"].is_null(), "{body}");
+    let (status, body) = request("sale-3").await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    assert!(
+        overdue::reminder_email(&pool, invoice_id)
+            .await
+            .expect("email")
+            .is_none(),
+        "no reminders for paid invoices"
+    );
+    let lifted: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM audit_logs WHERE action = 'billing.hold_lifted'")
+            .fetch_one(&pool)
+            .await
+            .expect("audit");
+    assert_eq!(lifted, 1);
+}

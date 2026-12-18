@@ -29,6 +29,8 @@ pub mod topics {
     pub const INVITATION_SEND_REQUESTED: &str = "organizations.invitation.send_requested";
     /// A verification was approved or rejected. Payload: `{ "verification_id": … }`.
     pub const VERIFICATION_DECIDED: &str = "organizations.verification.decided";
+    /// Email about an unpaid Kivanta invoice. Payload: `{ "invoice_id": …, "kind": … }`.
+    pub const BILLING_REMINDER_DUE: &str = "billing.invoice.reminder_due";
 }
 
 #[derive(Debug, Clone)]

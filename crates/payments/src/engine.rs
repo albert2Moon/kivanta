@@ -276,6 +276,16 @@ pub async fn create_from(
     v.check(payer.is_ok(), "phone", "must be a Ugandan mobile number");
     v.finish()?;
     let payer = payer.map_err(Error::internal)?;
+    // An overdue Kivanta invoice pauses new live payments, except payments to
+    // Kivanta itself (invoices, credit bundles) so the organisation can settle.
+    if origin.environment == Environment::Live
+        && !matches!(
+            origin.source,
+            PaymentSource::Billing | PaymentSource::Bundle
+        )
+    {
+        crate::overdue::ensure_no_hold(pool, origin.organization_id).await?;
+    }
 
     let router = providers.router(origin.environment);
     let provider = match router.route(&payer, input.provider) {

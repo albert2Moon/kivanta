@@ -7735,6 +7735,29 @@
           }
         }
       },
+      "BillingHold": {
+        "type": "object",
+        "description": "An organisation's billing hold, as shown on its Billing page and in Control.",
+        "required": [
+          "since",
+          "invoice_id",
+          "invoice_number"
+        ],
+        "properties": {
+          "invoice_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "invoice_number": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "since": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
       "BillingInvoice": {
         "type": "object",
         "required": [
@@ -7841,12 +7864,28 @@
         "required": [
           "plans",
           "billed",
-          "invoices"
+          "invoices",
+          "hold_after_days"
         ],
         "properties": {
           "billed": {
             "type": "boolean",
             "description": "False until the organisation is verified: nothing is invoiced before."
+          },
+          "hold": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/BillingHold",
+                "description": "Set while live payments are paused for an invoice more than\n`hold_after_days` overdue."
+              }
+            ]
+          },
+          "hold_after_days": {
+            "type": "integer",
+            "format": "int64"
           },
           "invoices": {
             "type": "array",
@@ -8082,9 +8121,22 @@
           "open_minor",
           "overdue_minor",
           "paid_this_month_minor",
-          "invoices"
+          "invoices",
+          "holds",
+          "hold_after_days"
         ],
         "properties": {
+          "hold_after_days": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "holds": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ControlHold"
+            },
+            "description": "Organisations whose live payments are paused for an overdue invoice."
+          },
           "invoices": {
             "type": "array",
             "items": {
@@ -8212,6 +8264,48 @@
           },
           "url": {
             "type": "string"
+          }
+        }
+      },
+      "ControlHold": {
+        "type": "object",
+        "description": "Organisations on hold, for Control.",
+        "required": [
+          "organization_id",
+          "organization_name",
+          "since",
+          "invoice_id",
+          "invoice_number",
+          "amount_minor",
+          "due_date"
+        ],
+        "properties": {
+          "amount_minor": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "due_date": {
+            "type": "string",
+            "format": "date"
+          },
+          "invoice_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "invoice_number": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "organization_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "organization_name": {
+            "type": "string"
+          },
+          "since": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       },
@@ -9102,12 +9196,28 @@
             "required": [
               "plans",
               "billed",
-              "invoices"
+              "invoices",
+              "hold_after_days"
             ],
             "properties": {
               "billed": {
                 "type": "boolean",
                 "description": "False until the organisation is verified: nothing is invoiced before."
+              },
+              "hold": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/BillingHold",
+                    "description": "Set while live payments are paused for an invoice more than\n`hold_after_days` overdue."
+                  }
+                ]
+              },
+              "hold_after_days": {
+                "type": "integer",
+                "format": "int64"
               },
               "invoices": {
                 "type": "array",
@@ -9226,9 +9336,22 @@
               "open_minor",
               "overdue_minor",
               "paid_this_month_minor",
-              "invoices"
+              "invoices",
+              "holds",
+              "hold_after_days"
             ],
             "properties": {
+              "hold_after_days": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "holds": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ControlHold"
+                },
+                "description": "Organisations whose live payments are paused for an overdue invoice."
+              },
               "invoices": {
                 "type": "array",
                 "items": {

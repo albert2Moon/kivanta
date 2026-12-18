@@ -1981,6 +1981,15 @@ export interface components {
             /** Format: int32 */
             sms: number;
         };
+        /** @description An organisation's billing hold, as shown on its Billing page and in Control. */
+        BillingHold: {
+            /** Format: uuid */
+            invoice_id: string;
+            /** Format: int64 */
+            invoice_number: number;
+            /** Format: date-time */
+            since: string;
+        };
         BillingInvoice: {
             /** Format: int64 */
             amount_minor: number;
@@ -2021,6 +2030,9 @@ export interface components {
         BillingOverview: {
             /** @description False until the organisation is verified: nothing is invoiced before. */
             billed: boolean;
+            hold?: null | components["schemas"]["BillingHold"];
+            /** Format: int64 */
+            hold_after_days: number;
             invoices: components["schemas"]["BillingInvoice"][];
             plans: components["schemas"]["Plan"][];
             subscription?: null | components["schemas"]["Subscription"];
@@ -2086,6 +2098,10 @@ export interface components {
             organization_name: string;
         };
         ControlBillingOverview: {
+            /** Format: int64 */
+            hold_after_days: number;
+            /** @description Organisations whose live payments are paused for an overdue invoice. */
+            holds: components["schemas"]["ControlHold"][];
             invoices: components["schemas"]["ControlBillingInvoice"][];
             /**
              * Format: int64
@@ -2139,6 +2155,22 @@ export interface components {
             project_id: string;
             status: string;
             url: string;
+        };
+        /** @description Organisations on hold, for Control. */
+        ControlHold: {
+            /** Format: int64 */
+            amount_minor: number;
+            /** Format: date */
+            due_date: string;
+            /** Format: uuid */
+            invoice_id: string;
+            /** Format: int64 */
+            invoice_number: number;
+            /** Format: uuid */
+            organization_id: string;
+            organization_name: string;
+            /** Format: date-time */
+            since: string;
         };
         ControlPayment: components["schemas"]["Payment"] & {
             /** Format: uuid */
@@ -2446,6 +2478,9 @@ export interface components {
             data: {
                 /** @description False until the organisation is verified: nothing is invoiced before. */
                 billed: boolean;
+                hold?: null | components["schemas"]["BillingHold"];
+                /** Format: int64 */
+                hold_after_days: number;
                 invoices: components["schemas"]["BillingInvoice"][];
                 plans: components["schemas"]["Plan"][];
                 subscription?: null | components["schemas"]["Subscription"];
@@ -2477,6 +2512,10 @@ export interface components {
         /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
         Data_ControlBillingOverview: {
             data: {
+                /** Format: int64 */
+                hold_after_days: number;
+                /** @description Organisations whose live payments are paused for an overdue invoice. */
+                holds: components["schemas"]["ControlHold"][];
                 invoices: components["schemas"]["ControlBillingInvoice"][];
                 /**
                  * Format: int64

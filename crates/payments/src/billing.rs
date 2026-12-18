@@ -133,6 +133,10 @@ pub struct BillingOverview {
     /// False until the organisation is verified: nothing is invoiced before.
     pub billed: bool,
     pub invoices: Vec<BillingInvoice>,
+    /// Set while live payments are paused for an invoice more than
+    /// `hold_after_days` overdue.
+    pub hold: Option<crate::overdue::BillingHold>,
+    pub hold_after_days: i64,
 }
 
 async fn is_live(conn: &mut PgConnection, organization_id: Uuid) -> Result<bool> {
@@ -165,6 +169,8 @@ pub async fn overview(pool: &PgPool, access: &MembershipAccess) -> Result<Billin
         subscription,
         billed: is_live(&mut conn, access.organization_id).await?,
         invoices,
+        hold: crate::overdue::hold_for(&mut conn, access.organization_id).await?,
+        hold_after_days: crate::overdue::HOLD_AFTER_DAYS,
     })
 }
 
@@ -423,7 +429,15 @@ pub(crate) async fn settle(conn: &mut PgConnection, payment_id: Uuid) -> Result<
     .bind(payment_id)
     .fetch_optional(&mut *conn)
     .await?;
-    if updated.is_none() {
+    if let Some(invoice_id) = updated {
+        let organization_id: Uuid =
+            sqlx::query_scalar("SELECT organization_id FROM billing_invoices WHERE id = $1")
+                .bind(invoice_id)
+                .fetch_one(&mut *conn)
+                .await?;
+        // Paying the overdue invoice resumes live payments straight away.
+        crate::overdue::release_if_settled(conn, organization_id, kampala_today()).await?;
+    } else {
         let linked: bool = sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM billing_invoice_payments WHERE payment_id = $1)",
         )
@@ -481,6 +495,9 @@ pub struct ControlBillingOverview {
     /// Paid in the current Kampala month, UGX.
     pub paid_this_month_minor: i64,
     pub invoices: Vec<ControlBillingInvoice>,
+    /// Organisations whose live payments are paused for an overdue invoice.
+    pub holds: Vec<crate::overdue::ControlHold>,
+    pub hold_after_days: i64,
 }
 
 pub async fn control_overview(pool: &PgPool) -> Result<ControlBillingOverview> {
@@ -515,6 +532,8 @@ pub async fn control_overview(pool: &PgPool) -> Result<ControlBillingOverview> {
         overdue_minor,
         paid_this_month_minor,
         invoices,
+        holds: crate::overdue::control_holds(pool).await?,
+        hold_after_days: crate::overdue::HOLD_AFTER_DAYS,
     })
 }
 
@@ -550,6 +569,8 @@ pub async fn control_void(
     let organization_id = org.ok_or_else(|| {
         Error::Conflict("only open invoices with no payment waiting can be voided".into())
     })?;
+    let mut conn = pool.acquire().await?;
+    crate::overdue::release_if_settled(&mut conn, organization_id, kampala_today()).await?;
     kivanta_audit::record(
         pool,
         &AuditEvent::by_user(staff_id, actions::BILLING_INVOICE_VOIDED)

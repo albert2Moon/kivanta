@@ -172,7 +172,8 @@ export function BillingView({ settingsHref }: { settingsHref: Route }) {
         <AlertDescription>{billing.error.message}</AlertDescription>
       </Alert>
     );
-  const { plans, subscription, billed, invoices } = billing.data;
+  const { plans, subscription, billed, invoices, hold, hold_after_days } = billing.data;
+  const overdue = invoices.filter((i) => i.overdue);
   const active = subscription?.status === "active" ? subscription.plan_code : null;
   const owed = invoices.filter((i) => i.status === "open").reduce((n, i) => n + i.amount_minor, 0);
 
@@ -189,6 +190,29 @@ export function BillingView({ settingsHref }: { settingsHref: Route }) {
           ) : null
         }
       />
+      {hold ? (
+        <Alert variant="destructive">
+          <AlertTitle>Live payments are paused</AlertTitle>
+          <AlertDescription>
+            Invoice {invoiceNumber(hold.invoice_number)} is more than {hold_after_days} days
+            overdue, so new live payments have been paused since {formatDateTimeEat(hold.since)}.
+            Pay it below and they resume as soon as MTN confirms the payment. Test mode keeps
+            working.
+          </AlertDescription>
+        </Alert>
+      ) : overdue.length > 0 ? (
+        <Alert>
+          <AlertTitle>
+            {overdue.length === 1
+              ? "An invoice is overdue"
+              : `${overdue.length} invoices are overdue`}
+          </AlertTitle>
+          <AlertDescription>
+            Live payments are paused if an invoice is still unpaid {hold_after_days} days after its
+            due date. Test mode is never paused.
+          </AlertDescription>
+        </Alert>
+      ) : null}
       {billed ? null : (
         <Alert>
           <AlertTitle>No charges in test mode</AlertTitle>
@@ -364,6 +388,50 @@ function PayDialog({ invoice, onClose }: { invoice: Invoice; onClose: () => void
 /* ------------------------------------------------------------------ Control */
 
 export function ControlBilling() {
+  const holdColumns = useMemo<ColumnDef<Schemas["ControlHold"], unknown>[]>(
+    () => [
+      {
+        accessorKey: "organization_name",
+        header: "Organisation",
+        cell: ({ row }) => (
+          <Link
+            href={`/admin/organizations/${row.original.organization_id}` as Route}
+            className="hover:text-primary hover:underline"
+          >
+            {row.original.organization_name}
+          </Link>
+        ),
+      },
+      {
+        accessorKey: "invoice_number",
+        header: "Invoice",
+        cell: ({ row }) => (
+          <span className="font-mono text-code">{invoiceNumber(row.original.invoice_number)}</span>
+        ),
+      },
+      {
+        accessorKey: "amount_minor",
+        header: "Amount",
+        meta: { numeric: true },
+        cell: ({ row }) => <Amount value={row.original.amount_minor} />,
+      },
+      {
+        accessorKey: "due_date",
+        header: "Due",
+        cell: ({ row }) => formatDate(row.original.due_date),
+      },
+      {
+        accessorKey: "since",
+        header: "Paused since",
+        cell: ({ row }) => (
+          <span className="whitespace-nowrap text-muted-foreground">
+            {formatDateTimeEat(row.original.since)}
+          </span>
+        ),
+      },
+    ],
+    [],
+  );
   const queryClient = useQueryClient();
   const billing = useQuery({
     queryKey: ["admin", "billing"],
@@ -493,6 +561,29 @@ export function ControlBilling() {
             </Card>
           ))}
         </div>
+      </section>
+      <section className="grid gap-3">
+        <div>
+          <h2 className="text-heading">Live payments paused</h2>
+          <p className="text-ui text-muted-foreground">
+            Organisations with an invoice more than {b.hold_after_days} days overdue. They can still
+            pay Kivanta and use test mode; the pause lifts when the invoice is paid or voided.
+          </p>
+        </div>
+        <DataTable
+          columns={holdColumns}
+          data={b.holds}
+          empty={
+            <Empty className="border border-border bg-card">
+              <EmptyHeader>
+                <EmptyTitle>No organisation is paused</EmptyTitle>
+                <EmptyDescription>
+                  Every invoice is within {b.hold_after_days} days of its due date.
+                </EmptyDescription>
+              </EmptyHeader>
+            </Empty>
+          }
+        />
       </section>
       <section className="grid gap-3">
         <h2 className="text-heading">Invoices</h2>

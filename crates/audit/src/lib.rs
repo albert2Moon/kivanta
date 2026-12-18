@@ -76,6 +76,8 @@ pub mod actions {
     pub const BILLING_PLAN_CANCELLED: &str = "billing.plan_cancelled";
     pub const BILLING_PAYMENT_STARTED: &str = "billing.payment_started";
     pub const BILLING_INVOICE_VOIDED: &str = "billing.invoice_voided";
+    pub const BILLING_HOLD_PLACED: &str = "billing.hold_placed";
+    pub const BILLING_HOLD_LIFTED: &str = "billing.hold_lifted";
     pub const PAYMENT_RECHECK_REQUESTED: &str = "payment.recheck_requested";
     pub const WEBHOOK_REDELIVERY_REQUESTED: &str = "webhook_delivery.redelivery_requested";
     pub const PAYMENT_LINK_CREATED: &str = "payment_link.created";

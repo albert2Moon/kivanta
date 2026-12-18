@@ -145,6 +145,80 @@ pub fn verification_decided(
     }
 }
 
+pub struct BillingReminder<'a> {
+    pub kind: kivanta_payments::overdue::ReminderKind,
+    pub organization: &'a str,
+    /// e.g. "KV-000123".
+    pub invoice: &'a str,
+    /// e.g. "UGX 30,000".
+    pub amount: &'a str,
+    /// e.g. "8 Jan 2027".
+    pub due: &'a str,
+    pub plan: &'a str,
+    pub hold_after_days: i64,
+}
+
+pub fn billing_reminder(to: &Recipient<'_>, r: &BillingReminder<'_>, link: &str) -> EmailMessage {
+    use kivanta_payments::overdue::ReminderKind;
+    let first = first_name(to.name);
+    let (org, invoice, amount, due, plan, days) = (
+        r.organization,
+        r.invoice,
+        r.amount,
+        r.due,
+        r.plan,
+        r.hold_after_days,
+    );
+    let (subject, body, footer) = match r.kind {
+        ReminderKind::Issued => (
+            format!("Kivanta invoice {invoice} for {org}"),
+            format!(
+                "Your {plan} plan invoice {invoice} for {amount} is ready. It is due on {due}."
+            ),
+            "Pay with MTN Mobile Money from the Billing page.".to_owned(),
+        ),
+        ReminderKind::DueSoon => (
+            format!("Invoice {invoice} is due on {due}"),
+            format!("Invoice {invoice} for {org} ({amount}) is due on {due}."),
+            "If you've already paid, you can ignore this email.".to_owned(),
+        ),
+        ReminderKind::Overdue => (
+            format!("Invoice {invoice} is overdue"),
+            format!("Invoice {invoice} for {org} ({amount}) was due on {due} and is still unpaid."),
+            format!(
+                "Live payments are paused if it is still unpaid {days} days after the due date."
+            ),
+        ),
+        ReminderKind::FinalNotice => (
+            format!("Final notice: invoice {invoice} is overdue"),
+            format!(
+                "Invoice {invoice} for {org} ({amount}) was due on {due}. If it stays unpaid, live payments for {org} will be paused {days} days after the due date."
+            ),
+            "Test mode keeps working. Paying the invoice prevents the pause.".to_owned(),
+        ),
+        ReminderKind::Hold => (
+            format!("Live payments for {org} are paused"),
+            format!(
+                "Invoice {invoice} ({amount}) is more than {days} days overdue, so new live payments for {org} are paused."
+            ),
+            "Pay the invoice and live payments resume straight away. Test mode keeps working."
+                .to_owned(),
+        ),
+    };
+    EmailMessage {
+        to: to.email.to_owned(),
+        subject,
+        text_body: format!("Hi {first},\n\n{body}\n\nPay it here:\n\n{link}\n\n{footer}\n"),
+        html_body: Some(layout(
+            &format!("Hi {},", escape(first)),
+            &escape(&body),
+            "Open Billing",
+            link,
+            &escape(&footer),
+        )),
+    }
+}
+
 fn first_name(full: &str) -> &str {
     full.split_whitespace().next().unwrap_or("there")
 }
