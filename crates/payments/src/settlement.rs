@@ -14,7 +14,7 @@
 //! | `kivanta_fees`   | +fee              |
 //!
 //! After the holding period, [`release_due`] moves the net from `payee_pending`
-//! to `payee_available`. Payouts (next stage) move it on to `payee_paid_out`.
+//! to `payee_available`. Payouts ([`crate::payouts`]) move it through `payee_in_payout` to `payee_paid_out`.
 //! Entries are never changed or deleted; the database refuses it and checks
 //! that every transfer sums to zero. Settings come from `config/settlement.json`.
 
@@ -43,6 +43,11 @@ pub struct SettlementRules {
     pub minimum_payout_minor: i64,
     /// How long a new payout number waits before it is used.
     pub payout_account_change_delay_hours: i64,
+    /// Hour of the day (East Africa Time) when scheduled payouts are queued.
+    pub scheduled_payout_hour_eat: i64,
+    /// MTN's live payout fees by amount, from Kivanta's agreement with MTN.
+    /// `null` until known: live payouts are refused, never guessed.
+    pub mtn_payout_fee_tiers_live: Option<Vec<crate::payouts::FeeTier>>,
 }
 
 pub fn rules() -> &'static SettlementRules {
@@ -55,7 +60,8 @@ pub fn rules() -> &'static SettlementRules {
             (0..=10_000).contains(&rules.fee_basis_points)
                 && rules.hold_hours_new > 0
                 && rules.hold_hours_established > 0
-                && rules.minimum_payout_minor > 0,
+                && rules.minimum_payout_minor > 0
+                && (0..24).contains(&rules.scheduled_payout_hour_eat),
             "config/settlement.json has out-of-range values"
         );
         rules
@@ -237,6 +243,8 @@ pub struct Balance {
     pub pending_minor: i64,
     /// Past its holding period, waiting to be paid out.
     pub available_minor: i64,
+    /// On its way to the payout number.
+    pub in_payout_minor: i64,
     pub paid_out_minor: i64,
     /// Kivanta's fees on all collections so far.
     pub fees_minor: i64,
@@ -344,6 +352,7 @@ pub async fn overview(
                 environment,
                 pending_minor: sum("payee_pending"),
                 available_minor: sum("payee_available"),
+                in_payout_minor: sum("payee_in_payout"),
                 paid_out_minor: sum("payee_paid_out"),
                 fees_minor,
                 next_available_at,

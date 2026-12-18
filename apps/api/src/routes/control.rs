@@ -250,3 +250,40 @@ pub async fn risk_review(
         .await?;
     Ok(StatusCode::NO_CONTENT)
 }
+
+/// Pause an organisation's payouts. Payouts already sent to MTN finish.
+#[utoipa::path(post, operation_id = "control_payouts_pause", path = "/v1/admin/organizations/{organization_id}/payouts/pause", tag = "admin",
+    security(("session" = [])), params(("organization_id" = Uuid, Path)), request_body = kivanta_payments::payouts::PauseInput,
+    responses((status = 204), (status = 404, body = ErrorBody), (status = 422, body = ErrorBody)))]
+pub async fn payouts_pause(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path(organization_id): Path<Uuid>,
+    Json(input): Json<kivanta_payments::payouts::PauseInput>,
+) -> ApiResult<StatusCode> {
+    platform(&state, &current, PlatformPermission::OrganizationsManage).await?;
+    kivanta_payments::payouts::pause(
+        &state.db,
+        current.user.id,
+        organization_id,
+        input,
+        &current.ctx,
+    )
+    .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Resume an organisation's payouts after a staff pause.
+#[utoipa::path(post, operation_id = "control_payouts_resume", path = "/v1/admin/organizations/{organization_id}/payouts/resume", tag = "admin",
+    security(("session" = [])), params(("organization_id" = Uuid, Path)),
+    responses((status = 204), (status = 409, body = ErrorBody)))]
+pub async fn payouts_resume(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path(organization_id): Path<Uuid>,
+) -> ApiResult<StatusCode> {
+    platform(&state, &current, PlatformPermission::OrganizationsManage).await?;
+    kivanta_payments::payouts::resume(&state.db, current.user.id, organization_id, &current.ctx)
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}

@@ -74,7 +74,13 @@ const SETTLEMENT_EVERY: Duration = Duration::from_secs(60);
 
 /// Makes held money available once its holding period ends, and applies
 /// payout number changes whose 48-hour wait is over.
-pub async fn settlement(pool: PgPool, shutdown: CancellationToken) -> anyhow::Result<()> {
+/// Settlement every minute: releases held money, applies payout number
+/// changes, queues the daily scheduled payouts, and sends and follows payouts.
+pub async fn settlement(
+    pool: PgPool,
+    providers: std::sync::Arc<kivanta_payments::provider_credentials::ProviderRegistry>,
+    shutdown: CancellationToken,
+) -> anyhow::Result<()> {
     let mut interval = tokio::time::interval(SETTLEMENT_EVERY);
     interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {
@@ -90,6 +96,17 @@ pub async fn settlement(pool: PgPool, shutdown: CancellationToken) -> anyhow::Re
                     Ok(0) => {}
                     Ok(n) => tracing::info!(activated = n, "payout number changes applied"),
                     Err(err) => tracing::error!(error = ?err, "applying payout number changes failed"),
+                }
+                match kivanta_payments::payouts::schedule_due(&pool, chrono::Utc::now()).await {
+                    Ok(0) => {}
+                    Ok(n) => tracing::info!(queued = n, "scheduled payouts queued"),
+                    Err(err) => tracing::error!(error = ?err, "queuing scheduled payouts failed"),
+                }
+                let snapshot = providers.snapshot();
+                match kivanta_payments::payouts::process(&pool, |e| snapshot.payouts(e)).await {
+                    Ok(s) if s == kivanta_payments::payouts::ProcessSummary::default() => {}
+                    Ok(s) => tracing::info!(sent = s.sent, succeeded = s.succeeded, failed = s.failed, review = s.review, "payouts processed"),
+                    Err(err) => tracing::error!(error = ?err, "processing payouts failed"),
                 }
             }
         }

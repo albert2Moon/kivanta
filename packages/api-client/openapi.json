@@ -454,6 +454,106 @@
         ]
       }
     },
+    "/v1/admin/organizations/{organization_id}/payouts/pause": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Pause an organisation's payouts. Payouts already sent to MTN finish.",
+        "operationId": "control_payouts_pause",
+        "parameters": [
+          {
+            "name": "organization_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PauseInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/v1/admin/organizations/{organization_id}/payouts/resume": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Resume an organisation's payouts after a staff pause.",
+        "operationId": "control_payouts_resume",
+        "parameters": [
+          {
+            "name": "organization_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/v1/admin/organizations/{organization_id}/suspension": {
       "post": {
         "tags": [
@@ -5650,6 +5750,154 @@
         ]
       }
     },
+    "/v1/organizations/{organization_id}/payouts": {
+      "get": {
+        "tags": [
+          "payouts"
+        ],
+        "summary": "Payouts for this payee, newest first, and whether payouts are paused.",
+        "operationId": "payouts_list",
+        "parameters": [
+          {
+            "name": "organization_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "project_id",
+            "in": "query",
+            "description": "Required for developer organisations; leave out for a business.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_PayoutsOverview"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "payouts"
+        ],
+        "summary": "Ask for a payout now (owners): the whole available balance, or\n`amount_minor`. MTN's transfer fee is taken from it.",
+        "operationId": "payouts_request",
+        "parameters": [
+          {
+            "name": "organization_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "project_id",
+            "in": "query",
+            "description": "Required for developer organisations; leave out for a business.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RequestPayoutInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_Payout"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/v1/organizations/{organization_id}/reports/daily": {
       "get": {
         "tags": [
@@ -7998,6 +8246,7 @@
           "environment",
           "pending_minor",
           "available_minor",
+          "in_payout_minor",
           "paid_out_minor",
           "fees_minor"
         ],
@@ -8014,6 +8263,11 @@
             "type": "integer",
             "format": "int64",
             "description": "Kivanta's fees on all collections so far."
+          },
+          "in_payout_minor": {
+            "type": "integer",
+            "format": "int64",
+            "description": "On its way to the payout number."
           },
           "next_available_at": {
             "type": [
@@ -10937,6 +11191,98 @@
           }
         }
       },
+      "Data_Payout": {
+        "type": "object",
+        "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "id",
+              "environment",
+              "number",
+              "account_name",
+              "amount_minor",
+              "mtn_fee_minor",
+              "sent_minor",
+              "trigger",
+              "status",
+              "created_at"
+            ],
+            "properties": {
+              "account_name": {
+                "type": "string"
+              },
+              "amount_minor": {
+                "type": "integer",
+                "format": "int64",
+                "description": "Taken from the balance."
+              },
+              "completed_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              },
+              "created_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "environment": {
+                "$ref": "#/components/schemas/Environment"
+              },
+              "failure_reason": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "mtn_fee_minor": {
+                "type": "integer",
+                "format": "int64",
+                "description": "MTN's transfer fee, taken from `amount_minor`."
+              },
+              "number": {
+                "type": "string",
+                "description": "Masked, e.g. `256*******456`."
+              },
+              "project_id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid"
+              },
+              "provider_reference": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "MTN's transaction id once paid."
+              },
+              "sent_minor": {
+                "type": "integer",
+                "format": "int64",
+                "description": "What arrives on the payout number."
+              },
+              "status": {
+                "$ref": "#/components/schemas/PayoutStatus"
+              },
+              "trigger": {
+                "$ref": "#/components/schemas/PayoutTrigger"
+              }
+            }
+          }
+        }
+      },
       "Data_PayoutAccounts": {
         "type": "object",
         "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
@@ -10967,6 +11313,49 @@
                     "description": "A change waiting to take effect."
                   }
                 ]
+              }
+            }
+          }
+        }
+      },
+      "Data_PayoutsOverview": {
+        "type": "object",
+        "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "description": "A payee's payouts, newest first, and whether payouts are paused.",
+            "required": [
+              "payouts",
+              "next_scheduled_at"
+            ],
+            "properties": {
+              "next_scheduled_at": {
+                "type": "string",
+                "format": "date-time",
+                "description": "When the next scheduled payout runs."
+              },
+              "paused_live": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Why payouts are paused, per environment; `null` when they are not."
+              },
+              "paused_sandbox": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "payouts": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/Payout"
+                }
               }
             }
           }
@@ -13868,6 +14257,24 @@
           }
         }
       },
+      "FeeTier": {
+        "type": "object",
+        "description": "One tier of MTN's payout fee: payouts up to `up_to_minor` cost `fee_minor`.",
+        "required": [
+          "up_to_minor",
+          "fee_minor"
+        ],
+        "properties": {
+          "fee_minor": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "up_to_minor": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "FieldError": {
         "type": "object",
         "description": "A validation problem with a single input field.",
@@ -14824,6 +15231,18 @@
           }
         }
       },
+      "PauseInput": {
+        "type": "object",
+        "required": [
+          "reason"
+        ],
+        "properties": {
+          "reason": {
+            "type": "string",
+            "description": "Shown to the organisation's owners."
+          }
+        }
+      },
       "PayInvoiceInput": {
         "type": "object",
         "required": [
@@ -15114,6 +15533,89 @@
           }
         }
       },
+      "Payout": {
+        "type": "object",
+        "required": [
+          "id",
+          "environment",
+          "number",
+          "account_name",
+          "amount_minor",
+          "mtn_fee_minor",
+          "sent_minor",
+          "trigger",
+          "status",
+          "created_at"
+        ],
+        "properties": {
+          "account_name": {
+            "type": "string"
+          },
+          "amount_minor": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Taken from the balance."
+          },
+          "completed_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "environment": {
+            "$ref": "#/components/schemas/Environment"
+          },
+          "failure_reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "mtn_fee_minor": {
+            "type": "integer",
+            "format": "int64",
+            "description": "MTN's transfer fee, taken from `amount_minor`."
+          },
+          "number": {
+            "type": "string",
+            "description": "Masked, e.g. `256*******456`."
+          },
+          "project_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "provider_reference": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "MTN's transaction id once paid."
+          },
+          "sent_minor": {
+            "type": "integer",
+            "format": "int64",
+            "description": "What arrives on the payout number."
+          },
+          "status": {
+            "$ref": "#/components/schemas/PayoutStatus"
+          },
+          "trigger": {
+            "$ref": "#/components/schemas/PayoutTrigger"
+          }
+        }
+      },
       "PayoutAccount": {
         "type": "object",
         "required": [
@@ -15190,6 +15692,57 @@
                 "description": "A change waiting to take effect."
               }
             ]
+          }
+        }
+      },
+      "PayoutStatus": {
+        "type": "string",
+        "enum": [
+          "queued",
+          "submitted",
+          "succeeded",
+          "failed",
+          "review"
+        ]
+      },
+      "PayoutTrigger": {
+        "type": "string",
+        "enum": [
+          "scheduled",
+          "requested"
+        ]
+      },
+      "PayoutsOverview": {
+        "type": "object",
+        "description": "A payee's payouts, newest first, and whether payouts are paused.",
+        "required": [
+          "payouts",
+          "next_scheduled_at"
+        ],
+        "properties": {
+          "next_scheduled_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the next scheduled payout runs."
+          },
+          "paused_live": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why payouts are paused, per environment; `null` when they are not."
+          },
+          "paused_sandbox": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "payouts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Payout"
+            }
           }
         }
       },
@@ -15824,6 +16377,25 @@
           }
         }
       },
+      "RequestPayoutInput": {
+        "type": "object",
+        "required": [
+          "environment"
+        ],
+        "properties": {
+          "amount_minor": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "UGX; the whole available balance when left out."
+          },
+          "environment": {
+            "$ref": "#/components/schemas/Environment"
+          }
+        }
+      },
       "ReviewInput": {
         "type": "object",
         "required": [
@@ -16284,7 +16856,8 @@
           "hold_hours_established",
           "established_after_days",
           "minimum_payout_minor",
-          "payout_account_change_delay_hours"
+          "payout_account_change_delay_hours",
+          "scheduled_payout_hour_eat"
         ],
         "properties": {
           "established_after_days": {
@@ -16310,10 +16883,25 @@
             "format": "int64",
             "description": "Smallest payout, UGX."
           },
+          "mtn_payout_fee_tiers_live": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/FeeTier"
+            },
+            "description": "MTN's live payout fees by amount, from Kivanta's agreement with MTN.\n`null` until known: live payouts are refused, never guessed."
+          },
           "payout_account_change_delay_hours": {
             "type": "integer",
             "format": "int64",
             "description": "How long a new payout number waits before it is used."
+          },
+          "scheduled_payout_hour_eat": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Hour of the day (East Africa Time) when scheduled payouts are queued."
           }
         }
       },

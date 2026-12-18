@@ -2,11 +2,12 @@
 //! A business is one payee; a developer organisation has one per project
 //! (`project_id`).
 
-use axum::extract::State;
+use axum::{extract::State, http::StatusCode};
 use kivanta_access::{MembershipAccess, Permission};
 use kivanta_core::Error;
 use kivanta_payments::{
     payout_accounts::{self, PayoutAccounts, SetPayoutAccountInput},
+    payouts::{self, Payout, PayoutsOverview, RequestPayoutInput},
     settlement::{self, SettlementOverview},
 };
 use serde::Deserialize;
@@ -107,4 +108,37 @@ pub async fn cancel_change(
     Ok(Data::new(
         payout_accounts::cancel_pending(&state.db, &access, q.project_id, &current.ctx).await?,
     ))
+}
+
+/// Payouts for this payee, newest first, and whether payouts are paused.
+#[utoipa::path(get, operation_id = "payouts_list", path = "/v1/organizations/{organization_id}/payouts", tag = "payouts",
+    security(("session" = [])), params(("organization_id" = Uuid, Path), PayeeQuery),
+    responses((status = 200, body = Data<PayoutsOverview>), (status = 403, body = ErrorBody)))]
+pub async fn list(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path(organization_id): Path<Uuid>,
+    Query(q): Query<PayeeQuery>,
+) -> ApiResult<Json<Data<PayoutsOverview>>> {
+    let access = access(&state, &current, organization_id, Permission::PayoutsRead).await?;
+    Ok(Data::new(
+        payouts::list(&state.db, &access, q.project_id).await?,
+    ))
+}
+
+/// Ask for a payout now (owners): the whole available balance, or
+/// `amount_minor`. MTN's transfer fee is taken from it.
+#[utoipa::path(post, operation_id = "payouts_request", path = "/v1/organizations/{organization_id}/payouts", tag = "payouts",
+    security(("session" = [])), params(("organization_id" = Uuid, Path), PayeeQuery), request_body = RequestPayoutInput,
+    responses((status = 201, body = Data<Payout>), (status = 409, body = ErrorBody), (status = 422, body = ErrorBody), (status = 403, body = ErrorBody)))]
+pub async fn request(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path(organization_id): Path<Uuid>,
+    Query(q): Query<PayeeQuery>,
+    Json(input): Json<RequestPayoutInput>,
+) -> ApiResult<(StatusCode, Json<Data<Payout>>)> {
+    let access = access(&state, &current, organization_id, Permission::PayoutsManage).await?;
+    let payout = payouts::request(&state.db, &access, q.project_id, input, &current.ctx).await?;
+    Ok((StatusCode::CREATED, Data::new(payout)))
 }

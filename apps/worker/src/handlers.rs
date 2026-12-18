@@ -86,7 +86,13 @@ impl Registry {
         );
         handlers.insert(
             topics::PAYOUT_ACCOUNT_CHANGED,
-            Arc::new(SendPayoutAccountChanged { mailer }),
+            Arc::new(SendPayoutAccountChanged {
+                mailer: mailer.clone(),
+            }),
+        );
+        handlers.insert(
+            topics::PAYOUT_FINISHED,
+            Arc::new(SendPayoutFinished { mailer }),
         );
         Ok(Self { handlers })
     }
@@ -386,6 +392,55 @@ impl Handler for SendPayoutAccountChanged {
             recipients = d.recipients.len(),
             "payout number change emailed"
         );
+        Ok(())
+    }
+}
+
+/// Tells every owner that a payout was paid or refused.
+struct SendPayoutFinished {
+    mailer: Arc<Mailer>,
+}
+
+#[async_trait]
+impl Handler for SendPayoutFinished {
+    async fn handle(&self, event: &ClaimedEvent) -> anyhow::Result<()> {
+        use kivanta_payments::payouts::{PayoutStatus, finished_email};
+        let id: Uuid = event
+            .payload
+            .get("payout_id")
+            .and_then(|v| v.as_str())
+            .and_then(|v| v.parse().ok())
+            .context("payload.payout_id missing")?;
+        let Some(d) = finished_email(&self.mailer.pool, id).await? else {
+            return Ok(());
+        };
+        let section = if d.organization_kind == "business" {
+            "business"
+        } else {
+            "developer"
+        };
+        let link = format!("{}/dashboard/{section}/balance", self.mailer.base_url);
+        let payee = match &d.project_name {
+            Some(project) => format!("{project} ({})", d.organization_name),
+            None => d.organization_name.clone(),
+        };
+        let (amount, fee, sent) = (ugx(d.amount_minor), ugx(d.mtn_fee_minor), ugx(d.sent_minor));
+        let finished = emails::PayoutFinished {
+            payee: &payee,
+            paid: d.status == PayoutStatus::Succeeded,
+            test: d.environment == kivanta_projects::Environment::Sandbox,
+            number: &d.number,
+            account_name: &d.account_name,
+            amount: &amount,
+            fee: &fee,
+            sent: &sent,
+            reference: d.provider_reference.as_deref(),
+        };
+        for (email, name) in &d.recipients {
+            let message = emails::payout_finished(&Recipient { email, name }, &finished, &link);
+            self.mailer.sender.send_email(&message).await?;
+        }
+        tracing::info!(recipients = d.recipients.len(), "payout result emailed");
         Ok(())
     }
 }

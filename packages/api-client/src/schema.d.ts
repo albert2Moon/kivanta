@@ -151,6 +151,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/organizations/{organization_id}/payouts/pause": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Pause an organisation's payouts. Payouts already sent to MTN finish. */
+        post: operations["control_payouts_pause"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/organizations/{organization_id}/payouts/resume": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Resume an organisation's payouts after a staff pause. */
+        post: operations["control_payouts_resume"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/organizations/{organization_id}/suspension": {
         parameters: {
             query?: never;
@@ -1452,6 +1486,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/organizations/{organization_id}/payouts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Payouts for this payee, newest first, and whether payouts are paused. */
+        get: operations["payouts_list"];
+        put?: never;
+        /**
+         * Ask for a payout now (owners): the whole available balance, or
+         *     `amount_minor`. MTN's transfer fee is taken from it.
+         */
+        post: operations["payouts_request"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/organizations/{organization_id}/reports/daily": {
         parameters: {
             query?: never;
@@ -2042,6 +2097,11 @@ export interface components {
              * @description Kivanta's fees on all collections so far.
              */
             fees_minor: number;
+            /**
+             * Format: int64
+             * @description On its way to the payout number.
+             */
+            in_payout_minor: number;
             /**
              * Format: date-time
              * @description When the next held amount becomes available.
@@ -3000,10 +3060,62 @@ export interface components {
             };
         };
         /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
+        Data_Payout: {
+            data: {
+                account_name: string;
+                /**
+                 * Format: int64
+                 * @description Taken from the balance.
+                 */
+                amount_minor: number;
+                /** Format: date-time */
+                completed_at?: string | null;
+                /** Format: date-time */
+                created_at: string;
+                environment: components["schemas"]["Environment"];
+                failure_reason?: string | null;
+                /** Format: uuid */
+                id: string;
+                /**
+                 * Format: int64
+                 * @description MTN's transfer fee, taken from `amount_minor`.
+                 */
+                mtn_fee_minor: number;
+                /** @description Masked, e.g. `256*******456`. */
+                number: string;
+                /** Format: uuid */
+                project_id?: string | null;
+                /** @description MTN's transaction id once paid. */
+                provider_reference?: string | null;
+                /**
+                 * Format: int64
+                 * @description What arrives on the payout number.
+                 */
+                sent_minor: number;
+                status: components["schemas"]["PayoutStatus"];
+                trigger: components["schemas"]["PayoutTrigger"];
+            };
+        };
+        /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
         Data_PayoutAccounts: {
             data: {
                 active?: null | components["schemas"]["PayoutAccount"];
                 pending?: null | components["schemas"]["PayoutAccount"];
+            };
+        };
+        /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
+        Data_PayoutsOverview: {
+            /** @description A payee's payouts, newest first, and whether payouts are paused. */
+            data: {
+                /**
+                 * Format: date-time
+                 * @description When the next scheduled payout runs.
+                 */
+                next_scheduled_at: string;
+                /** @description Why payouts are paused, per environment; `null` when they are not. */
+                paused_live?: string | null;
+                paused_sandbox?: string | null;
+                payouts: components["schemas"]["Payout"][];
             };
         };
         /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
@@ -3901,6 +4013,13 @@ export interface components {
             organization_name: string;
             source: string;
         };
+        /** @description One tier of MTN's payout fee: payouts up to `up_to_minor` cost `fee_minor`. */
+        FeeTier: {
+            /** Format: int64 */
+            fee_minor: number;
+            /** Format: int64 */
+            up_to_minor: number;
+        };
         /** @description A validation problem with a single input field. */
         FieldError: {
             /** @description Dotted path of the offending field, e.g. `email` or `data.business_name`. */
@@ -4195,6 +4314,10 @@ export interface components {
         PasswordResetRequestInput: {
             email: string;
         };
+        PauseInput: {
+            /** @description Shown to the organisation's owners. */
+            reason: string;
+        };
         PayInvoiceInput: {
             /** @description The MTN Mobile Money number that pays. */
             phone: string;
@@ -4285,6 +4408,40 @@ export interface components {
             /** Format: int64 */
             succeeded_today: number;
         };
+        Payout: {
+            account_name: string;
+            /**
+             * Format: int64
+             * @description Taken from the balance.
+             */
+            amount_minor: number;
+            /** Format: date-time */
+            completed_at?: string | null;
+            /** Format: date-time */
+            created_at: string;
+            environment: components["schemas"]["Environment"];
+            failure_reason?: string | null;
+            /** Format: uuid */
+            id: string;
+            /**
+             * Format: int64
+             * @description MTN's transfer fee, taken from `amount_minor`.
+             */
+            mtn_fee_minor: number;
+            /** @description Masked, e.g. `256*******456`. */
+            number: string;
+            /** Format: uuid */
+            project_id?: string | null;
+            /** @description MTN's transaction id once paid. */
+            provider_reference?: string | null;
+            /**
+             * Format: int64
+             * @description What arrives on the payout number.
+             */
+            sent_minor: number;
+            status: components["schemas"]["PayoutStatus"];
+            trigger: components["schemas"]["PayoutTrigger"];
+        };
         PayoutAccount: {
             /** @description The name MTN has registered for the number. */
             account_name: string;
@@ -4308,6 +4465,22 @@ export interface components {
         PayoutAccounts: {
             active?: null | components["schemas"]["PayoutAccount"];
             pending?: null | components["schemas"]["PayoutAccount"];
+        };
+        /** @enum {string} */
+        PayoutStatus: "queued" | "submitted" | "succeeded" | "failed" | "review";
+        /** @enum {string} */
+        PayoutTrigger: "scheduled" | "requested";
+        /** @description A payee's payouts, newest first, and whether payouts are paused. */
+        PayoutsOverview: {
+            /**
+             * Format: date-time
+             * @description When the next scheduled payout runs.
+             */
+            next_scheduled_at: string;
+            /** @description Why payouts are paused, per environment; `null` when they are not. */
+            paused_live?: string | null;
+            paused_sandbox?: string | null;
+            payouts: components["schemas"]["Payout"][];
         };
         Plan: {
             code: string;
@@ -4504,6 +4677,14 @@ export interface components {
             description: string;
             phone: string;
         };
+        RequestPayoutInput: {
+            /**
+             * Format: int64
+             * @description UGX; the whole available balance when left out.
+             */
+            amount_minor?: number | null;
+            environment: components["schemas"]["Environment"];
+        };
         ReviewInput: {
             /** @description `dismissed` (not a problem) or `confirmed` (a real problem, acted on). */
             decision: components["schemas"]["FlagStatus"];
@@ -4673,10 +4854,20 @@ export interface components {
              */
             minimum_payout_minor: number;
             /**
+             * @description MTN's live payout fees by amount, from Kivanta's agreement with MTN.
+             *     `null` until known: live payouts are refused, never guessed.
+             */
+            mtn_payout_fee_tiers_live?: components["schemas"]["FeeTier"][] | null;
+            /**
              * Format: int64
              * @description How long a new payout number waits before it is used.
              */
             payout_account_change_delay_hours: number;
+            /**
+             * Format: int64
+             * @description Hour of the day (East Africa Time) when scheduled payouts are queued.
+             */
+            scheduled_payout_hour_eat: number;
         };
         SpikeRule: {
             /** Format: int64 */
@@ -5153,6 +5344,72 @@ export interface operations {
                 };
             };
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    control_payouts_pause: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organization_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PauseInput"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    control_payouts_resume: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organization_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -8382,6 +8639,90 @@ export interface operations {
                 };
             };
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    payouts_list: {
+        parameters: {
+            query?: {
+                /** @description Required for developer organisations; leave out for a business. */
+                project_id?: string | null;
+            };
+            header?: never;
+            path: {
+                organization_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_PayoutsOverview"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    payouts_request: {
+        parameters: {
+            query?: {
+                /** @description Required for developer organisations; leave out for a business. */
+                project_id?: string | null;
+            };
+            header?: never;
+            path: {
+                organization_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RequestPayoutInput"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_Payout"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

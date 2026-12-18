@@ -5384,3 +5384,411 @@ async fn settlement_ledger_and_payout_numbers(pool: PgPool) {
         "{status}"
     );
 }
+
+#[derive(Default)]
+struct FakePayouts {
+    transfers: std::sync::Mutex<Vec<kivanta_providers::TransferRequest>>,
+    reject: std::sync::atomic::AtomicBool,
+    outcomes:
+        std::sync::Mutex<std::collections::HashMap<String, kivanta_providers::ProviderOutcome>>,
+}
+
+#[async_trait::async_trait]
+impl kivanta_providers::PayoutProvider for FakePayouts {
+    fn id(&self) -> kivanta_providers::ProviderId {
+        kivanta_providers::ProviderId::MtnMomoUg
+    }
+    async fn transfer(
+        &self,
+        request: &kivanta_providers::TransferRequest,
+    ) -> Result<kivanta_providers::TransferAccepted, kivanta_providers::ProviderError> {
+        self.transfers.lock().expect("lock").push(request.clone());
+        if self.reject.load(std::sync::atomic::Ordering::SeqCst) {
+            return Err(kivanta_providers::ProviderError::Rejected {
+                code: "PAYEE_NOT_FOUND".into(),
+                message: String::new(),
+            });
+        }
+        Ok(kivanta_providers::TransferAccepted {
+            provider_reference: request.reference.clone(),
+        })
+    }
+    async fn transfer_status(
+        &self,
+        reference: &str,
+    ) -> Result<kivanta_providers::ProviderOutcome, kivanta_providers::ProviderError> {
+        Ok(self
+            .outcomes
+            .lock()
+            .expect("lock")
+            .get(reference)
+            .cloned()
+            .unwrap_or(kivanta_providers::ProviderOutcome::Pending))
+    }
+    async fn balance(
+        &self,
+    ) -> Result<kivanta_providers::AccountBalance, kivanta_providers::ProviderError> {
+        Ok(kivanta_providers::AccountBalance {
+            available: "0".into(),
+            currency: "EUR".into(),
+        })
+    }
+}
+
+/// Puts `amount` in a payee's available balance, as a released collection would.
+async fn seed_available(pool: &PgPool, org: &str, project: Option<&str>, amount: i64) {
+    let org: uuid::Uuid = org.parse().expect("org");
+    let project: Option<uuid::Uuid> = project.map(|p| p.parse().expect("project"));
+    let mut tx = pool.begin().await.expect("tx");
+    let transfer = uuid::Uuid::now_v7();
+    for (account, owner, amount) in [
+        ("mtn_collection", None, -amount),
+        ("payee_available", Some(org), amount),
+    ] {
+        sqlx::query(
+            "INSERT INTO ledger_entries (id, transfer_id, environment, account, organization_id, project_id, amount_minor, kind)
+             VALUES ($1, $2, 'sandbox', $3, $4, $5, $6, 'release')",
+        )
+        .bind(uuid::Uuid::now_v7())
+        .bind(transfer)
+        .bind(account)
+        .bind(owner)
+        .bind(project.filter(|_| owner.is_some()))
+        .bind(amount)
+        .execute(&mut *tx)
+        .await
+        .expect("entry");
+    }
+    tx.commit().await.expect("commit");
+}
+
+#[sqlx::test(migrator = "kivanta_database::MIGRATOR")]
+async fn payouts_reserve_send_and_settle(pool: PgPool) {
+    use kivanta_payments::payouts;
+    use kivanta_projects::Environment;
+
+    let fake = std::sync::Arc::new(FakeProvider::default());
+    let app = app_with(pool.clone(), fake_providers(&fake));
+    let mtn = std::sync::Arc::new(FakePayouts::default());
+    let adapter = {
+        let mtn = mtn.clone();
+        move |e: Environment| {
+            (e == Environment::Sandbox)
+                .then(|| mtn.clone() as std::sync::Arc<dyn kivanta_providers::PayoutProvider>)
+        }
+    };
+    let (dev, dev_org, project) = developer(&app, "dev@example.com", "Acme").await;
+    let (other, _, _) = developer(&app, "other@example.com", "Other").await;
+    let control = staff(&app, &pool, "staff@kivanta.test", "platform_super_admin").await;
+    let payouts_url = format!("/v1/organizations/{dev_org}/payouts?project_id={project}");
+    let settlement_url = format!("/v1/organizations/{dev_org}/settlement?project_id={project}");
+    let ask = |amount: Option<i64>| {
+        let mut body = json!({ "environment": "sandbox" });
+        if let Some(a) = amount {
+            body["amount_minor"] = json!(a);
+        }
+        body
+    };
+    let balance = |app: Router, dev: String, url: String| async move {
+        let (_, body) = call(&app, Method::GET, &url, Some(&dev), None).await;
+        let b = body["data"]["balances"]
+            .as_array()
+            .expect("balances")
+            .iter()
+            .find(|x| x["environment"] == "sandbox")
+            .expect("sandbox")
+            .clone();
+        (
+            b["available_minor"].as_i64().expect("a"),
+            b["in_payout_minor"].as_i64().expect("i"),
+            b["paid_out_minor"].as_i64().expect("p"),
+        )
+    };
+    let due_now = || async {
+        sqlx::query("UPDATE payouts SET next_attempt_at = now()")
+            .execute(&pool)
+            .await
+            .expect("due");
+    };
+
+    // No payout number yet.
+    seed_available(&pool, &dev_org, Some(&project), 50_000).await;
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        &payouts_url,
+        Some(&dev),
+        Some(ask(None)),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    let (status, body) = call(
+        &app,
+        Method::PUT,
+        &format!("/v1/organizations/{dev_org}/payout-account?project_id={project}"),
+        Some(&dev),
+        Some(json!({ "phone": "0772123456" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    // Below the minimum, above the balance, and someone else's payee.
+    for amount in [9_999, 50_001] {
+        let (status, body) = call(
+            &app,
+            Method::POST,
+            &payouts_url,
+            Some(&dev),
+            Some(ask(Some(amount))),
+        )
+        .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{amount}: {body}");
+    }
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &payouts_url,
+        Some(&other),
+        Some(ask(None)),
+    )
+    .await;
+    assert!(
+        status == StatusCode::FORBIDDEN || status == StatusCode::NOT_FOUND,
+        "{status}"
+    );
+
+    // The whole balance is reserved at once; a second request waits.
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        &payouts_url,
+        Some(&dev),
+        Some(ask(None)),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let payout_id = body["data"]["id"].as_str().expect("id").to_owned();
+    assert_eq!(body["data"]["amount_minor"], 50_000);
+    assert_eq!(
+        body["data"]["mtn_fee_minor"], 0,
+        "the sandbox charges no fee"
+    );
+    assert_eq!(body["data"]["status"], "queued");
+    assert_eq!(body["data"]["number"], "256*******456");
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &payouts_url,
+        Some(&dev),
+        Some(ask(None)),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(
+        balance(app.clone(), dev.clone(), settlement_url.clone()).await,
+        (0, 50_000, 0)
+    );
+
+    // Sent once, with the payout id as MTN's reference; paid when MTN confirms.
+    let s = payouts::process(&pool, &adapter).await.expect("process");
+    assert_eq!(s.sent, 1);
+    {
+        let sent = mtn.transfers.lock().expect("lock");
+        assert_eq!(sent.len(), 1);
+        assert_eq!(sent[0].reference, payout_id);
+        assert_eq!(sent[0].amount.amount_minor, 50_000);
+        assert_eq!(sent[0].payee.as_str(), "256772123456");
+    }
+    assert_eq!(
+        payouts::process(&pool, &adapter).await.expect("process"),
+        payouts::ProcessSummary::default(),
+        "nothing to do before the next check"
+    );
+    due_now().await;
+    payouts::process(&pool, &adapter)
+        .await
+        .expect("still pending");
+    mtn.outcomes.lock().expect("lock").insert(
+        payout_id.clone(),
+        kivanta_providers::ProviderOutcome::Successful {
+            provider_reference: "MTN-777".into(),
+        },
+    );
+    due_now().await;
+    let s = payouts::process(&pool, &adapter).await.expect("process");
+    assert_eq!(s.succeeded, 1);
+    assert_eq!(
+        mtn.transfers.lock().expect("lock").len(),
+        1,
+        "never sent twice"
+    );
+    assert_eq!(
+        balance(app.clone(), dev.clone(), settlement_url.clone()).await,
+        (0, 0, 50_000)
+    );
+    let (_, body) = call(&app, Method::GET, &payouts_url, Some(&dev), None).await;
+    assert_eq!(body["data"]["payouts"][0]["status"], "succeeded");
+    assert_eq!(body["data"]["payouts"][0]["provider_reference"], "MTN-777");
+    let email = payouts::finished_email(&pool, payout_id.parse().expect("uuid"))
+        .await
+        .expect("email")
+        .expect("found");
+    assert_eq!(email.recipients.len(), 1);
+
+    // MTN refuses: the money goes back to the available balance.
+    seed_available(&pool, &dev_org, Some(&project), 20_000).await;
+    mtn.reject.store(true, std::sync::atomic::Ordering::SeqCst);
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &payouts_url,
+        Some(&dev),
+        Some(ask(None)),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let s = payouts::process(&pool, &adapter).await.expect("process");
+    assert_eq!(s.failed, 1);
+    assert_eq!(
+        balance(app.clone(), dev.clone(), settlement_url.clone()).await,
+        (20_000, 0, 50_000)
+    );
+    mtn.reject.store(false, std::sync::atomic::Ordering::SeqCst);
+
+    // MTN never hears of it: re-sent with the same reference, then staff review.
+    let (_, body) = call(
+        &app,
+        Method::POST,
+        &payouts_url,
+        Some(&dev),
+        Some(ask(Some(10_000))),
+    )
+    .await;
+    let lost = body["data"]["id"].as_str().expect("id").to_owned();
+    mtn.outcomes
+        .lock()
+        .expect("lock")
+        .insert(lost.clone(), kivanta_providers::ProviderOutcome::Unknown);
+    for _ in 0..payouts::MAX_ATTEMPTS + 1 {
+        due_now().await;
+        payouts::process(&pool, &adapter).await.expect("process");
+    }
+    let (_, body) = call(&app, Method::GET, &payouts_url, Some(&dev), None).await;
+    assert_eq!(body["data"]["payouts"][0]["status"], "review");
+    let sends = mtn
+        .transfers
+        .lock()
+        .expect("lock")
+        .iter()
+        .filter(|t| t.reference == lost)
+        .count();
+    assert_eq!(sends, payouts::MAX_ATTEMPTS as usize);
+    assert_eq!(
+        balance(app.clone(), dev.clone(), settlement_url.clone()).await,
+        (10_000, 10_000, 50_000),
+        "money under review stays reserved"
+    );
+    sqlx::query("UPDATE payouts SET status = 'failed' WHERE status = 'review'")
+        .execute(&pool)
+        .await
+        .expect("clear");
+
+    // Staff pauses and open risk flags stop new payouts.
+    let pause = format!("/v1/admin/organizations/{dev_org}/payouts/pause");
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &pause,
+        Some(&dev),
+        Some(json!({ "reason": "x" })),
+    )
+    .await;
+    assert!(
+        status == StatusCode::FORBIDDEN || status == StatusCode::NOT_FOUND,
+        "{status}"
+    );
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        &pause,
+        Some(&control),
+        Some(json!({ "reason": "Checking documents" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        &payouts_url,
+        Some(&dev),
+        Some(ask(None)),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert!(body.to_string().contains("Checking documents"), "{body}");
+    let (_, body) = call(&app, Method::GET, &payouts_url, Some(&dev), None).await;
+    assert!(body["data"]["paused_sandbox"].as_str().is_some());
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &format!("/v1/admin/organizations/{dev_org}/payouts/resume"),
+        Some(&control),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    sqlx::query(
+        "INSERT INTO risk_flags (id, rule, dedupe_key, organization_id, environment, summary)
+         VALUES (gen_random_uuid(), 'large_payment', 'test', $1, 'sandbox', 'Large payment')",
+    )
+    .bind(dev_org.parse::<uuid::Uuid>().expect("org"))
+    .execute(&pool)
+    .await
+    .expect("flag");
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &payouts_url,
+        Some(&dev),
+        Some(ask(None)),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    sqlx::query("UPDATE risk_flags SET status = 'dismissed', reviewed_at = now()")
+        .execute(&pool)
+        .await
+        .expect("dismiss");
+
+    // The daily schedule queues one payout per payee per day, after the hour.
+    let hour = kivanta_payments::settlement::rules().scheduled_payout_hour_eat;
+    let today = chrono::Utc::now().date_naive();
+    let at =
+        |h: i64| today.and_hms_opt(0, 0, 0).expect("t").and_utc() + chrono::Duration::hours(h - 3);
+    assert_eq!(
+        payouts::schedule_due(&pool, at(hour) - chrono::Duration::minutes(1))
+            .await
+            .expect("s"),
+        0
+    );
+    sqlx::query("UPDATE payouts SET created_at = now() - interval '2 days'")
+        .execute(&pool)
+        .await
+        .expect("age");
+    assert_eq!(
+        payouts::schedule_due(&pool, chrono::Utc::now().max(at(hour)))
+            .await
+            .expect("s"),
+        1
+    );
+    assert_eq!(
+        payouts::schedule_due(&pool, chrono::Utc::now().max(at(hour)))
+            .await
+            .expect("s"),
+        0
+    );
+
+    // Ledger still balances.
+    let unbalanced: i64 = sqlx::query_scalar("SELECT count(*) FROM (SELECT transfer_id FROM ledger_entries GROUP BY transfer_id HAVING SUM(amount_minor) <> 0) x")
+        .fetch_one(&pool).await.expect("sum");
+    assert_eq!(unbalanced, 0);
+}

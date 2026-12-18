@@ -81,6 +81,13 @@ pub mod actions {
     pub const PAYOUT_ACCOUNT_SET: &str = "payout_account.set";
     pub const PAYOUT_ACCOUNT_CHANGE_CANCELLED: &str = "payout_account.change_cancelled";
     pub const PAYOUT_ACCOUNT_ACTIVATED: &str = "payout_account.activated";
+    pub const PAYOUT_REQUESTED: &str = "payout.requested";
+    pub const PAYOUT_SCHEDULED: &str = "payout.scheduled";
+    pub const PAYOUT_SUCCEEDED: &str = "payout.succeeded";
+    pub const PAYOUT_FAILED: &str = "payout.failed";
+    pub const PAYOUT_NEEDS_REVIEW: &str = "payout.needs_review";
+    pub const PAYOUTS_PAUSED: &str = "payouts.paused";
+    pub const PAYOUTS_RESUMED: &str = "payouts.resumed";
     pub const PAYMENT_RECHECK_REQUESTED: &str = "payment.recheck_requested";
     pub const WEBHOOK_REDELIVERY_REQUESTED: &str = "webhook_delivery.redelivery_requested";
     pub const PAYMENT_LINK_CREATED: &str = "payment_link.created";

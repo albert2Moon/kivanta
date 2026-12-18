@@ -316,6 +316,10 @@ pub fn build_router(state: AppState) -> Router {
             delete(payouts::cancel_change),
         )
         .route(
+            "/organizations/{organization_id}/payouts",
+            get(payouts::list).post(payouts::request),
+        )
+        .route(
             "/admin/billing/invoices/{invoice_id}/void",
             post(billing::control_void),
         )
@@ -363,6 +367,14 @@ pub fn build_router(state: AppState) -> Router {
         .route("/admin/credits", get(control::credits))
         .route("/admin/risk", get(control::risk))
         .route("/admin/risk/{flag_id}/review", post(control::risk_review))
+        .route(
+            "/admin/organizations/{organization_id}/payouts/pause",
+            post(control::payouts_pause),
+        )
+        .route(
+            "/admin/organizations/{organization_id}/payouts/resume",
+            post(control::payouts_resume),
+        )
         .route("/admin/system/dead-events", get(admin::dead_events))
         .route(
             "/admin/system/dead-events/{event_id}/retry",

@@ -1,0 +1,953 @@
+//! Payouts: sending a payee's available balance to its MoMo payout number.
+//!
+//! A payout is created on a daily schedule (`scheduled_payout_hour_eat`) or
+//! when an owner asks for one. Creating it moves the amount from
+//! `payee_available` to `payee_in_payout` in the same transaction, so the same
+//! money can never be paid out twice. Then the worker:
+//!
+//! 1. marks it `submitted` and commits **before** calling MTN, so a crash can
+//!    only leave a payout MTN may have, never one sent twice;
+//! 2. asks MTN to transfer, with the payout id as MTN's reference (a retry
+//!    with the same reference is refused by MTN as a duplicate);
+//! 3. asks MTN for the transfer's status until it is final. Success moves the
+//!    money to `payee_paid_out`; a refusal returns it to `payee_available`.
+//!    If MTN has no record of the transfer it is sent again with the same
+//!    reference, and after [`MAX_ATTEMPTS`] it goes to staff (`review`).
+//!
+//! MTN's transfer fee is taken from the payout (the payee pays it). Payouts
+//! are paused while staff have paused the organisation, while an organisation
+//! is on a billing hold (live only), or while it has an open or confirmed risk
+//! flag in that environment.
+
+use std::sync::Arc;
+
+use chrono::{DateTime, Duration, Utc};
+use kivanta_access::{MembershipAccess, Permission};
+use kivanta_audit::{AuditEvent, actions};
+use kivanta_core::{
+    Error, RequestContext, Result,
+    money::{Currency, Money},
+    text_enum,
+};
+use kivanta_outbox::{NewEvent, topics};
+use kivanta_projects::Environment;
+use kivanta_providers::{Msisdn, PayoutProvider, ProviderError, ProviderOutcome, TransferRequest};
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use sqlx::{PgConnection, PgPool};
+use uuid::Uuid;
+
+use crate::settlement::{self, rules};
+
+/// Sends (first one included) before a payout MTN has no record of goes to staff.
+pub const MAX_ATTEMPTS: i32 = 5;
+
+text_enum! {
+    pub enum PayoutStatus {
+        Queued => "queued",
+        Submitted => "submitted",
+        Succeeded => "succeeded",
+        Failed => "failed",
+        Review => "review",
+    }
+}
+
+text_enum! {
+    pub enum PayoutTrigger {
+        Scheduled => "scheduled",
+        Requested => "requested",
+    }
+}
+
+#[derive(Debug, Clone, Serialize, sqlx::FromRow, utoipa::ToSchema)]
+pub struct Payout {
+    pub id: Uuid,
+    pub project_id: Option<Uuid>,
+    pub environment: Environment,
+    /// Masked, e.g. `256*******456`.
+    pub number: String,
+    pub account_name: String,
+    /// Taken from the balance.
+    pub amount_minor: i64,
+    /// MTN's transfer fee, taken from `amount_minor`.
+    pub mtn_fee_minor: i64,
+    /// What arrives on the payout number.
+    pub sent_minor: i64,
+    pub trigger: PayoutTrigger,
+    pub status: PayoutStatus,
+    /// MTN's transaction id once paid.
+    pub provider_reference: Option<String>,
+    pub failure_reason: Option<String>,
+    pub created_at: DateTime<Utc>,
+    pub completed_at: Option<DateTime<Utc>>,
+}
+
+const COLUMNS: &str = "id, project_id, environment, '256*******' || right(msisdn, 3) AS number,
+    account_name, amount_minor, mtn_fee_minor, sent_minor, trigger, status,
+    provider_reference, failure_reason, created_at, completed_at";
+
+#[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
+pub struct RequestPayoutInput {
+    pub environment: Environment,
+    /// UGX; the whole available balance when left out.
+    pub amount_minor: Option<i64>,
+}
+
+/// One tier of MTN's payout fee: payouts up to `up_to_minor` cost `fee_minor`.
+#[derive(Debug, Clone, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct FeeTier {
+    pub up_to_minor: i64,
+    pub fee_minor: i64,
+}
+
+/// MTN's fee for sending `amount`. The sandbox charges nothing. Live tiers come
+/// from Kivanta's agreement with MTN (`mtn_payout_fee_tiers_live`); until they
+/// are set, live payouts are refused rather than guessed.
+pub fn mtn_fee(environment: Environment, amount: i64) -> Result<i64> {
+    match environment {
+        Environment::Sandbox => Ok(0),
+        Environment::Live => {
+            let tiers = rules().mtn_payout_fee_tiers_live.as_ref().ok_or_else(|| {
+                Error::PreconditionFailed(
+                    "live payouts are not available yet: MTN's payout fees have not been set up"
+                        .into(),
+                )
+            })?;
+            tiers
+                .iter()
+                .find(|t| amount <= t.up_to_minor)
+                .map(|t| t.fee_minor)
+                .ok_or_else(|| {
+                    Error::validation("amount_minor", "is above MTN's largest payout amount")
+                })
+        }
+    }
+}
+
+/// `UGX 10,000`.
+fn ugx(amount: i64) -> String {
+    let digits = amount.abs().to_string();
+    let mut out = String::new();
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    format!("UGX {}{out}", if amount < 0 { "-" } else { "" })
+}
+
+/// Why this payee's payouts are paused right now, if they are.
+pub async fn paused_reason(
+    conn: &mut PgConnection,
+    organization_id: Uuid,
+    environment: Environment,
+) -> Result<Option<String>> {
+    let (staff, hold, flags): (Option<String>, bool, i64) = sqlx::query_as(
+        "SELECT o.payouts_paused_reason, o.billing_hold_since IS NOT NULL,
+                (SELECT COUNT(*) FROM risk_flags f
+                  WHERE f.organization_id = o.id AND f.environment = $2
+                    AND f.status IN ('open', 'confirmed'))
+           FROM organizations o WHERE o.id = $1",
+    )
+    .bind(organization_id)
+    .bind(environment)
+    .fetch_one(&mut *conn)
+    .await?;
+    Ok(if let Some(reason) = staff {
+        Some(format!("Kivanta has paused payouts: {reason}"))
+    } else if hold && environment == Environment::Live {
+        Some("payouts are paused while a Kivanta invoice is more than 14 days overdue".into())
+    } else if flags > 0 {
+        Some("payouts are paused while Kivanta reviews recent activity on this account".into())
+    } else {
+        None
+    })
+}
+
+async fn available(
+    conn: &mut PgConnection,
+    organization_id: Uuid,
+    project_id: Option<Uuid>,
+    environment: Environment,
+) -> Result<i64> {
+    Ok(sqlx::query_scalar(
+        "SELECT COALESCE(SUM(amount_minor), 0)::bigint FROM ledger_entries
+          WHERE organization_id = $1 AND project_id IS NOT DISTINCT FROM $2
+            AND environment = $3 AND account = 'payee_available'",
+    )
+    .bind(organization_id)
+    .bind(project_id)
+    .bind(environment)
+    .fetch_one(&mut *conn)
+    .await?)
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn post(
+    conn: &mut PgConnection,
+    transfer: Uuid,
+    environment: Environment,
+    account: &str,
+    organization_id: Uuid,
+    project_id: Option<Uuid>,
+    amount: i64,
+    kind: &str,
+    payout_id: Uuid,
+) -> Result<()> {
+    sqlx::query(
+        "INSERT INTO ledger_entries (id, transfer_id, environment, account, organization_id,
+                project_id, amount_minor, kind, payout_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+    )
+    .bind(Uuid::now_v7())
+    .bind(transfer)
+    .bind(environment)
+    .bind(account)
+    .bind(organization_id)
+    .bind(project_id)
+    .bind(amount)
+    .bind(kind)
+    .bind(payout_id)
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
+/// Moves `amount` between two of a payee's accounts as one balanced transfer.
+#[allow(clippy::too_many_arguments)]
+async fn shift(
+    conn: &mut PgConnection,
+    environment: Environment,
+    organization_id: Uuid,
+    project_id: Option<Uuid>,
+    from: &str,
+    to: &str,
+    amount: i64,
+    kind: &str,
+    payout_id: Uuid,
+) -> Result<()> {
+    let transfer = Uuid::now_v7();
+    post(
+        conn,
+        transfer,
+        environment,
+        from,
+        organization_id,
+        project_id,
+        -amount,
+        kind,
+        payout_id,
+    )
+    .await?;
+    post(
+        conn,
+        transfer,
+        environment,
+        to,
+        organization_id,
+        project_id,
+        amount,
+        kind,
+        payout_id,
+    )
+    .await
+}
+
+/// Creates a payout and reserves its money. `amount` is the whole available
+/// balance when `None`.
+async fn create(
+    conn: &mut PgConnection,
+    organization_id: Uuid,
+    project_id: Option<Uuid>,
+    environment: Environment,
+    amount: Option<i64>,
+    requested_by: Option<(Uuid, &RequestContext)>,
+) -> Result<Uuid> {
+    // One payee at a time: concurrent requests and the scheduler queue here.
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+        .bind(format!(
+            "payout:{organization_id}:{project_id:?}:{environment}"
+        ))
+        .execute(&mut *conn)
+        .await?;
+    if let Some(reason) = paused_reason(conn, organization_id, environment).await? {
+        return Err(Error::PreconditionFailed(reason));
+    }
+    let open: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM payouts
+                         WHERE organization_id = $1 AND project_id IS NOT DISTINCT FROM $2
+                           AND environment = $3 AND status IN ('queued', 'submitted', 'review'))",
+    )
+    .bind(organization_id)
+    .bind(project_id)
+    .bind(environment)
+    .fetch_one(&mut *conn)
+    .await?;
+    if open {
+        return Err(Error::Conflict(
+            "a payout is already on its way; wait for it to finish".into(),
+        ));
+    }
+    let account: Option<(Uuid, String, String)> = sqlx::query_as(
+        "SELECT id, msisdn, account_name FROM payout_accounts
+          WHERE organization_id = $1 AND project_id IS NOT DISTINCT FROM $2 AND status = 'active'",
+    )
+    .bind(organization_id)
+    .bind(project_id)
+    .fetch_optional(&mut *conn)
+    .await?;
+    let (account_id, msisdn, account_name) = account.ok_or_else(|| {
+        Error::PreconditionFailed("set a payout number before asking for a payout".into())
+    })?;
+    let balance = available(conn, organization_id, project_id, environment).await?;
+    let amount = amount.unwrap_or(balance);
+    let minimum = rules().minimum_payout_minor;
+    if amount < minimum {
+        return Err(Error::validation(
+            "amount_minor",
+            format!("must be at least {}", ugx(minimum)),
+        ));
+    }
+    if amount > balance {
+        return Err(Error::validation(
+            "amount_minor",
+            format!("is more than the available balance of {}", ugx(balance)),
+        ));
+    }
+    let fee = mtn_fee(environment, amount)?;
+    if fee >= amount {
+        return Err(Error::validation(
+            "amount_minor",
+            "is too small to cover MTN's payout fee",
+        ));
+    }
+    let id = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO payouts (id, organization_id, project_id, environment, payout_account_id,
+                msisdn, account_name, amount_minor, mtn_fee_minor, sent_minor, trigger, requested_by)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
+    )
+    .bind(id)
+    .bind(organization_id)
+    .bind(project_id)
+    .bind(environment)
+    .bind(account_id)
+    .bind(&msisdn)
+    .bind(&account_name)
+    .bind(amount)
+    .bind(fee)
+    .bind(amount - fee)
+    .bind(if requested_by.is_some() {
+        PayoutTrigger::Requested
+    } else {
+        PayoutTrigger::Scheduled
+    })
+    .bind(requested_by.map(|(user, _)| user))
+    .execute(&mut *conn)
+    .await?;
+    shift(
+        conn,
+        environment,
+        organization_id,
+        project_id,
+        "payee_available",
+        "payee_in_payout",
+        amount,
+        "payout_reserved",
+        id,
+    )
+    .await?;
+    kivanta_audit::record(
+        &mut *conn,
+        &match requested_by {
+            Some((user, ctx)) => AuditEvent::by_user(user, actions::PAYOUT_REQUESTED).context(ctx),
+            None => AuditEvent::by_system(actions::PAYOUT_SCHEDULED),
+        }
+        .organization(organization_id)
+        .target("payout", id)
+        .metadata(json!({
+            "project_id": project_id,
+            "environment": environment,
+            "amount_minor": amount,
+            "mtn_fee_minor": fee,
+        })),
+    )
+    .await?;
+    Ok(id)
+}
+
+async fn one(pool: &PgPool, id: Uuid) -> Result<Payout> {
+    Ok(
+        sqlx::query_as(&format!("SELECT {COLUMNS} FROM payouts WHERE id = $1"))
+            .bind(id)
+            .fetch_one(pool)
+            .await?,
+    )
+}
+
+/// An owner asks for a payout now.
+pub async fn request(
+    pool: &PgPool,
+    access: &MembershipAccess,
+    project_id: Option<Uuid>,
+    input: RequestPayoutInput,
+    ctx: &RequestContext,
+) -> Result<Payout> {
+    access.require(Permission::PayoutsManage)?;
+    settlement::ensure_payee(pool, access, project_id).await?;
+    let mut tx = pool.begin().await?;
+    let id = create(
+        &mut tx,
+        access.organization_id,
+        project_id,
+        input.environment,
+        input.amount_minor,
+        Some((access.user_id, ctx)),
+    )
+    .await?;
+    tx.commit().await?;
+    one(pool, id).await
+}
+
+/// A payee's payouts, newest first, and whether payouts are paused.
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+pub struct PayoutsOverview {
+    pub payouts: Vec<Payout>,
+    /// Why payouts are paused, per environment; `null` when they are not.
+    pub paused_live: Option<String>,
+    pub paused_sandbox: Option<String>,
+    /// When the next scheduled payout runs.
+    pub next_scheduled_at: DateTime<Utc>,
+}
+
+/// The next daily payout time after `now`.
+pub fn next_scheduled_at(now: DateTime<Utc>) -> DateTime<Utc> {
+    // East Africa Time is UTC+3 all year.
+    let hour = rules().scheduled_payout_hour_eat;
+    let eat = now + Duration::hours(3);
+    let today = eat
+        .date_naive()
+        .and_hms_opt(u32::try_from(hour).unwrap_or(9), 0, 0)
+        .unwrap_or_default()
+        .and_utc()
+        - Duration::hours(3);
+    if today > now {
+        today
+    } else {
+        today + Duration::days(1)
+    }
+}
+
+pub async fn list(
+    pool: &PgPool,
+    access: &MembershipAccess,
+    project_id: Option<Uuid>,
+) -> Result<PayoutsOverview> {
+    access.require(Permission::PayoutsRead)?;
+    settlement::ensure_payee(pool, access, project_id).await?;
+    let payouts = sqlx::query_as(&format!(
+        "SELECT {COLUMNS} FROM payouts
+          WHERE organization_id = $1 AND project_id IS NOT DISTINCT FROM $2
+          ORDER BY created_at DESC LIMIT 100"
+    ))
+    .bind(access.organization_id)
+    .bind(project_id)
+    .fetch_all(pool)
+    .await?;
+    let mut conn = pool.acquire().await?;
+    Ok(PayoutsOverview {
+        payouts,
+        paused_live: paused_reason(&mut conn, access.organization_id, Environment::Live).await?,
+        paused_sandbox: paused_reason(&mut conn, access.organization_id, Environment::Sandbox)
+            .await?,
+        next_scheduled_at: next_scheduled_at(Utc::now()),
+    })
+}
+
+// ---- Worker -------------------------------------------------------------------------
+
+/// Worker job: once a day after `scheduled_payout_hour_eat`, queues a payout of
+/// the whole available balance for every payee with a payout number, at least
+/// the minimum available, and nothing paused or already on its way. Safe to
+/// run often: a payee gets at most one scheduled payout per day.
+pub async fn schedule_due(pool: &PgPool, now: DateTime<Utc>) -> Result<u64> {
+    let eat = now + Duration::hours(3);
+    if i64::from(chrono::Timelike::hour(&eat)) < rules().scheduled_payout_hour_eat {
+        return Ok(0);
+    }
+    let day_start = eat
+        .date_naive()
+        .and_hms_opt(0, 0, 0)
+        .unwrap_or_default()
+        .and_utc()
+        - Duration::hours(3);
+    let candidates: Vec<(Uuid, Option<Uuid>, Environment)> = sqlx::query_as(
+        "SELECT l.organization_id, l.project_id, l.environment
+           FROM ledger_entries l
+           JOIN payout_accounts a ON a.organization_id = l.organization_id
+                AND a.project_id IS NOT DISTINCT FROM l.project_id AND a.status = 'active'
+          WHERE l.account = 'payee_available'
+          GROUP BY l.organization_id, l.project_id, l.environment
+         HAVING SUM(l.amount_minor) >= $1
+            AND NOT EXISTS (SELECT 1 FROM payouts p
+                             WHERE p.organization_id = l.organization_id
+                               AND p.project_id IS NOT DISTINCT FROM l.project_id
+                               AND p.environment = l.environment
+                               AND (p.status IN ('queued', 'submitted', 'review')
+                                    OR (p.trigger = 'scheduled' AND p.created_at >= $2)))",
+    )
+    .bind(rules().minimum_payout_minor)
+    .bind(day_start)
+    .fetch_all(pool)
+    .await?;
+    let mut queued = 0;
+    for (organization_id, project_id, environment) in candidates {
+        let mut tx = pool.begin().await?;
+        match create(
+            &mut tx,
+            organization_id,
+            project_id,
+            environment,
+            None,
+            None,
+        )
+        .await
+        {
+            Ok(_) => {
+                tx.commit().await?;
+                queued += 1;
+            }
+            // Paused, fees not set up for live, or raced with an owner's request:
+            // skipped today, tried again tomorrow.
+            Err(Error::PreconditionFailed(_) | Error::Conflict(_) | Error::Validation(_)) => {}
+            Err(err) => return Err(err),
+        }
+    }
+    Ok(queued)
+}
+
+type Work = (
+    Uuid,
+    Uuid,
+    Option<Uuid>,
+    Environment,
+    PayoutStatus,
+    i32,
+    String,
+    i64,
+);
+
+/// Finishes a payout: moves its money on and records why. Idempotent.
+async fn finish(
+    pool: &PgPool,
+    id: Uuid,
+    status: PayoutStatus,
+    provider_reference: Option<&str>,
+    reason: Option<&str>,
+) -> Result<()> {
+    let mut tx = pool.begin().await?;
+    let row: Option<(Uuid, Option<Uuid>, Environment, i64)> = sqlx::query_as(
+        "UPDATE payouts SET status = $2, provider_reference = COALESCE($3, provider_reference),
+                failure_reason = $4, completed_at = CASE WHEN $2 = 'review' THEN NULL ELSE now() END
+          WHERE id = $1 AND status IN ('queued', 'submitted', 'review') AND status <> $2
+          RETURNING organization_id, project_id, environment, amount_minor",
+    )
+    .bind(id)
+    .bind(status)
+    .bind(provider_reference)
+    .bind(reason)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some((organization_id, project_id, environment, amount)) = row else {
+        return Ok(());
+    };
+    let (to, kind, action) = match status {
+        PayoutStatus::Succeeded => ("payee_paid_out", "payout_paid", actions::PAYOUT_SUCCEEDED),
+        PayoutStatus::Failed => ("payee_available", "payout_returned", actions::PAYOUT_FAILED),
+        _ => ("", "", actions::PAYOUT_NEEDS_REVIEW),
+    };
+    if !to.is_empty() {
+        shift(
+            &mut tx,
+            environment,
+            organization_id,
+            project_id,
+            "payee_in_payout",
+            to,
+            amount,
+            kind,
+            id,
+        )
+        .await?;
+    }
+    kivanta_audit::record(
+        &mut *tx,
+        &AuditEvent::by_system(action)
+            .organization(organization_id)
+            .target("payout", id)
+            .metadata(json!({ "reason": reason })),
+    )
+    .await?;
+    if matches!(status, PayoutStatus::Succeeded | PayoutStatus::Failed) {
+        kivanta_outbox::enqueue(
+            &mut *tx,
+            NewEvent {
+                topic: topics::PAYOUT_FINISHED,
+                aggregate_type: "payout",
+                aggregate_id: id,
+                organization_id: Some(organization_id),
+                payload: json!({ "payout_id": id }),
+            },
+        )
+        .await?;
+    }
+    tx.commit().await?;
+    Ok(())
+}
+
+async fn send(
+    adapter: &dyn PayoutProvider,
+    id: Uuid,
+    msisdn: &str,
+    sent: i64,
+) -> Result<Option<String>> {
+    let payee = Msisdn::parse_ug(msisdn).map_err(Error::internal)?;
+    let request = TransferRequest {
+        reference: id.to_string(),
+        amount: Money::new(sent, Currency::Ugx),
+        payee,
+        note: "Kivanta payout".into(),
+    };
+    match adapter.transfer(&request).await {
+        Ok(_) => Ok(None),
+        // MTN refused it outright: nothing was sent.
+        Err(ProviderError::Rejected { code, .. }) => Ok(Some(code)),
+        // Unknown whether MTN has it: the status check decides.
+        Err(err) => {
+            tracing::warn!(payout_id = %id, error = %err, "payout transfer not confirmed; will check its status");
+            Ok(None)
+        }
+    }
+}
+
+/// What one [`process`] run did.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct ProcessSummary {
+    pub sent: u64,
+    pub succeeded: u64,
+    pub failed: u64,
+    pub review: u64,
+}
+
+/// Worker job: sends queued payouts and follows submitted ones until MTN gives
+/// a final answer. `adapter` returns the payout adapter for an environment.
+pub async fn process(
+    pool: &PgPool,
+    adapter: impl Fn(Environment) -> Option<Arc<dyn PayoutProvider>>,
+) -> Result<ProcessSummary> {
+    let mut summary = ProcessSummary::default();
+    let due: Vec<Work> = sqlx::query_as(
+        "SELECT id, organization_id, project_id, environment, status, attempts, msisdn, sent_minor
+           FROM payouts
+          WHERE status IN ('queued', 'submitted') AND next_attempt_at <= now()
+          ORDER BY next_attempt_at LIMIT 50",
+    )
+    .fetch_all(pool)
+    .await?;
+    for (id, organization_id, _project, environment, status, attempts, msisdn, sent) in due {
+        let Some(adapter) = adapter(environment) else {
+            continue;
+        };
+        // Claim it: only one worker handles a payout at a time. The new
+        // attempt time is the claim; it is committed before MTN is called.
+        let wait = if status == PayoutStatus::Queued {
+            20
+        } else {
+            60 * i64::from(attempts.max(1))
+        };
+        let claimed = sqlx::query(
+            "UPDATE payouts SET next_attempt_at = now() + make_interval(secs => $3)
+              WHERE id = $1 AND status = $2 AND next_attempt_at <= now()",
+        )
+        .bind(id)
+        .bind(status)
+        .bind(wait as f64)
+        .execute(pool)
+        .await?
+        .rows_affected();
+        if claimed == 0 {
+            continue;
+        }
+        if status == PayoutStatus::Queued {
+            let mut conn = pool.acquire().await?;
+            if paused_reason(&mut conn, organization_id, environment)
+                .await?
+                .is_some()
+            {
+                // Stays queued; checked again in ten minutes.
+                sqlx::query("UPDATE payouts SET next_attempt_at = now() + interval '10 minutes' WHERE id = $1")
+                    .bind(id)
+                    .execute(pool)
+                    .await?;
+                continue;
+            }
+            drop(conn);
+            sqlx::query(
+                "UPDATE payouts SET status = 'submitted', attempts = attempts + 1,
+                        submitted_at = now() WHERE id = $1 AND status = 'queued'",
+            )
+            .bind(id)
+            .execute(pool)
+            .await?;
+            match send(adapter.as_ref(), id, &msisdn, sent).await? {
+                Some(code) => {
+                    finish(pool, id, PayoutStatus::Failed, None, Some(&code)).await?;
+                    summary.failed += 1;
+                }
+                None => summary.sent += 1,
+            }
+            continue;
+        }
+        let outcome = match adapter.transfer_status(&id.to_string()).await {
+            Ok(outcome) => outcome,
+            Err(err) => {
+                tracing::warn!(payout_id = %id, error = %err, "payout status check failed; will retry");
+                continue;
+            }
+        };
+        match outcome {
+            ProviderOutcome::Successful { provider_reference } => {
+                finish(
+                    pool,
+                    id,
+                    PayoutStatus::Succeeded,
+                    Some(&provider_reference),
+                    None,
+                )
+                .await?;
+                summary.succeeded += 1;
+            }
+            ProviderOutcome::Failed { reason } => {
+                finish(pool, id, PayoutStatus::Failed, None, Some(&reason)).await?;
+                summary.failed += 1;
+            }
+            ProviderOutcome::Pending => {}
+            // MTN has no record: send again with the same reference, which
+            // MTN refuses if it did receive the first one.
+            ProviderOutcome::Unknown if attempts < MAX_ATTEMPTS => {
+                sqlx::query("UPDATE payouts SET attempts = attempts + 1 WHERE id = $1")
+                    .bind(id)
+                    .execute(pool)
+                    .await?;
+                if let Some(code) = send(adapter.as_ref(), id, &msisdn, sent).await? {
+                    finish(pool, id, PayoutStatus::Failed, None, Some(&code)).await?;
+                    summary.failed += 1;
+                }
+            }
+            ProviderOutcome::Unknown => {
+                finish(
+                    pool,
+                    id,
+                    PayoutStatus::Review,
+                    None,
+                    Some("MTN has no record of the transfer after several tries"),
+                )
+                .await?;
+                summary.review += 1;
+            }
+        }
+    }
+    Ok(summary)
+}
+
+// ---- Emails -------------------------------------------------------------------------
+
+/// Everything the "payout paid / not paid" email needs.
+#[derive(Debug, Clone)]
+pub struct FinishedEmail {
+    pub organization_name: String,
+    pub organization_kind: String,
+    pub project_name: Option<String>,
+    pub environment: Environment,
+    pub status: PayoutStatus,
+    pub number: String,
+    pub account_name: String,
+    pub amount_minor: i64,
+    pub mtn_fee_minor: i64,
+    pub sent_minor: i64,
+    pub provider_reference: Option<String>,
+    /// Active owners: `(email, full name)`.
+    pub recipients: Vec<(String, String)>,
+}
+
+pub async fn finished_email(pool: &PgPool, id: Uuid) -> Result<Option<FinishedEmail>> {
+    type Row = (
+        Uuid,
+        String,
+        String,
+        Option<String>,
+        Environment,
+        PayoutStatus,
+        String,
+        String,
+        i64,
+        i64,
+        i64,
+        Option<String>,
+    );
+    let row: Option<Row> = sqlx::query_as(
+        "SELECT o.id, o.name, o.kind, pr.name, p.environment, p.status,
+                '256*******' || right(p.msisdn, 3), p.account_name,
+                p.amount_minor, p.mtn_fee_minor, p.sent_minor, p.provider_reference
+           FROM payouts p JOIN organizations o ON o.id = p.organization_id
+           LEFT JOIN projects pr ON pr.id = p.project_id
+          WHERE p.id = $1 AND p.status IN ('succeeded', 'failed')",
+    )
+    .bind(id)
+    .fetch_optional(pool)
+    .await?;
+    let Some((
+        org_id,
+        organization_name,
+        organization_kind,
+        project_name,
+        environment,
+        status,
+        number,
+        account_name,
+        amount_minor,
+        mtn_fee_minor,
+        sent_minor,
+        provider_reference,
+    )) = row
+    else {
+        return Ok(None);
+    };
+    let recipients = sqlx::query_as(
+        "SELECT u.email, u.full_name FROM organization_members m
+           JOIN users u ON u.id = m.user_id JOIN roles r ON r.id = m.role_id
+          WHERE m.organization_id = $1 AND m.status = 'active' AND r.key = 'org_owner'",
+    )
+    .bind(org_id)
+    .fetch_all(pool)
+    .await?;
+    Ok(Some(FinishedEmail {
+        organization_name,
+        organization_kind,
+        project_name,
+        environment,
+        status,
+        number,
+        account_name,
+        amount_minor,
+        mtn_fee_minor,
+        sent_minor,
+        provider_reference,
+        recipients,
+    }))
+}
+
+// ---- Control ------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
+pub struct PauseInput {
+    /// Shown to the organisation's owners.
+    pub reason: String,
+}
+
+/// Staff pause an organisation's payouts. Payouts already sent to MTN finish.
+pub async fn pause(
+    pool: &PgPool,
+    staff_id: Uuid,
+    organization_id: Uuid,
+    input: PauseInput,
+    ctx: &RequestContext,
+) -> Result<()> {
+    let reason = input.reason.trim();
+    if reason.is_empty() || reason.chars().count() > 300 {
+        return Err(Error::validation("reason", "must be 1 to 300 characters"));
+    }
+    let mut tx = pool.begin().await?;
+    let updated = sqlx::query(
+        "UPDATE organizations SET payouts_paused_at = now(), payouts_paused_reason = $2,
+                payouts_paused_by = $3 WHERE id = $1 AND deleted_at IS NULL",
+    )
+    .bind(organization_id)
+    .bind(reason)
+    .bind(staff_id)
+    .execute(&mut *tx)
+    .await?
+    .rows_affected();
+    if updated == 0 {
+        return Err(Error::NotFound("organization"));
+    }
+    kivanta_audit::record(
+        &mut *tx,
+        &AuditEvent::by_user(staff_id, actions::PAYOUTS_PAUSED)
+            .organization(organization_id)
+            .target("organization", organization_id)
+            .context(ctx)
+            .metadata(json!({ "reason": reason })),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+pub async fn resume(
+    pool: &PgPool,
+    staff_id: Uuid,
+    organization_id: Uuid,
+    ctx: &RequestContext,
+) -> Result<()> {
+    let mut tx = pool.begin().await?;
+    let updated = sqlx::query(
+        "UPDATE organizations SET payouts_paused_at = NULL, payouts_paused_reason = NULL,
+                payouts_paused_by = NULL WHERE id = $1 AND payouts_paused_at IS NOT NULL",
+    )
+    .bind(organization_id)
+    .execute(&mut *tx)
+    .await?
+    .rows_affected();
+    if updated == 0 {
+        return Err(Error::Conflict("payouts are not paused".into()));
+    }
+    kivanta_audit::record(
+        &mut *tx,
+        &AuditEvent::by_user(staff_id, actions::PAYOUTS_RESUMED)
+            .organization(organization_id)
+            .target("organization", organization_id)
+            .context(ctx),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::TimeZone;
+
+    #[test]
+    fn sandbox_is_free_and_live_needs_fees() {
+        assert_eq!(mtn_fee(Environment::Sandbox, 50_000).expect("fee"), 0);
+        if rules().mtn_payout_fee_tiers_live.is_none() {
+            assert!(mtn_fee(Environment::Live, 50_000).is_err());
+        }
+    }
+
+    #[test]
+    fn schedule_is_daily_in_east_africa_time() {
+        let hour = rules().scheduled_payout_hour_eat;
+        // 05:00 UTC = 08:00 EAT.
+        let before = Utc.with_ymd_and_hms(2026, 12, 18, 5, 0, 0).unwrap();
+        let next = next_scheduled_at(before);
+        assert_eq!(
+            next,
+            Utc.with_ymd_and_hms(2026, 12, 18, 0, 0, 0).unwrap() + Duration::hours(hour - 3)
+        );
+        assert_eq!(next_scheduled_at(next), next + Duration::days(1));
+    }
+}

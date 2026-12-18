@@ -11,7 +11,11 @@ import { KpiRow } from "@/components/kivanta/kpi-row";
 import { PageHeader } from "@/components/kivanta/page-header";
 import { StatusText } from "@/components/kivanta/status-text";
 import { TestDataLabel } from "@/components/kivanta/test-mode";
-import { Amount } from "@/components/kivanta/transaction-status-badge";
+import {
+  Amount,
+  TransactionStatusBadge,
+  type TransactionStatus,
+} from "@/components/kivanta/transaction-status-badge";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import {
   AlertDialog,
@@ -40,6 +44,7 @@ import { formatDateTimeEat } from "@/lib/format";
 type Item = Schemas["SettlementItem"];
 type Balance = Schemas["Balance"];
 type Accounts = Schemas["PayoutAccounts"];
+type Payout = Schemas["Payout"];
 
 /** Balance and payout number for a business (one payee) or a developer
  * project (one payee per project). */
@@ -98,6 +103,12 @@ export function BalanceView({ kind }: { kind: "business" | "developer" }) {
       ) : (
         <>
           <Balances balances={settlement.data.balances} />
+          <Payouts
+            organizationId={organization.id}
+            projectId={projectId}
+            balances={settlement.data.balances}
+            minimum={settlement.data.rules.minimum_payout_minor}
+          />
           <PayoutNumber organizationId={organization.id} projectId={projectId} />
           <Collections items={settlement.data.items} />
           <Rules rules={settlement.data.rules} />
@@ -119,7 +130,15 @@ function Balances({ balances }: { balances: Balance[] }) {
         ? `Next release ${formatDateTimeEat(b.next_available_at)}`
         : "Nothing held",
     },
-    { label: "Paid out", value: <Amount value={b.paid_out_minor} size="display" /> },
+    {
+      label: "Paid out",
+      value: <Amount value={b.paid_out_minor} size="display" />,
+      footnote: b.in_payout_minor ? (
+        <>
+          <Amount value={b.in_payout_minor} /> on its way
+        </>
+      ) : undefined,
+    },
     { label: "Kivanta fees", value: <Amount value={b.fees_minor} size="display" /> },
   ];
   return (
@@ -130,7 +149,12 @@ function Balances({ balances }: { balances: Balance[] }) {
           <KpiRow items={row(live)} />
         </section>
       ) : null}
-      {test && (test.pending_minor || test.available_minor || test.fees_minor) ? (
+      {test &&
+      (test.pending_minor ||
+        test.available_minor ||
+        test.fees_minor ||
+        test.in_payout_minor ||
+        test.paid_out_minor) ? (
         <section className="grid gap-3">
           <div className="flex items-center gap-2">
             <h2 className="text-heading">Test</h2>
@@ -148,6 +172,219 @@ function describe(err: unknown) {
     return err.details.map((d) => d.message).join(" ");
   }
   return err instanceof Error ? err.message : "Something went wrong. Try again.";
+}
+
+const payoutStatus: Record<Payout["status"], TransactionStatus> = {
+  queued: "pending",
+  submitted: "processing",
+  succeeded: "successful",
+  failed: "failed",
+  review: "pending",
+};
+
+function Payouts({
+  organizationId,
+  projectId,
+  balances,
+  minimum,
+}: {
+  organizationId: string;
+  projectId: string | undefined;
+  balances: Balance[];
+  minimum: number;
+}) {
+  const canManage = useCan("payouts.manage");
+  const queryClient = useQueryClient();
+  const key = ["organizations", organizationId, "payouts", projectId ?? null];
+  const params = { path: { organization_id: organizationId }, query: { project_id: projectId } };
+  const payouts = useQuery({
+    queryKey: key,
+    refetchInterval: (q) =>
+      q.state.data?.payouts.some((p) => p.status === "queued" || p.status === "submitted")
+        ? 10_000
+        : 60_000,
+    queryFn: async () =>
+      unwrap(await browserApi.GET("/v1/organizations/{organization_id}/payouts", { params })),
+  });
+  const [asking, setAsking] = useState<Balance | null>(null);
+  const request = useMutation({
+    mutationFn: async (environment: Balance["environment"]) =>
+      unwrap(
+        await browserApi.POST("/v1/organizations/{organization_id}/payouts", {
+          params,
+          body: { environment },
+        }),
+      ),
+    onSuccess: async () => {
+      setAsking(null);
+      toast.success("Payout on its way");
+      await queryClient.invalidateQueries({ queryKey: ["organizations", organizationId] });
+    },
+    onError: (e) => {
+      setAsking(null);
+      toast.error(describe(e));
+    },
+  });
+  const columns = useMemo<ColumnDef<Payout, unknown>[]>(
+    () => [
+      {
+        accessorKey: "created_at",
+        header: "Started",
+        cell: ({ row }) => (
+          <span className="whitespace-nowrap text-muted-foreground">
+            {formatDateTimeEat(row.original.created_at)}
+          </span>
+        ),
+      },
+      {
+        accessorKey: "number",
+        header: "To",
+        cell: ({ row }) => (
+          <div className="grid">
+            <span className="font-mono text-code">{row.original.number}</span>
+            <span className="text-caption text-muted-foreground">{row.original.account_name}</span>
+          </div>
+        ),
+      },
+      {
+        accessorKey: "environment",
+        header: "Environment",
+        cell: ({ row }) => <EnvironmentBadge environment={row.original.environment} />,
+      },
+      {
+        accessorKey: "trigger",
+        header: "How",
+        cell: ({ row }) => (row.original.trigger === "scheduled" ? "Daily" : "Requested"),
+      },
+      {
+        accessorKey: "amount_minor",
+        header: "From balance",
+        meta: { numeric: true },
+        cell: ({ row }) => <Amount value={row.original.amount_minor} />,
+      },
+      {
+        accessorKey: "mtn_fee_minor",
+        header: "MTN fee",
+        meta: { numeric: true },
+        cell: ({ row }) => <Amount value={row.original.mtn_fee_minor} />,
+      },
+      {
+        accessorKey: "sent_minor",
+        header: "Sent",
+        meta: { numeric: true },
+        cell: ({ row }) => <Amount value={row.original.sent_minor} />,
+      },
+      {
+        accessorKey: "status",
+        header: "Status",
+        cell: ({ row }) => (
+          <div className="grid gap-0.5">
+            <TransactionStatusBadge status={payoutStatus[row.original.status]} />
+            {row.original.status === "review" ? (
+              <span className="text-caption text-muted-foreground">Kivanta is checking</span>
+            ) : row.original.status === "failed" && row.original.failure_reason ? (
+              <span className="text-caption text-muted-foreground">
+                {row.original.failure_reason}
+              </span>
+            ) : row.original.provider_reference ? (
+              <span className="font-mono text-caption text-muted-foreground">
+                {row.original.provider_reference}
+              </span>
+            ) : null}
+          </div>
+        ),
+      },
+    ],
+    [],
+  );
+  if (payouts.isPending) return <Skeleton className="h-32" />;
+  if (payouts.isError)
+    return (
+      <Alert variant="destructive">
+        <AlertDescription>{payouts.error.message}</AlertDescription>
+      </Alert>
+    );
+  const data = payouts.data;
+  const open = (env: Balance["environment"]) =>
+    data.payouts.some(
+      (p) =>
+        p.environment === env &&
+        (p.status === "queued" || p.status === "submitted" || p.status === "review"),
+    );
+  const paused = (env: Balance["environment"]) =>
+    env === "live" ? data.paused_live : data.paused_sandbox;
+  const payable = balances.filter(
+    (b) => b.available_minor >= minimum && !open(b.environment) && !paused(b.environment),
+  );
+  return (
+    <section className="grid gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="grid">
+          <h2 className="text-heading">Payouts</h2>
+          <p className="text-ui text-muted-foreground">
+            Available balances of at least <Amount value={minimum} /> are paid out daily; next run{" "}
+            {formatDateTimeEat(data.next_scheduled_at)}.
+          </p>
+        </div>
+        {canManage
+          ? payable.map((b) => (
+              <Button key={b.environment} onClick={() => setAsking(b)}>
+                Pay out {b.environment === "sandbox" ? "test balance " : ""}now
+              </Button>
+            ))
+          : null}
+      </div>
+      {(["live", "sandbox"] as const).map((env) =>
+        paused(env) ? (
+          <Alert key={env}>
+            <AlertTitle>{env === "live" ? "Payouts paused" : "Test payouts paused"}</AlertTitle>
+            <AlertDescription>
+              {paused(env)}. Your balance is safe and is paid out once this is resolved.
+            </AlertDescription>
+          </Alert>
+        ) : null,
+      )}
+      <DataTable
+        columns={columns}
+        data={data.payouts}
+        empty={
+          <Empty className="border border-border">
+            <EmptyHeader>
+              <EmptyTitle>No payouts yet</EmptyTitle>
+              <EmptyDescription>
+                Payouts appear here once your available balance reaches the minimum.
+              </EmptyDescription>
+            </EmptyHeader>
+          </Empty>
+        }
+      />
+      <AlertDialog open={asking !== null} onOpenChange={(o) => (o ? null : setAsking(null))}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Pay out now?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {asking ? (
+                <>
+                  <Amount value={asking.available_minor} /> is sent to your payout number
+                  {asking.environment === "sandbox" ? " in the MTN test environment" : ""}.
+                  MTN&apos;s transfer fee is taken from it.
+                </>
+              ) : null}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={request.isPending}
+              onClick={() => asking && request.mutate(asking.environment)}
+            >
+              Pay out
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </section>
+  );
 }
 
 function PayoutNumber({
@@ -405,8 +642,7 @@ function Rules({ rules }: { rules: Schemas["SettlementRules"] }) {
       during your first {rules.established_after_days} days of collections, then{" "}
       {rules.hold_hours_established} hours. Payouts are at least UGX{" "}
       {rules.minimum_payout_minor.toLocaleString("en-UG")}, and MTN&apos;s transfer fee is taken
-      from each payout. Paying out to your number is being connected to MTN and starts in the next
-      release; until then your available balance stays here.
+      from each payout.
     </p>
   );
 }

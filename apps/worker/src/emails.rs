@@ -267,6 +267,61 @@ pub fn payout_number_changed(
     }
 }
 
+pub struct PayoutFinished<'a> {
+    pub payee: &'a str,
+    pub paid: bool,
+    pub test: bool,
+    pub number: &'a str,
+    pub account_name: &'a str,
+    pub amount: &'a str,
+    pub fee: &'a str,
+    pub sent: &'a str,
+    pub reference: Option<&'a str>,
+}
+
+pub fn payout_finished(to: &Recipient<'_>, c: &PayoutFinished<'_>, link: &str) -> EmailMessage {
+    let first = first_name(to.name);
+    let test = if c.test { " (test)" } else { "" };
+    let (subject, body) = if c.paid {
+        (
+            format!("{} paid out to {}{test}", c.sent, c.number),
+            format!(
+                "{} has been sent to {} (registered to {}) for {}. {} was taken from the balance, including MTN's fee of {}.{}",
+                c.sent,
+                c.number,
+                c.account_name,
+                c.payee,
+                c.amount,
+                c.fee,
+                c.reference
+                    .map(|r| format!(" MTN transaction: {r}."))
+                    .unwrap_or_default()
+            ),
+        )
+    } else {
+        (
+            format!("Payout to {} did not go through{test}", c.number),
+            format!(
+                "MTN did not complete the payout of {} to {} (registered to {}) for {}. The {} is back in the available balance; check the payout number, then ask for a payout again.",
+                c.sent, c.number, c.account_name, c.payee, c.amount
+            ),
+        )
+    };
+    let footer = "You get this email because you own this Kivanta account.";
+    EmailMessage {
+        to: to.email.to_owned(),
+        subject,
+        text_body: format!("Hi {first},\n\n{body}\n\n{link}\n\n{footer}\n"),
+        html_body: Some(layout(
+            &format!("Hi {},", escape(first)),
+            &escape(&body),
+            "View balance",
+            link,
+            footer,
+        )),
+    }
+}
+
 fn first_name(full: &str) -> &str {
     full.split_whitespace().next().unwrap_or("there")
 }

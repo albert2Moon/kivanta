@@ -22,6 +22,7 @@ pub mod invoices;
 pub mod links;
 pub mod overdue;
 pub mod payout_accounts;
+pub mod payouts;
 pub mod provider_credentials;
 pub mod reports;
 pub mod risk;
