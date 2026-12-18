@@ -3,10 +3,12 @@
 
 use axum::{extract::State, http::StatusCode};
 use kivanta_access::PlatformPermission;
+use kivanta_notifications::credits::Bundle;
 use kivanta_payments::{
     control::{
         self, ControlCreditsOverview, ControlEndpoint, ControlPayment, ControlPaymentFilter,
-        FailedDelivery, NotificationsOverview, ProvidersOverview,
+        CreateBundleInput, FailedDelivery, NotificationsOverview, ProvidersOverview,
+        UpdateBundleInput,
     },
     engine::PaymentDetail,
     message_templates::{
@@ -493,5 +495,38 @@ pub async fn preview_message(
     platform(&state, &current, PlatformPermission::OrganizationsRead).await?;
     Ok(Data::new(
         message_templates::preview(&state.db, None, input, &state.config.app_base_url).await?,
+    ))
+}
+
+// ---- Credit bundles -------------------------------------------------------------
+
+/// Add a credit bundle; it goes on sale immediately.
+#[utoipa::path(post, operation_id = "control_create_bundle", path = "/v1/admin/credit-bundles", tag = "admin",
+    security(("session" = [])), request_body = CreateBundleInput,
+    responses((status = 201, body = Data<Bundle>), (status = 409, body = ErrorBody), (status = 422, body = ErrorBody)))]
+pub async fn create_bundle(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Json(input): Json<CreateBundleInput>,
+) -> ApiResult<(StatusCode, Json<Data<Bundle>>)> {
+    platform(&state, &current, PlatformPermission::PricingManage).await?;
+    let row = control::create_bundle(&state.db, current.user.id, input, &current.ctx).await?;
+    Ok((StatusCode::CREATED, Data::new(row)))
+}
+
+/// Change a bundle's credits or price, or take it off sale. Past purchases keep
+/// what they were bought at.
+#[utoipa::path(put, operation_id = "control_update_bundle", path = "/v1/admin/credit-bundles/{code}", tag = "admin",
+    security(("session" = [])), params(("code" = String, Path)), request_body = UpdateBundleInput,
+    responses((status = 200, body = Data<Bundle>), (status = 404, body = ErrorBody), (status = 422, body = ErrorBody)))]
+pub async fn update_bundle(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path(code): Path<String>,
+    Json(input): Json<UpdateBundleInput>,
+) -> ApiResult<Json<Data<Bundle>>> {
+    platform(&state, &current, PlatformPermission::PricingManage).await?;
+    Ok(Data::new(
+        control::update_bundle(&state.db, current.user.id, &code, input, &current.ctx).await?,
     ))
 }

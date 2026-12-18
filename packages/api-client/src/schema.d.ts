@@ -87,6 +87,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/credit-bundles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add a credit bundle; it goes on sale immediately. */
+        post: operations["control_create_bundle"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/credit-bundles/{code}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Change a bundle's credits or price, or take it off sale. Past purchases keep
+         *     what they were bought at.
+         */
+        put: operations["control_update_bundle"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/credits": {
         parameters: {
             query?: never;
@@ -2491,8 +2528,10 @@ export interface components {
         BranchStatusInput: {
             status: components["schemas"]["BranchStatus"];
         };
-        /** @description A fixed pack of credits. Prices come from `config/credit-bundles.json`. */
+        /** @description A fixed pack of credits. Staff set bundles and prices in Control. */
         Bundle: {
+            /** @description On sale. Bundles are turned off rather than deleted. */
+            active: boolean;
             /**
              * Format: int64
              * @description UGX, whole shillings.
@@ -2502,7 +2541,7 @@ export interface components {
             code: string;
             /** Format: int32 */
             credits: number;
-            currency?: string;
+            currency: string;
             kind: components["schemas"]["CreditKind"];
         };
         /** @enum {string} */
@@ -2686,6 +2725,21 @@ export interface components {
         CreateApiKeyInput: {
             environment: components["schemas"]["Environment"];
             name: string;
+        };
+        CreateBundleInput: {
+            /**
+             * Format: int64
+             * @description UGX, 500 to 10,000,000.
+             */
+            amount_minor: number;
+            /** @description Lowercase letters, digits and `_`, e.g. `sms_5000`. Can't be changed later. */
+            code: string;
+            /**
+             * Format: int32
+             * @description 1 to 1,000,000.
+             */
+            credits: number;
+            kind: components["schemas"]["CreditKind"];
         };
         CreateEndpointInput: {
             environment: components["schemas"]["Environment"];
@@ -2988,6 +3042,25 @@ export interface components {
                 name: string;
                 phone?: string | null;
                 status: components["schemas"]["BranchStatus"];
+            };
+        };
+        /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
+        Data_Bundle: {
+            /** @description A fixed pack of credits. Staff set bundles and prices in Control. */
+            data: {
+                /** @description On sale. Bundles are turned off rather than deleted. */
+                active: boolean;
+                /**
+                 * Format: int64
+                 * @description UGX, whole shillings.
+                 */
+                amount_minor: number;
+                /** @description e.g. `sms_500`. */
+                code: string;
+                /** Format: int32 */
+                credits: number;
+                currency: string;
+                kind: components["schemas"]["CreditKind"];
             };
         };
         /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
@@ -5639,6 +5712,14 @@ export interface components {
         TokenInput: {
             token: string;
         };
+        UpdateBundleInput: {
+            /** @description Off: no longer on sale (purchases already started still complete). */
+            active: boolean;
+            /** Format: int64 */
+            amount_minor: number;
+            /** Format: int32 */
+            credits: number;
+        };
         /** @description Fields to change; omitted fields stay as they are. */
         UpdateProfileInput: {
             address?: string | null;
@@ -5955,6 +6036,86 @@ export interface operations {
                 content?: never;
             };
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    control_create_bundle: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateBundleInput"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_Bundle"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    control_update_bundle: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateBundleInput"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_Bundle"];
+                };
+            };
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

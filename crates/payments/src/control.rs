@@ -8,6 +8,7 @@ use kivanta_core::{Error, RequestContext, Result, text_enum};
 use kivanta_projects::Environment;
 use kivanta_providers::ProviderId;
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -581,8 +582,134 @@ pub async fn credits(pool: &PgPool) -> Result<ControlCreditsOverview> {
     .fetch_all(pool)
     .await?;
     Ok(ControlCreditsOverview {
-        bundles: kivanta_notifications::credits::bundles().to_vec(),
+        bundles: kivanta_notifications::credits::bundles(pool, true).await?,
         totals,
         purchases,
     })
+}
+
+// ---- Credit bundles (callers check platform.pricing.manage) ----------------------
+
+#[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
+pub struct CreateBundleInput {
+    /// Lowercase letters, digits and `_`, e.g. `sms_5000`. Can't be changed later.
+    pub code: String,
+    pub kind: kivanta_notifications::CreditKind,
+    /// 1 to 1,000,000.
+    pub credits: i32,
+    /// UGX, 500 to 10,000,000.
+    pub amount_minor: i64,
+}
+
+#[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
+pub struct UpdateBundleInput {
+    pub credits: i32,
+    pub amount_minor: i64,
+    /// Off: no longer on sale (purchases already started still complete).
+    pub active: bool,
+}
+
+fn check_bundle(credits: i32, amount_minor: i64) -> Result<()> {
+    if !(1..=1_000_000).contains(&credits) {
+        return Err(Error::validation("credits", "must be 1 to 1,000,000"));
+    }
+    if !(500..=10_000_000).contains(&amount_minor) {
+        return Err(Error::validation(
+            "amount_minor",
+            "must be UGX 500 to 10,000,000",
+        ));
+    }
+    Ok(())
+}
+
+pub async fn create_bundle(
+    pool: &PgPool,
+    staff_id: Uuid,
+    input: CreateBundleInput,
+    ctx: &RequestContext,
+) -> Result<kivanta_notifications::credits::Bundle> {
+    let code = input.code.trim().to_lowercase();
+    let valid = code.len() >= 2
+        && code.len() <= 40
+        && code.starts_with(|c: char| c.is_ascii_lowercase())
+        && code
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
+    if !valid {
+        return Err(Error::validation(
+            "code",
+            "use 2-40 lowercase letters, digits or _, starting with a letter",
+        ));
+    }
+    check_bundle(input.credits, input.amount_minor)?;
+    let mut tx = pool.begin().await?;
+    let row: Option<kivanta_notifications::credits::Bundle> = sqlx::query_as(
+        "INSERT INTO credit_bundles (code, kind, credits, amount_minor, updated_by)
+         VALUES ($1, $2, $3, $4, $5) ON CONFLICT (code) DO NOTHING
+         RETURNING code, kind, credits, amount_minor, currency, active",
+    )
+    .bind(&code)
+    .bind(input.kind)
+    .bind(input.credits)
+    .bind(input.amount_minor)
+    .bind(staff_id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let row =
+        row.ok_or_else(|| Error::Conflict("a bundle with this code already exists".into()))?;
+    kivanta_audit::record(
+        &mut *tx,
+        &AuditEvent::by_user(staff_id, actions::CREDIT_BUNDLE_CREATED)
+            .context(ctx)
+            .metadata(json!({
+                "code": row.code, "kind": row.kind, "credits": row.credits,
+                "amount_minor": row.amount_minor,
+            })),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(row)
+}
+
+pub async fn update_bundle(
+    pool: &PgPool,
+    staff_id: Uuid,
+    code: &str,
+    input: UpdateBundleInput,
+    ctx: &RequestContext,
+) -> Result<kivanta_notifications::credits::Bundle> {
+    check_bundle(input.credits, input.amount_minor)?;
+    let mut tx = pool.begin().await?;
+    let before: kivanta_notifications::credits::Bundle = sqlx::query_as(
+        "SELECT code, kind, credits, amount_minor, currency, active
+           FROM credit_bundles WHERE code = $1 FOR UPDATE",
+    )
+    .bind(code)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(Error::NotFound("bundle"))?;
+    let after: kivanta_notifications::credits::Bundle = sqlx::query_as(
+        "UPDATE credit_bundles SET credits = $2, amount_minor = $3, active = $4, updated_by = $5
+          WHERE code = $1 RETURNING code, kind, credits, amount_minor, currency, active",
+    )
+    .bind(code)
+    .bind(input.credits)
+    .bind(input.amount_minor)
+    .bind(input.active)
+    .bind(staff_id)
+    .fetch_one(&mut *tx)
+    .await?;
+    kivanta_audit::record(
+        &mut *tx,
+        &AuditEvent::by_user(staff_id, actions::CREDIT_BUNDLE_UPDATED)
+            .context(ctx)
+            .metadata(json!({
+                "code": code,
+                "before": { "credits": before.credits, "amount_minor": before.amount_minor, "active": before.active },
+                "after": { "credits": after.credits, "amount_minor": after.amount_minor, "active": after.active },
+            })),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(after)
 }

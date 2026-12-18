@@ -110,6 +110,8 @@ use crate::routes;
         routes::control::delete_message_template,
         routes::control::create_message_template,
         routes::control::preview_message,
+        routes::control::create_bundle,
+        routes::control::update_bundle,
         routes::control::credits,
         routes::control::risk,
         routes::control::risk_review,

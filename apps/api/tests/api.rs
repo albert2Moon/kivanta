@@ -6906,3 +6906,113 @@ async fn kivanta_default_templates_and_previews(pool: PgPool) {
         "{body}"
     );
 }
+
+#[sqlx::test(migrator = "kivanta_database::MIGRATOR")]
+async fn control_sets_bundle_prices(pool: PgPool) {
+    let app = app(pool.clone());
+    let (owner, org) = business(&app, "shop@example.com", "Shop").await;
+    let admin = staff(&app, &pool, "admin@example.com", "platform_super_admin").await;
+    let support = staff(&app, &pool, "support@example.com", "platform_support").await;
+    let base = format!("/v1/organizations/{org}");
+    let on_sale = || async {
+        let (_, body) = call(
+            &app,
+            Method::GET,
+            &format!("{base}/credits"),
+            Some(&owner),
+            None,
+        )
+        .await;
+        body["data"]["bundles"].as_array().expect("bundles").clone()
+    };
+    let sms_100 = |list: &[Value]| list.iter().find(|b| b["code"] == "sms_100").cloned();
+    assert_eq!(
+        sms_100(&on_sale().await).expect("seeded")["amount_minor"],
+        5000
+    );
+
+    let change = json!({ "credits": 100, "amount_minor": 6000, "active": true });
+    let (status, _) = call(
+        &app,
+        Method::PUT,
+        "/v1/admin/credit-bundles/sms_100",
+        Some(&support),
+        Some(change.clone()),
+    )
+    .await;
+    assert_ne!(status, StatusCode::OK, "support can't set prices");
+    let (status, _) = call(
+        &app,
+        Method::PUT,
+        "/v1/admin/credit-bundles/sms_100",
+        Some(&admin),
+        Some(json!({ "credits": 100, "amount_minor": 10, "active": true })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let (status, body) = call(
+        &app,
+        Method::PUT,
+        "/v1/admin/credit-bundles/sms_100",
+        Some(&admin),
+        Some(change),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        sms_100(&on_sale().await).expect("listed")["amount_minor"],
+        6000
+    );
+
+    // Off sale: hidden from businesses and refused when bought; still in Control.
+    let (status, _) = call(
+        &app,
+        Method::PUT,
+        "/v1/admin/credit-bundles/sms_100",
+        Some(&admin),
+        Some(json!({ "credits": 100, "amount_minor": 6000, "active": false })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(sms_100(&on_sale().await).is_none());
+    let (status, _) = buy_bundle(
+        &app,
+        &owner,
+        &base,
+        "k-1",
+        json!({ "bundle": "sms_100", "phone": "0772123456" }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let (_, body) = call(&app, Method::GET, "/v1/admin/credits", Some(&admin), None).await;
+    let all = body["data"]["bundles"].as_array().expect("bundles").clone();
+    assert_eq!(sms_100(&all).expect("kept")["active"], false);
+
+    // New bundle; codes are unique.
+    let new = json!({ "code": "sms_5000", "kind": "sms", "credits": 5000, "amount_minor": 180000 });
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        "/v1/admin/credit-bundles",
+        Some(&admin),
+        Some(new.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        "/v1/admin/credit-bundles",
+        Some(&admin),
+        Some(new),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert!(on_sale().await.iter().any(|b| b["code"] == "sms_5000"));
+    let audited: Value = sqlx::query_scalar("SELECT metadata FROM audit_logs WHERE action = 'credit_bundle.updated' ORDER BY occurred_at LIMIT 1")
+        .fetch_one(&pool)
+        .await
+        .expect("audit");
+    assert_eq!(audited["before"]["amount_minor"], 5000);
+    assert_eq!(audited["after"]["amount_minor"], 6000);
+}

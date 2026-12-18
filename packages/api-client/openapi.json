@@ -276,6 +276,128 @@
         ]
       }
     },
+    "/v1/admin/credit-bundles": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Add a credit bundle; it goes on sale immediately.",
+        "operationId": "control_create_bundle",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateBundleInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_Bundle"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/v1/admin/credit-bundles/{code}": {
+      "put": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Change a bundle's credits or price, or take it off sale. Past purchases keep\nwhat they were bought at.",
+        "operationId": "control_update_bundle",
+        "parameters": [
+          {
+            "name": "code",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateBundleInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_Bundle"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/v1/admin/credits": {
       "get": {
         "tags": [
@@ -9768,14 +9890,20 @@
       },
       "Bundle": {
         "type": "object",
-        "description": "A fixed pack of credits. Prices come from `config/credit-bundles.json`.",
+        "description": "A fixed pack of credits. Staff set bundles and prices in Control.",
         "required": [
           "code",
           "kind",
           "credits",
-          "amount_minor"
+          "amount_minor",
+          "currency",
+          "active"
         ],
         "properties": {
+          "active": {
+            "type": "boolean",
+            "description": "On sale. Bundles are turned off rather than deleted."
+          },
           "amount_minor": {
             "type": "integer",
             "format": "int64",
@@ -10383,6 +10511,34 @@
           },
           "name": {
             "type": "string"
+          }
+        }
+      },
+      "CreateBundleInput": {
+        "type": "object",
+        "required": [
+          "code",
+          "kind",
+          "credits",
+          "amount_minor"
+        ],
+        "properties": {
+          "amount_minor": {
+            "type": "integer",
+            "format": "int64",
+            "description": "UGX, 500 to 10,000,000."
+          },
+          "code": {
+            "type": "string",
+            "description": "Lowercase letters, digits and `_`, e.g. `sms_5000`. Can't be changed later."
+          },
+          "credits": {
+            "type": "integer",
+            "format": "int32",
+            "description": "1 to 1,000,000."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/CreditKind"
           }
         }
       },
@@ -11272,6 +11428,52 @@
               },
               "status": {
                 "$ref": "#/components/schemas/BranchStatus"
+              }
+            }
+          }
+        }
+      },
+      "Data_Bundle": {
+        "type": "object",
+        "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "description": "A fixed pack of credits. Staff set bundles and prices in Control.",
+            "required": [
+              "code",
+              "kind",
+              "credits",
+              "amount_minor",
+              "currency",
+              "active"
+            ],
+            "properties": {
+              "active": {
+                "type": "boolean",
+                "description": "On sale. Bundles are turned off rather than deleted."
+              },
+              "amount_minor": {
+                "type": "integer",
+                "format": "int64",
+                "description": "UGX, whole shillings."
+              },
+              "code": {
+                "type": "string",
+                "description": "e.g. `sms_500`."
+              },
+              "credits": {
+                "type": "integer",
+                "format": "int32"
+              },
+              "currency": {
+                "type": "string"
+              },
+              "kind": {
+                "$ref": "#/components/schemas/CreditKind"
               }
             }
           }
@@ -19555,6 +19757,28 @@
         "properties": {
           "token": {
             "type": "string"
+          }
+        }
+      },
+      "UpdateBundleInput": {
+        "type": "object",
+        "required": [
+          "credits",
+          "amount_minor",
+          "active"
+        ],
+        "properties": {
+          "active": {
+            "type": "boolean",
+            "description": "Off: no longer on sale (purchases already started still complete)."
+          },
+          "amount_minor": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "credits": {
+            "type": "integer",
+            "format": "int32"
           }
         }
       },

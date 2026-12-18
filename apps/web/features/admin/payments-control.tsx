@@ -29,6 +29,7 @@ import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
+import { BundlesEditor } from "@/features/admin/bundles-control";
 import { EnvironmentBadge } from "@/features/organizations/status";
 import { PaymentDetailSheet, badgeStatus } from "@/features/payments/transactions-view";
 import { ConnectionActions } from "@/features/admin/provider-credentials";
@@ -756,20 +757,10 @@ export function CreditsControl() {
         />
       </Section>
       <Section
-        title="Bundles on sale"
-        description="Prices come from config/credit-bundles.json and change with a new release. They are placeholders until set before launch."
+        title="Bundles"
+        description="What organisations can buy. Prices are placeholders until set before launch; super admins can change them here."
       >
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
-          {bundles.map((b) => (
-            <div key={b.code} className="grid gap-1 rounded-lg border border-border bg-card p-4">
-              <span className="font-mono text-code text-muted-foreground">{b.code}</span>
-              <span className="text-ui font-medium">
-                {b.credits.toLocaleString("en-UG")} {b.kind === "sms" ? "SMS" : "email"}
-              </span>
-              <Amount value={b.amount_minor} />
-            </div>
-          ))}
-        </div>
+        <BundlesEditor bundles={bundles} />
       </Section>
       <Section title="Recent purchases" description="Live and test.">
         <DataTable

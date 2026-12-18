@@ -5,8 +5,6 @@
 //! transaction. A debit only succeeds while the balance covers it, so a balance
 //! can never go below zero, however many messages are sent at once.
 
-use std::sync::OnceLock;
-
 use chrono::{DateTime, Utc};
 use kivanta_core::{Error, Result};
 use kivanta_projects::Environment;
@@ -16,8 +14,8 @@ use uuid::Uuid;
 
 use crate::CreditKind;
 
-/// A fixed pack of credits. Prices come from `config/credit-bundles.json`.
-#[derive(Debug, Clone, Serialize, Deserialize, utoipa::ToSchema)]
+/// A fixed pack of credits. Staff set bundles and prices in Control.
+#[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow, utoipa::ToSchema)]
 pub struct Bundle {
     /// e.g. `sms_500`.
     pub code: String,
@@ -25,32 +23,33 @@ pub struct Bundle {
     pub credits: i32,
     /// UGX, whole shillings.
     pub amount_minor: i64,
-    #[serde(default = "ugx")]
     pub currency: String,
+    /// On sale. Bundles are turned off rather than deleted.
+    pub active: bool,
 }
 
-fn ugx() -> String {
-    "UGX".into()
+const BUNDLE_COLUMNS: &str = "code, kind, credits, amount_minor, currency, active";
+
+/// The bundles on sale (or, with `include_inactive`, all of them), SMS first,
+/// cheapest first.
+pub async fn bundles(pool: &PgPool, include_inactive: bool) -> Result<Vec<Bundle>> {
+    Ok(sqlx::query_as(&format!(
+        "SELECT {BUNDLE_COLUMNS} FROM credit_bundles WHERE active OR $1
+          ORDER BY kind DESC, amount_minor, code"
+    ))
+    .bind(include_inactive)
+    .fetch_all(pool)
+    .await?)
 }
 
-#[derive(Deserialize)]
-struct BundleFile {
-    bundles: Vec<Bundle>,
-}
-
-/// The bundles on sale. The file is checked when the binary is built and tested.
-pub fn bundles() -> &'static [Bundle] {
-    static BUNDLES: OnceLock<Vec<Bundle>> = OnceLock::new();
-    BUNDLES.get_or_init(|| {
-        let file: BundleFile =
-            serde_json::from_str(include_str!("../../../config/credit-bundles.json"))
-                .expect("config/credit-bundles.json is invalid");
-        file.bundles
-    })
-}
-
-pub fn bundle(code: &str) -> Option<&'static Bundle> {
-    bundles().iter().find(|b| b.code == code)
+/// A bundle that is on sale.
+pub async fn bundle(pool: &PgPool, code: &str) -> Result<Option<Bundle>> {
+    Ok(sqlx::query_as(&format!(
+        "SELECT {BUNDLE_COLUMNS} FROM credit_bundles WHERE code = $1 AND active"
+    ))
+    .bind(code)
+    .fetch_optional(pool)
+    .await?)
 }
 
 /// The environment an organisation's credits and dashboard messages use: test
@@ -332,20 +331,4 @@ pub async fn transactions(
     .bind(environment)
     .fetch_all(pool)
     .await?)
-}
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn bundle_file_is_valid() {
-        let bundles = super::bundles();
-        assert!(!bundles.is_empty());
-        for b in bundles {
-            assert!(b.credits > 0 && b.amount_minor > 0, "{}", b.code);
-            assert_eq!(b.currency, "UGX");
-        }
-        let mut codes: Vec<_> = bundles.iter().map(|b| &b.code).collect();
-        codes.dedup();
-        assert_eq!(codes.len(), bundles.len(), "bundle codes must be unique");
-    }
 }

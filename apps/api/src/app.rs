@@ -398,6 +398,8 @@ pub fn build_router(state: AppState) -> Router {
             get(control::message_templates).post(control::create_message_template),
         )
         .route("/admin/message-previews", post(control::preview_message))
+        .route("/admin/credit-bundles", post(control::create_bundle))
+        .route("/admin/credit-bundles/{code}", put(control::update_bundle))
         .route(
             "/admin/message-templates/{template_id}",
             put(control::update_message_template).delete(control::delete_message_template),

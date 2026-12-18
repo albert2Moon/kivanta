@@ -36,7 +36,7 @@ pub async fn overview(pool: &PgPool, access: &MembershipAccess) -> Result<Credit
     let environment = credits::organization_environment(pool, access.organization_id).await?;
     Ok(CreditsOverview {
         balances: credits::balances(pool, access.organization_id, environment).await?,
-        bundles: credits::bundles().to_vec(),
+        bundles: credits::bundles(pool, false).await?,
     })
 }
 
@@ -85,7 +85,8 @@ pub async fn buy(
     ctx: &RequestContext,
 ) -> Result<(CreditPurchase, bool)> {
     access.require(Permission::CreditsManage)?;
-    let bundle = credits::bundle(&input.bundle)
+    let bundle = credits::bundle(pool, &input.bundle)
+        .await?
         .ok_or_else(|| Error::validation("bundle", "choose one of the bundles on sale"))?;
     let environment = credits::organization_environment(pool, access.organization_id).await?;
     let origin = Origin {
