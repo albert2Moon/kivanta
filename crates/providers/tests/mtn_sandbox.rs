@@ -58,3 +58,44 @@ async fn sandbox_request_to_pay_round_trip() {
         ProviderOutcome::Successful { .. }
     ));
 }
+
+#[tokio::test]
+#[ignore = "calls the real MTN sandbox"]
+async fn sandbox_disbursement_transfer_round_trip() {
+    use kivanta_providers::{PayoutProvider, TransferRequest};
+
+    dotenvy::dotenv().ok();
+    let config =
+        MtnMomoConfig::disbursement_from_env().expect("MTN_MOMO_DISBURSEMENT_* not set in .env");
+    assert_eq!(
+        config.target_environment, "sandbox",
+        "never run this against live"
+    );
+    let adapter = MtnMomoAdapter::disbursement(config);
+    adapter.balance().await.expect("balance");
+
+    let reference = Uuid::new_v4().to_string();
+    let request = TransferRequest {
+        reference: reference.clone(),
+        amount: Money::new(10_000, Currency::Ugx),
+        payee: Msisdn::parse_ug("0772123456").expect("phone"),
+        note: "Kivanta sandbox payout".into(),
+    };
+    adapter.transfer(&request).await.expect("accepted");
+    adapter
+        .transfer(&request)
+        .await
+        .expect("retry is idempotent");
+    let mut outcome = ProviderOutcome::Unknown;
+    for _ in 0..15 {
+        outcome = adapter.transfer_status(&reference).await.expect("status");
+        if !matches!(outcome, ProviderOutcome::Pending | ProviderOutcome::Unknown) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_secs(2)).await;
+    }
+    assert!(
+        matches!(outcome, ProviderOutcome::Successful { .. }),
+        "{outcome:?}"
+    );
+}

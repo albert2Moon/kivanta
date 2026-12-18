@@ -21,7 +21,10 @@ use kivanta_notifications::{
     africastalking::{self, AfricasTalkingConfig, AfricasTalkingSms},
 };
 use kivanta_projects::Environment;
-use kivanta_providers::adapters::mtn::{self, MtnMomoAdapter, MtnMomoConfig};
+use kivanta_providers::{
+    PayoutProvider,
+    adapters::mtn::{self, MtnMomoAdapter, MtnMomoConfig},
+};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 use sqlx::PgPool;
@@ -33,6 +36,8 @@ text_enum! {
     /// Providers whose credentials can be managed from Control.
     pub enum CredentialProvider {
         MtnMomoUg => "mtn_momo_ug",
+        /// MTN's Disbursement product, used for payouts. Separate keys from Collection.
+        MtnMomoDisbursementUg => "mtn_momo_disbursement_ug",
         AfricasTalking => "africastalking",
     }
 }
@@ -169,6 +174,8 @@ fn at_config(s: AtSettings, k: AtSecrets) -> AfricasTalkingConfig {
 pub struct ProviderConfigs {
     pub mtn_sandbox: Option<MtnMomoConfig>,
     pub mtn_live: Option<MtnMomoConfig>,
+    pub payouts_sandbox: Option<MtnMomoConfig>,
+    pub payouts_live: Option<MtnMomoConfig>,
     pub sms_sandbox: Option<AfricasTalkingConfig>,
     pub sms_live: Option<AfricasTalkingConfig>,
 }
@@ -182,6 +189,13 @@ impl ProviderConfigs {
                 out.mtn_sandbox = Some(c);
             } else {
                 out.mtn_live = Some(c);
+            }
+        }
+        if let Some(c) = MtnMomoConfig::disbursement_from_env() {
+            if c.target_environment == "sandbox" {
+                out.payouts_sandbox = Some(c);
+            } else {
+                out.payouts_live = Some(c);
             }
         }
         if let Some(c) = AfricasTalkingConfig::from_env() {
@@ -198,6 +212,13 @@ impl ProviderConfigs {
         match environment {
             Environment::Sandbox => self.mtn_sandbox.as_ref(),
             Environment::Live => self.mtn_live.as_ref(),
+        }
+    }
+
+    pub fn payouts(&self, environment: Environment) -> Option<&MtnMomoConfig> {
+        match environment {
+            Environment::Sandbox => self.payouts_sandbox.as_ref(),
+            Environment::Live => self.payouts_live.as_ref(),
         }
     }
 
@@ -223,7 +244,7 @@ pub async fn load(pool: &PgPool, key: &SecretsKey) -> Result<ProviderConfigs> {
     .await?;
     for (provider, environment, settings, sealed) in rows {
         match provider {
-            CredentialProvider::MtnMomoUg => {
+            CredentialProvider::MtnMomoUg | CredentialProvider::MtnMomoDisbursementUg => {
                 let config = serde_json::from_value::<MtnSettings>(settings)
                     .map_err(Error::internal)
                     .and_then(|s| {
@@ -233,9 +254,13 @@ pub async fn load(pool: &PgPool, key: &SecretsKey) -> Result<ProviderConfigs> {
                 if let Err(err) = &config {
                     tracing::error!(error = ?err, %environment, "stored MTN credentials could not be read; check SECRETS_ENCRYPTION_KEY");
                 }
-                let slot = match environment {
-                    Environment::Sandbox => &mut configs.mtn_sandbox,
-                    Environment::Live => &mut configs.mtn_live,
+                let slot = match (provider, environment) {
+                    (CredentialProvider::MtnMomoUg, Environment::Sandbox) => {
+                        &mut configs.mtn_sandbox
+                    }
+                    (CredentialProvider::MtnMomoUg, Environment::Live) => &mut configs.mtn_live,
+                    (_, Environment::Sandbox) => &mut configs.payouts_sandbox,
+                    (_, Environment::Live) => &mut configs.payouts_live,
                 };
                 *slot = config.ok();
             }
@@ -279,6 +304,18 @@ pub struct Snapshot {
     pub payments: Arc<Providers>,
     pub sms_sandbox: Option<Arc<dyn SmsSender>>,
     pub sms_live: Option<Arc<dyn SmsSender>>,
+    pub payouts_sandbox: Option<Arc<dyn PayoutProvider>>,
+    pub payouts_live: Option<Arc<dyn PayoutProvider>>,
+}
+
+impl Snapshot {
+    /// The payout (Disbursement) adapter for an environment, if configured.
+    pub fn payouts(&self, environment: Environment) -> Option<Arc<dyn PayoutProvider>> {
+        match environment {
+            Environment::Sandbox => self.payouts_sandbox.clone(),
+            Environment::Live => self.payouts_live.clone(),
+        }
+    }
 }
 
 impl Snapshot {
@@ -290,12 +327,16 @@ impl Snapshot {
         if let Some(c) = configs.mtn_live {
             payments.register(Environment::Live, Arc::new(MtnMomoAdapter::new(c)));
         }
+        let payout =
+            |c: MtnMomoConfig| Arc::new(MtnMomoAdapter::disbursement(c)) as Arc<dyn PayoutProvider>;
         let sms =
             |c: AfricasTalkingConfig| Arc::new(AfricasTalkingSms::new(c)) as Arc<dyn SmsSender>;
         Self {
             payments: Arc::new(payments),
             sms_sandbox: configs.sms_sandbox.map(sms),
             sms_live: configs.sms_live.map(sms),
+            payouts_sandbox: configs.payouts_sandbox.map(payout),
+            payouts_live: configs.payouts_live.map(payout),
         }
     }
 }
@@ -428,7 +469,7 @@ pub async fn save(
     .await?;
     let mut changed = Vec::new();
     let (settings, sealed) = match provider {
-        CredentialProvider::MtnMomoUg => {
+        CredentialProvider::MtnMomoUg | CredentialProvider::MtnMomoDisbursementUg => {
             not_for(
                 "MTN MoMo",
                 &[
@@ -685,6 +726,22 @@ pub async fn check(
                 .check_credentials()
                 .await
                 .map(|()| "MTN issued an access token.".to_owned())
+                .map_err(|e| e.to_string())
+        }
+        CredentialProvider::MtnMomoDisbursementUg => {
+            let config = configs
+                .payouts(environment)
+                .cloned()
+                .ok_or_else(not_configured)?;
+            MtnMomoAdapter::disbursement(config)
+                .balance()
+                .await
+                .map(|b| {
+                    format!(
+                        "MTN issued an access token. Payout account balance: {} {}.",
+                        b.available, b.currency
+                    )
+                })
                 .map_err(|e| e.to_string())
         }
         CredentialProvider::AfricasTalking => {

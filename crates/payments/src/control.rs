@@ -107,6 +107,9 @@ async fn connections(pool: &PgPool) -> Result<Vec<ProviderConnection>> {
         for environment in [Environment::Sandbox, Environment::Live] {
             let (code, purpose) = match provider {
                 CredentialProvider::MtnMomoUg => ("mtn_momo_ug", "payments"),
+                CredentialProvider::MtnMomoDisbursementUg => {
+                    ("mtn_momo_disbursement_ug", "payouts")
+                }
                 CredentialProvider::AfricasTalking => ("africastalking", "sms"),
             };
             let mut row = plain(code, purpose, false, String::new());
@@ -115,6 +118,9 @@ async fn connections(pool: &PgPool) -> Result<Vec<ProviderConnection>> {
             let env_detail = match provider {
                 CredentialProvider::MtnMomoUg => from_env
                     .mtn(environment)
+                    .map(|c| format!("{} · target {}", host(&c.base_url), c.target_environment)),
+                CredentialProvider::MtnMomoDisbursementUg => from_env
+                    .payouts(environment)
                     .map(|c| format!("{} · target {}", host(&c.base_url), c.target_environment)),
                 CredentialProvider::AfricasTalking => from_env.sms(environment).map(|c| {
                     format!(
@@ -143,15 +149,18 @@ async fn connections(pool: &PgPool) -> Result<Vec<ProviderConnection>> {
                         .map(str::to_owned)
                 };
                 row.detail = match provider {
-                    CredentialProvider::MtnMomoUg => format!(
-                        "{} · target {}",
-                        host(match environment {
-                            Environment::Sandbox =>
-                                kivanta_providers::adapters::mtn::SANDBOX_BASE_URL,
-                            Environment::Live => kivanta_providers::adapters::mtn::LIVE_BASE_URL,
-                        }),
-                        get("target_environment").unwrap_or_default()
-                    ),
+                    CredentialProvider::MtnMomoUg | CredentialProvider::MtnMomoDisbursementUg => {
+                        format!(
+                            "{} · target {}",
+                            host(match environment {
+                                Environment::Sandbox =>
+                                    kivanta_providers::adapters::mtn::SANDBOX_BASE_URL,
+                                Environment::Live =>
+                                    kivanta_providers::adapters::mtn::LIVE_BASE_URL,
+                            }),
+                            get("target_environment").unwrap_or_default()
+                        )
+                    }
                     CredentialProvider::AfricasTalking => format!(
                         "{}{}",
                         match environment {
@@ -497,7 +506,7 @@ pub async fn notifications(pool: &PgPool) -> Result<NotificationsOverview> {
         connections: connections(pool)
             .await?
             .into_iter()
-            .filter(|c| c.purpose != "payments")
+            .filter(|c| c.purpose != "payments" && c.purpose != "payouts")
             .collect(),
     })
 }

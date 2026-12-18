@@ -1,4 +1,16 @@
-//! MTN Mobile Money (MoMo Open API, Collection product).
+//! MTN Mobile Money (MoMo Open API, Collection and Disbursement products).
+//!
+//! Each product has its own subscription key, API user and API key, so one
+//! [`MtnMomoAdapter`] serves one product: [`MtnMomoAdapter::new`] for
+//! Collection, [`MtnMomoAdapter::disbursement`] for Disbursement (payouts).
+//!
+//! Disbursement:
+//! - `transfer` calls `POST /disbursement/v1_0/transfer` with Kivanta's payout
+//!   id as `X-Reference-Id` and `externalId`; `409` means MTN already has it.
+//! - `transfer_status` calls `GET /disbursement/v1_0/transfer/{reference}`.
+//! - `balance` calls `GET /disbursement/v1_0/account/balance`.
+//!
+//! Collection:
 //!
 //! - `request_collection` calls `POST /collection/v1_0/requesttopay`. Kivanta's
 //!   reference (a UUID) is sent as both `X-Reference-Id` and `externalId`, so a
@@ -23,8 +35,9 @@ use tokio::sync::Mutex;
 use uuid::Uuid;
 
 use crate::{
-    AccountHolder, CollectionAccepted, CollectionRequest, MobileMoneyProvider, Msisdn,
-    ProviderError, ProviderId, ProviderOutcome, VerifiedCallback,
+    AccountBalance, AccountHolder, CollectionAccepted, CollectionRequest, MobileMoneyProvider,
+    Msisdn, PayoutProvider, ProviderError, ProviderId, ProviderOutcome, TransferAccepted,
+    TransferRequest, VerifiedCallback,
 };
 
 pub const SANDBOX_BASE_URL: &str = "https://sandbox.momodeveloper.mtn.com";
@@ -72,14 +85,46 @@ impl MtnMomoConfig {
         })
     }
 
+    /// Reads the Disbursement product's `MTN_MOMO_DISBURSEMENT_*` keys; the base
+    /// URL and target environment are shared with Collection.
+    pub fn disbursement_from_env() -> Option<Self> {
+        let var = |k: &str| std::env::var(k).ok().filter(|v| !v.trim().is_empty());
+        Some(Self {
+            base_url: var("MTN_MOMO_BASE_URL").unwrap_or_else(|| SANDBOX_BASE_URL.to_owned()),
+            subscription_key: var("MTN_MOMO_DISBURSEMENT_SUBSCRIPTION_KEY")?,
+            api_user: var("MTN_MOMO_DISBURSEMENT_API_USER")?,
+            api_key: var("MTN_MOMO_DISBURSEMENT_API_KEY")?,
+            target_environment: var("MTN_MOMO_TARGET_ENVIRONMENT")
+                .unwrap_or_else(|| "sandbox".to_owned()),
+            callback_url: None,
+        })
+    }
+
     fn is_sandbox(&self) -> bool {
         self.target_environment == "sandbox"
+    }
+}
+
+/// Which MoMo product an adapter's credentials belong to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MtnProduct {
+    Collection,
+    Disbursement,
+}
+
+impl MtnProduct {
+    fn path(self) -> &'static str {
+        match self {
+            Self::Collection => "collection",
+            Self::Disbursement => "disbursement",
+        }
     }
 }
 
 #[derive(Debug)]
 pub struct MtnMomoAdapter {
     config: MtnMomoConfig,
+    product: MtnProduct,
     http: Client,
     token: Mutex<Option<(String, Instant)>>,
 }
@@ -96,6 +141,13 @@ struct StatusResponse {
     status: String,
     financial_transaction_id: Option<String>,
     reason: Option<serde_json::Value>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct BalanceResponse {
+    available_balance: String,
+    currency: String,
 }
 
 #[derive(Deserialize)]
@@ -148,14 +200,48 @@ fn amount_string(amount_minor: i64, exponent: u32) -> String {
     )
 }
 
+fn outcome(body: StatusResponse, reference: &str) -> ProviderOutcome {
+    match body.status.as_str() {
+        "SUCCESSFUL" => ProviderOutcome::Successful {
+            provider_reference: body
+                .financial_transaction_id
+                .unwrap_or_else(|| reference.to_owned()),
+        },
+        "FAILED" | "REJECTED" | "TIMEOUT" => ProviderOutcome::Failed {
+            reason: match body.reason {
+                Some(serde_json::Value::String(s)) => s,
+                Some(serde_json::Value::Object(o)) => o
+                    .get("code")
+                    .and_then(|c| c.as_str())
+                    .unwrap_or("failed")
+                    .to_owned(),
+                _ => body.status.to_lowercase(),
+            },
+        },
+        "PENDING" | "CREATED" | "ONGOING" => ProviderOutcome::Pending,
+        _ => ProviderOutcome::Unknown,
+    }
+}
+
 impl MtnMomoAdapter {
+    /// An adapter for the Collection product.
     pub fn new(config: MtnMomoConfig) -> Self {
+        Self::for_product(config, MtnProduct::Collection)
+    }
+
+    /// An adapter for the Disbursement product (payouts).
+    pub fn disbursement(config: MtnMomoConfig) -> Self {
+        Self::for_product(config, MtnProduct::Disbursement)
+    }
+
+    fn for_product(config: MtnMomoConfig, product: MtnProduct) -> Self {
         let http = Client::builder()
             .timeout(REQUEST_TIMEOUT)
             .build()
             .unwrap_or_else(|_| Client::new());
         Self {
             config,
+            product,
             http,
             token: Mutex::new(None),
         }
@@ -177,7 +263,7 @@ impl MtnMomoAdapter {
         let basic = STANDARD.encode(format!("{}:{}", self.config.api_user, self.config.api_key));
         let res = self
             .http
-            .post(self.url("/collection/token/"))
+            .post(self.url(&format!("/{}/token/", self.product.path())))
             .header("Authorization", format!("Basic {basic}"))
             .header("Ocp-Apim-Subscription-Key", &self.config.subscription_key)
             .header("Content-Length", "0")
@@ -216,6 +302,17 @@ impl MtnMomoAdapter {
         build(&token).send().await.map_err(transport)
     }
 
+    fn not_this_product(&self, wanted: MtnProduct) -> Option<ProviderError> {
+        (self.product != wanted).then(|| ProviderError::Rejected {
+            code: "wrong_product".into(),
+            message: format!(
+                "these are MTN {} credentials, not {}",
+                self.product.path(),
+                wanted.path()
+            ),
+        })
+    }
+
     async fn rejected(res: reqwest::Response) -> ProviderError {
         let status = res.status();
         if status.is_server_error() {
@@ -241,6 +338,9 @@ impl MobileMoneyProvider for MtnMomoAdapter {
         &self,
         request: &CollectionRequest,
     ) -> Result<CollectionAccepted, ProviderError> {
+        if let Some(e) = self.not_this_product(MtnProduct::Collection) {
+            return Err(e);
+        }
         if Uuid::parse_str(&request.reference).is_err() {
             return Err(ProviderError::Rejected {
                 code: "invalid_reference".into(),
@@ -286,6 +386,9 @@ impl MobileMoneyProvider for MtnMomoAdapter {
     }
 
     async fn collection_status(&self, reference: &str) -> Result<ProviderOutcome, ProviderError> {
+        if let Some(e) = self.not_this_product(MtnProduct::Collection) {
+            return Err(e);
+        }
         let res = self
             .send(|token| {
                 self.http
@@ -302,26 +405,7 @@ impl MobileMoneyProvider for MtnMomoAdapter {
             _ => return Err(Self::rejected(res).await),
         }
         let body: StatusResponse = res.json().await.map_err(transport)?;
-        Ok(match body.status.as_str() {
-            "SUCCESSFUL" => ProviderOutcome::Successful {
-                provider_reference: body
-                    .financial_transaction_id
-                    .unwrap_or_else(|| reference.to_owned()),
-            },
-            "FAILED" | "REJECTED" | "TIMEOUT" => ProviderOutcome::Failed {
-                reason: match body.reason {
-                    Some(serde_json::Value::String(s)) => s,
-                    Some(serde_json::Value::Object(o)) => o
-                        .get("code")
-                        .and_then(|c| c.as_str())
-                        .unwrap_or("failed")
-                        .to_owned(),
-                    _ => body.status.to_lowercase(),
-                },
-            },
-            "PENDING" | "CREATED" | "ONGOING" => ProviderOutcome::Pending,
-            _ => ProviderOutcome::Unknown,
-        })
+        Ok(outcome(body, reference))
     }
 
     async fn account_holder(
@@ -340,7 +424,8 @@ impl MobileMoneyProvider for MtnMomoAdapter {
         };
         let res = self
             .send(get(format!(
-                "/collection/v1_0/accountholder/msisdn/{number}/active"
+                "/{}/v1_0/accountholder/msisdn/{number}/active",
+                self.product.path()
             )))
             .await?;
         match res.status() {
@@ -354,7 +439,8 @@ impl MobileMoneyProvider for MtnMomoAdapter {
         }
         let res = self
             .send(get(format!(
-                "/collection/v1_0/accountholder/msisdn/{number}/basicuserinfo"
+                "/{}/v1_0/accountholder/msisdn/{number}/basicuserinfo",
+                self.product.path()
             )))
             .await?;
         match res.status() {
@@ -398,6 +484,102 @@ impl MobileMoneyProvider for MtnMomoAdapter {
         Ok(VerifiedCallback {
             reference: parsed.external_id,
             outcome: ProviderOutcome::Unknown,
+        })
+    }
+}
+
+#[async_trait]
+impl PayoutProvider for MtnMomoAdapter {
+    fn id(&self) -> ProviderId {
+        ProviderId::MtnMomoUg
+    }
+
+    async fn transfer(&self, request: &TransferRequest) -> Result<TransferAccepted, ProviderError> {
+        if let Some(e) = self.not_this_product(MtnProduct::Disbursement) {
+            return Err(e);
+        }
+        if Uuid::parse_str(&request.reference).is_err() {
+            return Err(ProviderError::Rejected {
+                code: "invalid_reference".into(),
+                message: "MTN references must be UUIDs".into(),
+            });
+        }
+        let currency = if self.config.is_sandbox() {
+            "EUR"
+        } else {
+            request.amount.currency.code()
+        };
+        let note: String = request.note.chars().take(160).collect();
+        let body = json!({
+            "amount": amount_string(request.amount.amount_minor, request.amount.currency.minor_unit_exponent()),
+            "currency": currency,
+            "externalId": request.reference,
+            "payee": { "partyIdType": "MSISDN", "partyId": request.payee.as_str() },
+            "payerMessage": note,
+            "payeeNote": note,
+        });
+        let res = self
+            .send(|token| {
+                self.http
+                    .post(self.url("/disbursement/v1_0/transfer"))
+                    .bearer_auth(token)
+                    .header("X-Reference-Id", &request.reference)
+                    .header("X-Target-Environment", &self.config.target_environment)
+                    .header("Ocp-Apim-Subscription-Key", &self.config.subscription_key)
+                    .json(&body)
+            })
+            .await?;
+        match res.status() {
+            // 409: MTN already has this reference; the transfer was not sent twice.
+            StatusCode::ACCEPTED | StatusCode::CONFLICT => Ok(TransferAccepted {
+                provider_reference: request.reference.clone(),
+            }),
+            _ => Err(Self::rejected(res).await),
+        }
+    }
+
+    async fn transfer_status(&self, reference: &str) -> Result<ProviderOutcome, ProviderError> {
+        if let Some(e) = self.not_this_product(MtnProduct::Disbursement) {
+            return Err(e);
+        }
+        let res = self
+            .send(|token| {
+                self.http
+                    .get(self.url(&format!("/disbursement/v1_0/transfer/{reference}")))
+                    .bearer_auth(token)
+                    .header("X-Target-Environment", &self.config.target_environment)
+                    .header("Ocp-Apim-Subscription-Key", &self.config.subscription_key)
+            })
+            .await?;
+        match res.status() {
+            StatusCode::OK => {}
+            StatusCode::NOT_FOUND => return Ok(ProviderOutcome::Unknown),
+            _ => return Err(Self::rejected(res).await),
+        }
+        let body: StatusResponse = res.json().await.map_err(transport)?;
+        Ok(outcome(body, reference))
+    }
+
+    async fn balance(&self) -> Result<AccountBalance, ProviderError> {
+        if let Some(e) = self.not_this_product(MtnProduct::Disbursement) {
+            return Err(e);
+        }
+        let res = self
+            .send(|token| {
+                self.http
+                    .get(self.url("/disbursement/v1_0/account/balance"))
+                    .bearer_auth(token)
+                    .header("X-Target-Environment", &self.config.target_environment)
+                    .header("Ocp-Apim-Subscription-Key", &self.config.subscription_key)
+            })
+            .await?;
+        if res.status() != StatusCode::OK {
+            return Err(Self::rejected(res).await);
+        }
+        let body: BalanceResponse = res.json().await.map_err(transport)?;
+        Ok(AccountBalance {
+            available: body.available_balance,
+            currency: body.currency,
         })
     }
 }

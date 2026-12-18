@@ -31,13 +31,21 @@ import { Spinner } from "@/components/ui/spinner";
 import { browserApi } from "@/lib/api/browser";
 
 type Connection = Schemas["ProviderConnection"];
-type Provider = "mtn_momo_ug" | "africastalking";
+type Provider = "mtn_momo_ug" | "mtn_momo_disbursement_ug" | "africastalking";
 type Environment = "sandbox" | "live";
 
 const names: Record<Provider, string> = {
   mtn_momo_ug: "MTN MoMo",
+  mtn_momo_disbursement_ug: "MTN MoMo payouts",
   africastalking: "Africa's Talking",
 };
+const isMtn = (p: Provider) => p === "mtn_momo_ug" || p === "mtn_momo_disbursement_ug";
+const usedFor: Record<Provider, string> = {
+  mtn_momo_ug: "payments",
+  mtn_momo_disbursement_ug: "payouts",
+  africastalking: "SMS",
+};
+
 const envName: Record<Environment, string> = { sandbox: "test", live: "live" };
 
 function path(c: Connection) {
@@ -116,9 +124,9 @@ export function ConnectionActions({ connection }: { connection: Connection }) {
             <AlertDialogDescription>
               {names[path(connection).provider]} ({envName[path(connection).environment]}) goes back
               to the server&apos;s environment file. If that has no credentials for it,
-              {path(connection).provider === "mtn_momo_ug"
-                ? " payments in this environment stop working."
-                : " SMS in this environment stops being sent."}
+              {path(connection).provider === "africastalking"
+                ? " SMS in this environment stops being sent."
+                : ` ${usedFor[path(connection).provider]} in this environment stop working.`}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -201,20 +209,19 @@ function CredentialsDialog({
   const save = useMutation({
     mutationFn: async () => {
       const opt = (v: string) => v.trim() || undefined;
-      const body =
-        provider === "mtn_momo_ug"
-          ? {
-              api_user: opt(form.api_user),
-              target_environment: opt(form.target_environment),
-              callback_url: opt(form.callback_url),
-              subscription_key: opt(form.subscription_key),
-              api_key: opt(form.api_key),
-            }
-          : {
-              username: opt(form.username),
-              sender_id: opt(form.sender_id),
-              api_key: opt(form.api_key),
-            };
+      const body = isMtn(provider)
+        ? {
+            api_user: opt(form.api_user),
+            target_environment: opt(form.target_environment),
+            callback_url: opt(form.callback_url),
+            subscription_key: opt(form.subscription_key),
+            api_key: opt(form.api_key),
+          }
+        : {
+            username: opt(form.username),
+            sender_id: opt(form.sender_id),
+            api_key: opt(form.api_key),
+          };
       return unwrap(
         await browserApi.PUT("/v1/admin/providers/{provider}/{environment}/credentials", {
           params: { path: { provider, environment } },
@@ -255,9 +262,8 @@ function CredentialsDialog({
             {names[provider]}: {envName[environment]} credentials
           </DialogTitle>
           <DialogDescription>
-            Used for {envName[environment]} {provider === "mtn_momo_ug" ? "payments" : "SMS"} within
-            seconds, in place of the environment file. Changes are recorded in the audit log,
-            without values.
+            Used for {envName[environment]} {usedFor[provider]} within seconds, in place of the
+            environment file. Changes are recorded in the audit log, without values.
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={submit} noValidate>
@@ -274,7 +280,7 @@ function CredentialsDialog({
                 </AlertDescription>
               </Alert>
             ) : null}
-            {provider === "mtn_momo_ug" ? (
+            {isMtn(provider) ? (
               <>
                 <Field>
                   <FieldLabel htmlFor="cred-user">API user</FieldLabel>
@@ -312,7 +318,10 @@ function CredentialsDialog({
                     placeholder={stored ? "Unchanged" : ""}
                     autoComplete="new-password"
                   />
-                  <FieldDescription>Collection product key. {secretHint}</FieldDescription>
+                  <FieldDescription>
+                    {provider === "mtn_momo_ug" ? "Collection" : "Disbursement"} product key.{" "}
+                    {secretHint}
+                  </FieldDescription>
                 </Field>
                 <Field>
                   <FieldLabel htmlFor="cred-key">API key</FieldLabel>
@@ -326,20 +335,22 @@ function CredentialsDialog({
                   />
                   <FieldDescription>{secretHint}</FieldDescription>
                 </Field>
-                <Field>
-                  <FieldLabel htmlFor="cred-callback">Callback URL (optional)</FieldLabel>
-                  <Input
-                    id="cred-callback"
-                    type="url"
-                    value={form.callback_url}
-                    onChange={set("callback_url")}
-                    placeholder="https://api.example.com/v1/providers/mtn_momo_ug/callback"
-                    autoComplete="off"
-                  />
-                  <FieldDescription>
-                    Optional: Kivanta confirms every payment by asking MTN.
-                  </FieldDescription>
-                </Field>
+                {provider === "mtn_momo_ug" ? (
+                  <Field>
+                    <FieldLabel htmlFor="cred-callback">Callback URL (optional)</FieldLabel>
+                    <Input
+                      id="cred-callback"
+                      type="url"
+                      value={form.callback_url}
+                      onChange={set("callback_url")}
+                      placeholder="https://api.example.com/v1/providers/mtn_momo_ug/callback"
+                      autoComplete="off"
+                    />
+                    <FieldDescription>
+                      Optional: Kivanta confirms every payment by asking MTN.
+                    </FieldDescription>
+                  </Field>
+                ) : null}
               </>
             ) : (
               <>

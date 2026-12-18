@@ -23,6 +23,10 @@ mod router;
 use async_trait::async_trait;
 use kivanta_core::{money::Money, text_enum};
 
+pub use payouts::{AccountBalance, PayoutProvider, TransferAccepted, TransferRequest};
+
+mod payouts;
+
 pub use msisdn::{Msisdn, MsisdnError};
 pub use router::{ProviderRouter, RoutingError};
 

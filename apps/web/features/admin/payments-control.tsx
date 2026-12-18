@@ -49,12 +49,18 @@ async function ensureOk(result: { error?: unknown; response: Response }) {
 
 const providerName: Record<string, string> = {
   mtn_momo_ug: "MTN MoMo",
+  mtn_momo_disbursement_ug: "MTN MoMo payouts",
   airtel_money_ug: "Airtel Money",
   africastalking: "Africa's Talking",
   email: "Email (SMTP)",
 };
 
-const purposeLabel: Record<string, string> = { payments: "Payments", sms: "SMS", email: "Email" };
+const purposeLabel: Record<string, string> = {
+  payments: "Payments",
+  payouts: "Payouts",
+  sms: "SMS",
+  email: "Email",
+};
 
 const percent = (part: number, whole: number) =>
   whole === 0 ? "—" : `${Math.round((part / whole) * 100)}%`;
