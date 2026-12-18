@@ -23,7 +23,10 @@ use kivanta_notifications::{
 use kivanta_projects::Environment;
 use kivanta_providers::{
     PayoutProvider,
-    adapters::mtn::{self, MtnMomoAdapter, MtnMomoConfig},
+    adapters::{
+        airtel::{AirtelMoneyAdapter, AirtelMoneyConfig},
+        mtn::{self, MtnMomoAdapter, MtnMomoConfig},
+    },
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
@@ -178,6 +181,9 @@ pub struct ProviderConfigs {
     pub payouts_live: Option<MtnMomoConfig>,
     pub sms_sandbox: Option<AfricasTalkingConfig>,
     pub sms_live: Option<AfricasTalkingConfig>,
+    /// Airtel Money collections, from the environment file only for now.
+    pub airtel_sandbox: Option<AirtelMoneyConfig>,
+    pub airtel_live: Option<AirtelMoneyConfig>,
 }
 
 impl ProviderConfigs {
@@ -196,6 +202,13 @@ impl ProviderConfigs {
                 out.payouts_sandbox = Some(c);
             } else {
                 out.payouts_live = Some(c);
+            }
+        }
+        if let Some(c) = AirtelMoneyConfig::from_env() {
+            if c.is_sandbox() {
+                out.airtel_sandbox = Some(c);
+            } else {
+                out.airtel_live = Some(c);
             }
         }
         if let Some(c) = AfricasTalkingConfig::from_env() {
@@ -326,6 +339,12 @@ impl Snapshot {
         }
         if let Some(c) = configs.mtn_live {
             payments.register(Environment::Live, Arc::new(MtnMomoAdapter::new(c)));
+        }
+        if let Some(c) = configs.airtel_sandbox {
+            payments.register(Environment::Sandbox, Arc::new(AirtelMoneyAdapter::new(c)));
+        }
+        if let Some(c) = configs.airtel_live {
+            payments.register(Environment::Live, Arc::new(AirtelMoneyAdapter::new(c)));
         }
         let payout =
             |c: MtnMomoConfig| Arc::new(MtnMomoAdapter::disbursement(c)) as Arc<dyn PayoutProvider>;

@@ -50,6 +50,18 @@ Real values are never committed. `.env` files are git-ignored; `.env.example` fi
 | `MTN_MOMO_BASE_URL` | api, worker | `https://sandbox.momodeveloper.mtn.com` | Live base URL comes from MTN |
 | `MTN_MOMO_CALLBACK_URL` | api, worker | unset | Optional. Callbacks are unsigned and only trigger a status query |
 
+## Airtel Money Uganda (payments)
+
+See `docs/providers/airtel.md`. Calls only work from IPs on the Airtel app's Server IP Allowed List.
+
+| Variable | Used by | Default | Notes |
+|---|---|---|---|
+| `AIRTEL_CLIENT_ID` / `AIRTEL_CLIENT_SECRET` | api, worker | unset (adapter off) | From developers.airtel.ug → app → Keys. Secret |
+| `AIRTEL_BASE_URL` | api, worker | `https://openapiuat.airtel.ug` | `https://openapi.airtel.ug` for live |
+| `AIRTEL_DISBURSEMENT_PIN` | api, worker | unset | Disbursement wallet PIN, sent RSA-encrypted. Needed only for transfers. Secret |
+| `AIRTEL_MESSAGE_SIGNING` | api, worker | `false` | `true` only if message signing is on in the app's security settings |
+| `AIRTEL_TEST_MSISDN` | tests | unset | Airtel number for the opt-in sandbox test |
+
 Docker Compose overrides: `POSTGRES_PASSWORD`, `POSTGRES_PORT` (5433), `REDIS_PORT` (6380), `MAILPIT_SMTP_PORT` (1025), `MAILPIT_UI_PORT` (8025), `API_PORT`, `WEB_PORT`.
 
 Email works with any provider that offers SMTP (Resend, Postmark, Amazon SES, Mailgun …); switching providers only changes these variables.

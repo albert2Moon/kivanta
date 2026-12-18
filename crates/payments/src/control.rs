@@ -183,14 +183,36 @@ async fn connections(pool: &PgPool) -> Result<Vec<ProviderConnection>> {
             out.push(row);
         }
     }
-    let mut airtel = plain(
-        "airtel_money_ug",
-        "payments",
-        false,
-        "Not built yet: waiting for Airtel sandbox access".into(),
-    );
-    airtel.environment = None;
-    out.push(airtel);
+    for environment in [Environment::Sandbox, Environment::Live] {
+        let config = match environment {
+            Environment::Sandbox => from_env.airtel_sandbox.as_ref(),
+            Environment::Live => from_env.airtel_live.as_ref(),
+        };
+        let mut airtel = plain(
+            "airtel_money_ug",
+            "payments",
+            config.is_some(),
+            config.map_or_else(
+                || "Not set (environment file only for now)".into(),
+                |c| {
+                    format!(
+                        "{}{}",
+                        host(&c.base_url),
+                        if c.disbursement_pin.is_some() {
+                            " · payout PIN set"
+                        } else {
+                            ""
+                        }
+                    )
+                },
+            ),
+        );
+        airtel.environment = Some(environment);
+        if config.is_some() {
+            airtel.source = Some(CredentialSource::Environment);
+        }
+        out.push(airtel);
+    }
     let transport = std::env::var("EMAIL_TRANSPORT").unwrap_or_else(|_| "log".into());
     let mut email = plain(
         "email",

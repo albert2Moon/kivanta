@@ -5762,7 +5762,8 @@ async fn payouts_reserve_send_and_settle(pool: PgPool) {
 
     // The daily schedule queues one payout per payee per day, after the hour.
     let hour = kivanta_payments::settlement::rules().scheduled_payout_hour_eat;
-    let today = chrono::Utc::now().date_naive();
+    // Today in Kampala (UTC+3), which is already tomorrow after 21:00 UTC.
+    let today = (chrono::Utc::now() + chrono::Duration::hours(3)).date_naive();
     let at =
         |h: i64| today.and_hms_opt(0, 0, 0).expect("t").and_utc() + chrono::Duration::hours(h - 3);
     assert_eq!(
