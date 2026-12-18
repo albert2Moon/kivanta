@@ -1,19 +1,20 @@
-//! Daily reconciliation: is the ledger right, and does MTN agree with it?
+//! Daily reconciliation: is the ledger right, and do MTN and Airtel agree with it?
 //!
-//! Once a day after `RUN_HOUR_EAT`, for each environment with MTN set up, the
+//! Once a day after `RUN_HOUR_EAT`, for each environment with MTN or Airtel set up, the
 //! worker checks the previous East Africa Time day:
 //!
 //! - **Ledger**: every transfer balances; no payee account is negative; money
 //!   held, on its way and paid out in the ledger equals the settlement items and
 //!   payouts behind it.
-//! - **MTN**: every collection and payout Kivanta marked successful that day,
-//!   MTN also reports as successful.
-//! - **Funds** (live only): MTN's Collection and Disbursement balances together
-//!   cover everything Kivanta owes payees. Sandbox balances are not real money.
+//! - **MTN** and **Airtel**: every collection and payout Kivanta marked
+//!   successful that day on that network, the network also reports as successful.
+//! - **Funds** (live only): MTN's Collection and Disbursement balances, plus the
+//!   Airtel Money balance when Airtel is set up, together cover everything
+//!   Kivanta owes payees. Sandbox balances are not real money.
 //!
 //! Any failed check pauses **all** payouts in that environment
 //! (`payout_environment_pauses`) until staff look and resume them. A check that
-//! could not run (MTN unreachable) leaves the run `incomplete`; it is retried
+//! could not run (a network unreachable) leaves the run `incomplete`; it is retried
 //! after [`RETRY_AFTER_MINUTES`] and never pauses payouts by itself.
 
 use std::sync::Arc;
@@ -33,8 +34,8 @@ use uuid::Uuid;
 /// Hour of the day (East Africa Time) after which yesterday is reconciled.
 pub const RUN_HOUR_EAT: u32 = 2;
 pub const RETRY_AFTER_MINUTES: i64 = 30;
-/// Most collections or payouts confirmed with MTN per run.
-const MTN_CHECK_LIMIT: i64 = 2_000;
+/// Most collections or payouts confirmed with each network per run.
+const CHECK_LIMIT: i64 = 2_000;
 
 text_enum! {
     pub enum RunStatus {
@@ -90,10 +91,14 @@ fn equal(key: &str, label: &str, ledger: i64, records: i64, what: &str) -> Check
     }
 }
 
-/// The adapters reconciliation asks MTN through.
-pub struct Mtn {
+/// The adapters reconciliation asks the networks through. `collection` and
+/// `payouts` are MTN's.
+#[derive(Default, Clone)]
+pub struct Networks {
     pub collection: Option<Arc<dyn MobileMoneyProvider>>,
     pub payouts: Option<Arc<dyn PayoutProvider>>,
+    pub airtel_collection: Option<Arc<dyn MobileMoneyProvider>>,
+    pub airtel_payouts: Option<Arc<dyn PayoutProvider>>,
 }
 
 /// The EAT day before `now`, and its bounds in UTC.
@@ -213,8 +218,37 @@ async fn ledger_checks(pool: &PgPool, environment: Environment) -> Result<Vec<Ch
     ])
 }
 
-/// Asks MTN about each id; returns the ones MTN does not report as successful.
-async fn confirm<F, Fut>(ids: &[Uuid], status: F) -> std::result::Result<Vec<String>, String>
+/// Ids of `table` (payments or payouts) on `provider` that succeeded in the window.
+async fn succeeded(
+    pool: &PgPool,
+    table: &str,
+    environment: Environment,
+    provider: &str,
+    start: DateTime<Utc>,
+    end: DateTime<Utc>,
+) -> Result<Vec<Uuid>> {
+    let sql = match table {
+        "payments" => "SELECT id FROM payments WHERE environment = $1 AND status = 'succeeded'
+            AND provider = $2 AND completed_at >= $3 AND completed_at < $4 ORDER BY completed_at LIMIT $5",
+        _ => "SELECT id FROM payouts WHERE environment = $1 AND status = 'succeeded'
+            AND provider = $2 AND completed_at >= $3 AND completed_at < $4 ORDER BY completed_at LIMIT $5",
+    };
+    Ok(sqlx::query_scalar(sql)
+        .bind(environment)
+        .bind(provider)
+        .bind(start)
+        .bind(end)
+        .bind(CHECK_LIMIT)
+        .fetch_all(pool)
+        .await?)
+}
+
+/// Asks the network about each id; returns the ones it does not report as successful.
+async fn confirm<F, Fut>(
+    network: &str,
+    ids: &[Uuid],
+    status: F,
+) -> std::result::Result<Vec<String>, String>
 where
     F: Fn(String) -> Fut,
     Fut: std::future::Future<
@@ -225,14 +259,15 @@ where
     for id in ids {
         match status(id.to_string()).await {
             Ok(ProviderOutcome::Successful { .. }) => {}
-            Ok(other) => disagree.push(format!("{id}: MTN says {other:?}")),
+            Ok(other) => disagree.push(format!("{id}: {network} says {other:?}")),
             Err(e) => return Err(e.to_string()),
         }
     }
     Ok(disagree)
 }
 
-fn mtn_check(
+fn network_check(
+    network: &str,
     key: &str,
     label: &str,
     count: usize,
@@ -244,7 +279,7 @@ fn mtn_check(
             key,
             label,
             CheckOutcome::NotChecked,
-            "MTN is not set up for this environment",
+            format!("{network} is not set up for this environment"),
         );
     }
     match result {
@@ -252,14 +287,14 @@ fn mtn_check(
             key,
             label,
             CheckOutcome::Passed,
-            format!("{count} confirmed by MTN"),
+            format!("{count} confirmed by {network}"),
         ),
         Ok(d) => check(
             key,
             label,
             CheckOutcome::Failed,
             format!(
-                "{} of {count} not successful at MTN: {}",
+                "{} of {count} not successful at {network}: {}",
                 d.len(),
                 d.into_iter().take(5).collect::<Vec<_>>().join("; ")
             ),
@@ -268,27 +303,36 @@ fn mtn_check(
             key,
             label,
             CheckOutcome::NotChecked,
-            format!("MTN could not be reached: {e}"),
+            format!("{network} could not be reached: {e}"),
         ),
     }
 }
 
-/// UGX amount from MTN's balance, or why it can't be used.
-fn ugx(balance: &AccountBalance) -> std::result::Result<i64, String> {
+/// UGX amount from a network's balance, or why it can't be used.
+fn ugx(network: &str, balance: &AccountBalance) -> std::result::Result<i64, String> {
     if balance.currency != "UGX" {
-        return Err(format!("MTN reported {}, not UGX", balance.currency));
+        return Err(format!("{network} reported {}, not UGX", balance.currency));
     }
     balance
         .available
         .split('.')
         .next()
-        .and_then(|w| w.trim().parse::<i64>().ok())
-        .ok_or_else(|| format!("MTN's balance {:?} is not a number", balance.available))
+        .and_then(|w| w.trim().replace(',', "").parse::<i64>().ok())
+        .ok_or_else(|| {
+            format!(
+                "{network}'s balance {:?} is not a number",
+                balance.available
+            )
+        })
 }
 
-async fn funds_check(pool: &PgPool, environment: Environment, mtn: &Mtn) -> Result<Check> {
+async fn funds_check(
+    pool: &PgPool,
+    environment: Environment,
+    networks: &Networks,
+) -> Result<Check> {
     const KEY: &str = "funds_cover";
-    const LABEL: &str = "MTN balances cover what payees are owed";
+    const LABEL: &str = "Network balances cover what payees are owed";
     if environment == Environment::Sandbox {
         return Ok(check(
             KEY,
@@ -305,7 +349,7 @@ async fn funds_check(pool: &PgPool, environment: Environment, mtn: &Mtn) -> Resu
         environment,
     )
     .await?;
-    let (Some(collection), Some(payouts)) = (&mtn.collection, &mtn.payouts) else {
+    let (Some(collection), Some(payouts)) = (&networks.collection, &networks.payouts) else {
         return Ok(check(
             KEY,
             LABEL,
@@ -317,7 +361,7 @@ async fn funds_check(pool: &PgPool, environment: Environment, mtn: &Mtn) -> Resu
         collection.collection_balance().await,
         payouts.balance().await,
     ) {
-        (Ok(c), Ok(d)) => (ugx(&c), ugx(&d)),
+        (Ok(c), Ok(d)) => (ugx("MTN", &c), ugx("MTN", &d)),
         (Err(e), _) | (_, Err(e)) => {
             return Ok(check(
                 KEY,
@@ -327,20 +371,46 @@ async fn funds_check(pool: &PgPool, environment: Environment, mtn: &Mtn) -> Resu
             ));
         }
     };
-    Ok(match balances {
-        (Ok(c), Ok(d)) if c + d >= owed => check(
+    let mtn_held = match balances {
+        (Ok(c), Ok(d)) => c + d,
+        (Err(e), _) | (_, Err(e)) => return Ok(check(KEY, LABEL, CheckOutcome::NotChecked, e)),
+    };
+    let airtel_held = match &networks.airtel_payouts {
+        Some(airtel) => match airtel.balance().await {
+            Ok(b) => match ugx("Airtel", &b) {
+                Ok(v) => Some(v),
+                Err(e) => return Ok(check(KEY, LABEL, CheckOutcome::NotChecked, e)),
+            },
+            Err(e) => {
+                return Ok(check(
+                    KEY,
+                    LABEL,
+                    CheckOutcome::NotChecked,
+                    format!("Airtel could not be reached: {e}"),
+                ));
+            }
+        },
+        None => None,
+    };
+    let held = mtn_held + airtel_held.unwrap_or(0);
+    let parts = match airtel_held {
+        Some(a) => format!("MTN UGX {mtn_held} + Airtel UGX {a}"),
+        None => format!("MTN UGX {mtn_held}"),
+    };
+    Ok(if held >= owed {
+        check(
             KEY,
             LABEL,
             CheckOutcome::Passed,
-            format!("MTN holds UGX {} for UGX {owed} owed", c + d),
-        ),
-        (Ok(c), Ok(d)) => check(
+            format!("Networks hold UGX {held} ({parts}) for UGX {owed} owed"),
+        )
+    } else {
+        check(
             KEY,
             LABEL,
             CheckOutcome::Failed,
-            format!("MTN holds UGX {} but payees are owed UGX {owed}", c + d),
-        ),
-        (Err(e), _) | (_, Err(e)) => check(KEY, LABEL, CheckOutcome::NotChecked, e),
+            format!("Networks hold UGX {held} ({parts}) but payees are owed UGX {owed}"),
+        )
     })
 }
 
@@ -350,68 +420,67 @@ pub async fn run(
     pool: &PgPool,
     environment: Environment,
     now: DateTime<Utc>,
-    mtn: &Mtn,
+    mtn: &Networks,
     triggered_by: Option<(Uuid, &RequestContext)>,
 ) -> Result<ReconciliationRun> {
     let started_at = Utc::now();
     let (day, start, end) = yesterday(now);
     let mut checks = ledger_checks(pool, environment).await?;
 
-    let collections: Vec<Uuid> = sqlx::query_scalar(
-        "SELECT id FROM payments WHERE environment = $1 AND status = 'succeeded'
-            AND provider = 'mtn_momo_ug' AND completed_at >= $2 AND completed_at < $3 ORDER BY completed_at LIMIT $4",
-    )
-    .bind(environment)
-    .bind(start)
-    .bind(end)
-    .bind(MTN_CHECK_LIMIT)
-    .fetch_all(pool)
-    .await?;
-    let result = match &mtn.collection {
-        Some(p) => {
-            confirm(&collections, |id| {
-                let p = p.clone();
-                async move { p.collection_status(&id).await }
-            })
-            .await
+    for (network, provider, collection, payouts) in [
+        ("MTN", "mtn_momo_ug", &mtn.collection, &mtn.payouts),
+        (
+            "Airtel",
+            "airtel_money_ug",
+            &mtn.airtel_collection,
+            &mtn.airtel_payouts,
+        ),
+    ] {
+        let prefix = if network == "MTN" { "" } else { "airtel_" };
+        let collections = succeeded(pool, "payments", environment, provider, start, end).await?;
+        let result = match collection {
+            Some(p) => {
+                confirm(network, &collections, |id| {
+                    let p = p.clone();
+                    async move { p.collection_status(&id).await }
+                })
+                .await
+            }
+            None => Ok(vec![]),
+        };
+        // Airtel's checks appear only once Airtel is set up or has been used.
+        if network == "MTN" || collection.is_some() || !collections.is_empty() {
+            checks.push(network_check(
+                network,
+                &format!("{prefix}collections_confirmed"),
+                &format!("Yesterday's collections are successful at {network}"),
+                collections.len(),
+                result,
+                collection.is_none() && !collections.is_empty(),
+            ));
         }
-        None => Ok(vec![]),
-    };
-    checks.push(mtn_check(
-        "collections_confirmed",
-        "Yesterday's collections are successful at MTN",
-        collections.len(),
-        result,
-        mtn.collection.is_none() && !collections.is_empty(),
-    ));
-
-    let payouts: Vec<Uuid> = sqlx::query_scalar(
-        "SELECT id FROM payouts WHERE environment = $1 AND status = 'succeeded'
-            AND provider = 'mtn_momo_ug' AND completed_at >= $2 AND completed_at < $3 ORDER BY completed_at LIMIT $4",
-    )
-    .bind(environment)
-    .bind(start)
-    .bind(end)
-    .bind(MTN_CHECK_LIMIT)
-    .fetch_all(pool)
-    .await?;
-    let result = match &mtn.payouts {
-        Some(p) => {
-            confirm(&payouts, |id| {
-                let p = p.clone();
-                async move { p.transfer_status(&id).await }
-            })
-            .await
+        let sent = succeeded(pool, "payouts", environment, provider, start, end).await?;
+        let result = match payouts {
+            Some(p) => {
+                confirm(network, &sent, |id| {
+                    let p = p.clone();
+                    async move { p.transfer_status(&id).await }
+                })
+                .await
+            }
+            None => Ok(vec![]),
+        };
+        if network == "MTN" || payouts.is_some() || !sent.is_empty() {
+            checks.push(network_check(
+                network,
+                &format!("{prefix}payouts_confirmed"),
+                &format!("Yesterday's payouts are successful at {network}"),
+                sent.len(),
+                result,
+                payouts.is_none() && !sent.is_empty(),
+            ));
         }
-        None => Ok(vec![]),
-    };
-    checks.push(mtn_check(
-        "payouts_confirmed",
-        "Yesterday's payouts are successful at MTN",
-        payouts.len(),
-        result,
-        mtn.payouts.is_none() && !payouts.is_empty(),
-    ));
+    }
     checks.push(funds_check(pool, environment, mtn).await?);
 
     let status = if checks.iter().any(|c| c.outcome == CheckOutcome::Failed) {
@@ -484,7 +553,7 @@ pub async fn run(
 pub async fn run_due(
     pool: &PgPool,
     now: DateTime<Utc>,
-    mtn: impl Fn(Environment) -> Mtn,
+    mtn: impl Fn(Environment) -> Networks,
 ) -> Result<Vec<ReconciliationRun>> {
     if (now + Duration::hours(3)).hour() < RUN_HOUR_EAT {
         return Ok(vec![]);
@@ -493,7 +562,7 @@ pub async fn run_due(
     let mut out = Vec::new();
     for environment in [Environment::Live, Environment::Sandbox] {
         let adapters = mtn(environment);
-        if adapters.collection.is_none() {
+        if adapters.collection.is_none() && adapters.airtel_collection.is_none() {
             continue;
         }
         let existing: Option<(RunStatus, DateTime<Utc>)> = sqlx::query_as(
@@ -615,13 +684,21 @@ pub async fn resume(
 }
 
 /// The adapters for an environment from the provider registry snapshot.
-pub fn adapters(snapshot: &crate::provider_credentials::Snapshot, environment: Environment) -> Mtn {
-    Mtn {
+pub fn adapters(
+    snapshot: &crate::provider_credentials::Snapshot,
+    environment: Environment,
+) -> Networks {
+    Networks {
         collection: snapshot
             .payments
             .router(environment)
             .provider(ProviderId::MtnMomoUg),
         payouts: snapshot.payouts(environment),
+        airtel_collection: snapshot
+            .payments
+            .router(environment)
+            .provider(ProviderId::AirtelMoneyUg),
+        airtel_payouts: snapshot.payouts_for(environment, ProviderId::AirtelMoneyUg),
     }
 }
 
@@ -659,8 +736,9 @@ mod tests {
             available: a.into(),
             currency: c.into(),
         };
-        assert_eq!(ugx(&b("125000", "UGX")), Ok(125_000));
-        assert_eq!(ugx(&b("125000.00", "UGX")), Ok(125_000));
-        assert!(ugx(&b("10", "EUR")).is_err());
+        assert_eq!(ugx("MTN", &b("125000", "UGX")), Ok(125_000));
+        assert_eq!(ugx("Airtel", &b("37,600.00", "UGX")), Ok(37_600));
+        assert_eq!(ugx("MTN", &b("125000.00", "UGX")), Ok(125_000));
+        assert!(ugx("MTN", &b("10", "EUR")).is_err());
     }
 }

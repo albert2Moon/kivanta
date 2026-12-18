@@ -10,7 +10,7 @@ export default function Page() {
     <div className="grid gap-6">
       <PageHeader
         title="Reconciliation"
-        description="Each day's check of the ledger against itself and against MTN. A mismatch pauses that environment's payouts."
+        description="Each day's check of the ledger against itself and against MTN and Airtel. A mismatch pauses that environment's payouts."
       />
       <ReconciliationControl />
     </div>

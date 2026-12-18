@@ -5816,9 +5816,10 @@ async fn reconciliation_checks_ledger_and_mtn_and_pauses_payouts(pool: PgPool) {
     let fake = std::sync::Arc::new(FakeProvider::default());
     let app = app_with(pool.clone(), fake_providers(&fake));
     let mtn = std::sync::Arc::new(FakePayouts::default());
-    let adapters = || reconciliation::Mtn {
+    let adapters = || reconciliation::Networks {
         collection: Some(fake.clone() as std::sync::Arc<dyn kivanta_providers::MobileMoneyProvider>),
         payouts: Some(mtn.clone() as std::sync::Arc<dyn kivanta_providers::PayoutProvider>),
+        ..Default::default()
     };
     let send = {
         let mtn = mtn.clone();
@@ -6000,10 +6001,7 @@ async fn reconciliation_checks_ledger_and_mtn_and_pauses_payouts(pool: PgPool) {
         |h: i64| day.and_hms_opt(0, 0, 0).expect("t").and_utc() + chrono::Duration::hours(h - 3);
     let only_sandbox = |e: Environment| match e {
         Environment::Sandbox => adapters(),
-        Environment::Live => reconciliation::Mtn {
-            collection: None,
-            payouts: None,
-        },
+        Environment::Live => reconciliation::Networks::default(),
     };
     assert!(
         reconciliation::run_due(&pool, at(1), only_sandbox)
@@ -7701,4 +7699,103 @@ async fn payouts_to_airtel_numbers(pool: PgPool) {
         .expect("process");
     assert_eq!(s, kivanta_payments::payouts::ProcessSummary::default());
     assert!(mtn.transfers.lock().expect("lock").is_empty());
+
+    // Tomorrow's reconciliation asks Airtel about the Airtel payout, not MTN.
+    use kivanta_payments::reconciliation;
+    let tomorrow = chrono::Utc::now() + chrono::Duration::days(1);
+    let networks = reconciliation::Networks {
+        collection: Some(fake.clone() as std::sync::Arc<dyn kivanta_providers::MobileMoneyProvider>),
+        payouts: Some(mtn.clone() as std::sync::Arc<dyn kivanta_providers::PayoutProvider>),
+        airtel_collection: Some(
+            fake.clone() as std::sync::Arc<dyn kivanta_providers::MobileMoneyProvider>
+        ),
+        airtel_payouts: Some(
+            airtel.clone() as std::sync::Arc<dyn kivanta_providers::PayoutProvider>
+        ),
+    };
+    let detail = |run: &reconciliation::ReconciliationRun, key: &str| {
+        let c = run.checks.iter().find(|c| c.key == key).expect(key);
+        (c.outcome, c.detail.clone())
+    };
+    let run = reconciliation::run(&pool, Environment::Sandbox, tomorrow, &networks, None)
+        .await
+        .expect("run");
+    assert_eq!(
+        run.status,
+        reconciliation::RunStatus::Matched,
+        "{:?}",
+        run.checks
+    );
+    assert_eq!(
+        detail(&run, "airtel_payouts_confirmed").1,
+        "1 confirmed by Airtel"
+    );
+    assert_eq!(detail(&run, "payouts_confirmed").1, "0 confirmed by MTN");
+
+    // Airtel without an adapter, while it has payouts: the run can't finish.
+    let mtn_networks = reconciliation::Networks {
+        airtel_collection: None,
+        airtel_payouts: None,
+        ..networks.clone()
+    };
+    let run = reconciliation::run(&pool, Environment::Sandbox, tomorrow, &mtn_networks, None)
+        .await
+        .expect("run");
+    assert_eq!(run.status, reconciliation::RunStatus::Incomplete);
+    assert_eq!(
+        detail(&run, "airtel_payouts_confirmed"),
+        (
+            reconciliation::CheckOutcome::NotChecked,
+            "Airtel is not set up for this environment".into()
+        )
+    );
+
+    // Airtel reverses it: mismatch, and sandbox payouts pause.
+    airtel.outcomes.lock().expect("lock").insert(
+        id.clone(),
+        kivanta_providers::ProviderOutcome::Failed {
+            reason: "TF".into(),
+        },
+    );
+    let run = reconciliation::run(&pool, Environment::Sandbox, tomorrow, &networks, None)
+        .await
+        .expect("run");
+    assert_eq!(run.status, reconciliation::RunStatus::Mismatch);
+    let (outcome, text) = detail(&run, "airtel_payouts_confirmed");
+    assert_eq!(outcome, reconciliation::CheckOutcome::Failed);
+    assert!(text.contains("not successful at Airtel"), "{text}");
+    let paused: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM payout_environment_pauses WHERE environment = 'sandbox'",
+    )
+    .fetch_one(&pool)
+    .await
+    .expect("pauses");
+    assert_eq!(paused, 1);
+
+    // An environment with only Airtel set up is still reconciled by the worker.
+    sqlx::query("DELETE FROM payout_environment_pauses")
+        .execute(&pool)
+        .await
+        .expect("clear");
+    sqlx::query("DELETE FROM reconciliation_runs")
+        .execute(&pool)
+        .await
+        .expect("clear");
+    let airtel_only = |e: Environment| match e {
+        Environment::Sandbox => reconciliation::Networks {
+            collection: None,
+            payouts: None,
+            ..networks.clone()
+        },
+        Environment::Live => reconciliation::Networks::default(),
+    };
+    let day = (chrono::Utc::now() + chrono::Duration::hours(3)).date_naive();
+    let at3 = day.and_hms_opt(0, 0, 0).expect("t").and_utc();
+    assert_eq!(
+        reconciliation::run_due(&pool, at3, airtel_only)
+            .await
+            .expect("due")
+            .len(),
+        1
+    );
 }
