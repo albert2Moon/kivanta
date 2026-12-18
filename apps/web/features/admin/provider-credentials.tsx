@@ -5,6 +5,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "sonner";
 
+import { OptionSelect } from "@/components/kivanta/option-select";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import {
   AlertDialog,
@@ -31,19 +32,21 @@ import { Spinner } from "@/components/ui/spinner";
 import { browserApi } from "@/lib/api/browser";
 
 type Connection = Schemas["ProviderConnection"];
-type Provider = "mtn_momo_ug" | "mtn_momo_disbursement_ug" | "africastalking";
+type Provider = "mtn_momo_ug" | "mtn_momo_disbursement_ug" | "africastalking" | "airtel_money_ug";
 type Environment = "sandbox" | "live";
 
 const names: Record<Provider, string> = {
   mtn_momo_ug: "MTN MoMo",
   mtn_momo_disbursement_ug: "MTN MoMo payouts",
   africastalking: "Africa's Talking",
+  airtel_money_ug: "Airtel Money",
 };
 const isMtn = (p: Provider) => p === "mtn_momo_ug" || p === "mtn_momo_disbursement_ug";
 const usedFor: Record<Provider, string> = {
   mtn_momo_ug: "payments",
   mtn_momo_disbursement_ug: "payouts",
   africastalking: "SMS",
+  airtel_money_ug: "payments",
 };
 
 const envName: Record<Environment, string> = { sandbox: "test", live: "live" };
@@ -152,9 +155,12 @@ type Form = Record<
   | "subscription_key"
   | "api_key"
   | "username"
-  | "sender_id",
+  | "sender_id"
+  | "client_id"
+  | "client_secret"
+  | "disbursement_pin",
   string
->;
+> & { message_signing: boolean };
 
 function initial(c: Connection): Form {
   const s = (c.source === "control" ? (c.settings ?? {}) : {}) as Record<string, unknown>;
@@ -168,6 +174,10 @@ function initial(c: Connection): Form {
     api_key: "",
     username: text("username") || (sandbox ? "sandbox" : ""),
     sender_id: text("sender_id"),
+    client_id: "",
+    client_secret: "",
+    disbursement_pin: "",
+    message_signing: s.message_signing === true,
   };
 }
 
@@ -179,6 +189,9 @@ const fieldLabel: Record<string, string> = {
   api_key: "API key",
   username: "Username",
   sender_id: "Sender ID",
+  client_id: "Client ID",
+  client_secret: "Client secret",
+  disbursement_pin: "Payout PIN",
 };
 
 /** "Username: use your live app's username, not sandbox." rather than "validation failed". */
@@ -204,24 +217,33 @@ function CredentialsDialog({
   const stored = connection.source === "control";
   const [form, setForm] = useState<Form>(() => initial(connection));
   const [error, setError] = useState<string | null>(null);
-  const set = (k: keyof Form) => (e: React.ChangeEvent<HTMLInputElement>) =>
-    setForm((f) => ({ ...f, [k]: e.target.value }));
+  const set =
+    (k: Exclude<keyof Form, "message_signing">) => (e: React.ChangeEvent<HTMLInputElement>) =>
+      setForm((f) => ({ ...f, [k]: e.target.value }));
   const save = useMutation({
     mutationFn: async () => {
       const opt = (v: string) => v.trim() || undefined;
-      const body = isMtn(provider)
-        ? {
-            api_user: opt(form.api_user),
-            target_environment: opt(form.target_environment),
-            callback_url: opt(form.callback_url),
-            subscription_key: opt(form.subscription_key),
-            api_key: opt(form.api_key),
-          }
-        : {
-            username: opt(form.username),
-            sender_id: opt(form.sender_id),
-            api_key: opt(form.api_key),
-          };
+      const body =
+        provider === "airtel_money_ug"
+          ? {
+              client_id: opt(form.client_id),
+              client_secret: opt(form.client_secret),
+              disbursement_pin: opt(form.disbursement_pin),
+              message_signing: form.message_signing,
+            }
+          : isMtn(provider)
+            ? {
+                api_user: opt(form.api_user),
+                target_environment: opt(form.target_environment),
+                callback_url: opt(form.callback_url),
+                subscription_key: opt(form.subscription_key),
+                api_key: opt(form.api_key),
+              }
+            : {
+                username: opt(form.username),
+                sender_id: opt(form.sender_id),
+                api_key: opt(form.api_key),
+              };
       return unwrap(
         await browserApi.PUT("/v1/admin/providers/{provider}/{environment}/credentials", {
           params: { path: { provider, environment } },
@@ -280,7 +302,68 @@ function CredentialsDialog({
                 </AlertDescription>
               </Alert>
             ) : null}
-            {isMtn(provider) ? (
+            {provider === "airtel_money_ug" ? (
+              <>
+                <Field>
+                  <FieldLabel htmlFor="cred-client-id">Client ID</FieldLabel>
+                  <Input
+                    id="cred-client-id"
+                    type="password"
+                    value={form.client_id}
+                    onChange={set("client_id")}
+                    placeholder={stored ? "Unchanged" : ""}
+                    autoComplete="new-password"
+                  />
+                  <FieldDescription>
+                    From developers.airtel.ug → your app → Keys. {secretHint}
+                  </FieldDescription>
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor="cred-client-secret">Client secret</FieldLabel>
+                  <Input
+                    id="cred-client-secret"
+                    type="password"
+                    value={form.client_secret}
+                    onChange={set("client_secret")}
+                    placeholder={stored ? "Unchanged" : ""}
+                    autoComplete="new-password"
+                  />
+                  <FieldDescription>{secretHint}</FieldDescription>
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor="cred-pin">Payout PIN (optional)</FieldLabel>
+                  <Input
+                    id="cred-pin"
+                    type="password"
+                    inputMode="numeric"
+                    maxLength={4}
+                    value={form.disbursement_pin}
+                    onChange={set("disbursement_pin")}
+                    placeholder={stored ? "Unchanged" : ""}
+                    autoComplete="new-password"
+                  />
+                  <FieldDescription>
+                    The disbursement wallet&apos;s 4-digit PIN, needed only to send money.{" "}
+                    {secretHint}
+                  </FieldDescription>
+                </Field>
+                <Field>
+                  <FieldLabel>Message signing</FieldLabel>
+                  <OptionSelect
+                    value={form.message_signing ? "on" : "off"}
+                    onValueChange={(v) => setForm((f) => ({ ...f, message_signing: v === "on" }))}
+                    options={[
+                      { value: "off", label: "Off" },
+                      { value: "on", label: "On" },
+                    ]}
+                  />
+                  <FieldDescription>
+                    Must match the message signing switch in the Airtel app&apos;s security
+                    settings.
+                  </FieldDescription>
+                </Field>
+              </>
+            ) : isMtn(provider) ? (
               <>
                 <Field>
                   <FieldLabel htmlFor="cred-user">API user</FieldLabel>

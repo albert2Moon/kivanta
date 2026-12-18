@@ -112,11 +112,27 @@ async fn connections(pool: &PgPool) -> Result<Vec<ProviderConnection>> {
                     ("mtn_momo_disbursement_ug", "payouts")
                 }
                 CredentialProvider::AfricasTalking => ("africastalking", "sms"),
+                CredentialProvider::AirtelMoneyUg => ("airtel_money_ug", "payments"),
             };
             let mut row = plain(code, purpose, false, String::new());
             row.environment = Some(environment);
             row.editable = true;
+            let airtel_detail = |base_url: &str, pin: bool, signing: bool| {
+                format!(
+                    "{}{}{}",
+                    host(base_url),
+                    if pin { " · payout PIN set" } else { "" },
+                    if signing { " · message signing" } else { "" }
+                )
+            };
             let env_detail = match provider {
+                CredentialProvider::AirtelMoneyUg => match environment {
+                    Environment::Sandbox => from_env.airtel_sandbox.as_ref(),
+                    Environment::Live => from_env.airtel_live.as_ref(),
+                }
+                .map(|c| {
+                    airtel_detail(&c.base_url, c.disbursement_pin.is_some(), c.message_signing)
+                }),
                 CredentialProvider::MtnMomoUg => from_env
                     .mtn(environment)
                     .map(|c| format!("{} · target {}", host(&c.base_url), c.target_environment)),
@@ -162,6 +178,19 @@ async fn connections(pool: &PgPool) -> Result<Vec<ProviderConnection>> {
                             get("target_environment").unwrap_or_default()
                         )
                     }
+                    CredentialProvider::AirtelMoneyUg => airtel_detail(
+                        match environment {
+                            Environment::Sandbox => {
+                                kivanta_providers::adapters::airtel::SANDBOX_BASE_URL
+                            }
+                            Environment::Live => kivanta_providers::adapters::airtel::LIVE_BASE_URL,
+                        },
+                        false,
+                        s.settings
+                            .get("message_signing")
+                            .and_then(serde_json::Value::as_bool)
+                            .unwrap_or(false),
+                    ),
                     CredentialProvider::AfricasTalking => format!(
                         "{}{}",
                         match environment {
@@ -182,36 +211,6 @@ async fn connections(pool: &PgPool) -> Result<Vec<ProviderConnection>> {
             }
             out.push(row);
         }
-    }
-    for environment in [Environment::Sandbox, Environment::Live] {
-        let config = match environment {
-            Environment::Sandbox => from_env.airtel_sandbox.as_ref(),
-            Environment::Live => from_env.airtel_live.as_ref(),
-        };
-        let mut airtel = plain(
-            "airtel_money_ug",
-            "payments",
-            config.is_some(),
-            config.map_or_else(
-                || "Not set (environment file only for now)".into(),
-                |c| {
-                    format!(
-                        "{}{}",
-                        host(&c.base_url),
-                        if c.disbursement_pin.is_some() {
-                            " · payout PIN set"
-                        } else {
-                            ""
-                        }
-                    )
-                },
-            ),
-        );
-        airtel.environment = Some(environment);
-        if config.is_some() {
-            airtel.source = Some(CredentialSource::Environment);
-        }
-        out.push(airtel);
     }
     let transport = std::env::var("EMAIL_TRANSPORT").unwrap_or_else(|_| "log".into());
     let mut email = plain(

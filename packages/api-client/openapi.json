@@ -19810,6 +19810,34 @@
             ],
             "description": "MTN: optional https URL MTN calls after a payment."
           },
+          "client_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Airtel: client id from the app's Keys page (stored as a secret)."
+          },
+          "client_secret": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Airtel: client secret (secret)."
+          },
+          "disbursement_pin": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Airtel: 4-digit disbursement wallet PIN, needed only for transfers (secret)."
+          },
+          "message_signing": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Airtel: sign collection requests; `false` when left out."
+          },
           "sender_id": {
             "type": [
               "string",

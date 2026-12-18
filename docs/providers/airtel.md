@@ -255,6 +255,9 @@ Airtel decrypts `x-key`, re-encrypts the body it received and compares it with
 
 ## Credentials Kivanta needs (never in git)
 
+Enter them in Control → Providers → Airtel Money (stored encrypted), or in the
+environment file:
+
 | Name                       | Where it comes from                                      |
 |----------------------------|----------------------------------------------------------|
 | `AIRTEL_CLIENT_ID`         | Portal → app → Keys (consumer key)                        |

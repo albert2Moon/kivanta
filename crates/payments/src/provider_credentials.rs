@@ -1,6 +1,7 @@
 //! Provider credentials managed from Control.
 //!
-//! Super admins enter MTN MoMo and Africa's Talking credentials per environment.
+//! Super admins enter MTN MoMo, Airtel Money and Africa's Talking credentials per
+//! environment.
 //! Non-secret settings are stored as JSON; keys only sealed with the
 //! `SECRETS_ENCRYPTION_KEY` (see [`kivanta_core::sealed`]). A stored set takes
 //! precedence over the same provider's variables in the environment file, which
@@ -24,7 +25,7 @@ use kivanta_projects::Environment;
 use kivanta_providers::{
     PayoutProvider,
     adapters::{
-        airtel::{AirtelMoneyAdapter, AirtelMoneyConfig},
+        airtel::{self, AirtelMoneyAdapter, AirtelMoneyConfig},
         mtn::{self, MtnMomoAdapter, MtnMomoConfig},
     },
 };
@@ -42,6 +43,27 @@ text_enum! {
         /// MTN's Disbursement product, used for payouts. Separate keys from Collection.
         MtnMomoDisbursementUg => "mtn_momo_disbursement_ug",
         AfricasTalking => "africastalking",
+        /// Airtel Money: one client id and secret for collections and transfers.
+        AirtelMoneyUg => "airtel_money_ug",
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+struct AirtelSettings {
+    /// Must match the "message signing" switch in the Airtel app's settings.
+    message_signing: bool,
+}
+
+#[derive(Serialize, Deserialize)]
+struct AirtelSecrets {
+    client_id: String,
+    client_secret: String,
+    disbursement_pin: Option<String>,
+}
+
+impl std::fmt::Debug for AirtelSecrets {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("AirtelSecrets([REDACTED])")
     }
 }
 
@@ -88,6 +110,14 @@ pub struct SaveCredentialsInput {
     pub username: Option<String>,
     /// Africa's Talking: registered sender ID or short code; account default when empty.
     pub sender_id: Option<String>,
+    /// Airtel: client id from the app's Keys page (stored as a secret).
+    pub client_id: Option<String>,
+    /// Airtel: client secret (secret).
+    pub client_secret: Option<String>,
+    /// Airtel: 4-digit disbursement wallet PIN, needed only for transfers (secret).
+    pub disbursement_pin: Option<String>,
+    /// Airtel: sign collection requests; `false` when left out.
+    pub message_signing: Option<bool>,
 }
 
 impl std::fmt::Debug for MtnSecrets {
@@ -153,6 +183,24 @@ fn mtn_config(environment: Environment, s: MtnSettings, k: MtnSecrets) -> MtnMom
         api_key: k.api_key,
         target_environment: s.target_environment,
         callback_url: s.callback_url,
+    }
+}
+
+fn airtel_config(
+    environment: Environment,
+    s: AirtelSettings,
+    k: AirtelSecrets,
+) -> AirtelMoneyConfig {
+    AirtelMoneyConfig {
+        base_url: match environment {
+            Environment::Sandbox => airtel::SANDBOX_BASE_URL,
+            Environment::Live => airtel::LIVE_BASE_URL,
+        }
+        .to_owned(),
+        client_id: k.client_id,
+        client_secret: k.client_secret,
+        disbursement_pin: k.disbursement_pin,
+        message_signing: s.message_signing,
     }
 }
 
@@ -274,6 +322,22 @@ pub async fn load(pool: &PgPool, key: &SecretsKey) -> Result<ProviderConfigs> {
                     (CredentialProvider::MtnMomoUg, Environment::Live) => &mut configs.mtn_live,
                     (_, Environment::Sandbox) => &mut configs.payouts_sandbox,
                     (_, Environment::Live) => &mut configs.payouts_live,
+                };
+                *slot = config.ok();
+            }
+            CredentialProvider::AirtelMoneyUg => {
+                let config = serde_json::from_value::<AirtelSettings>(settings)
+                    .map_err(Error::internal)
+                    .and_then(|s| {
+                        open_json::<AirtelSecrets>(key, provider, environment, &sealed)
+                            .map(|k| airtel_config(environment, s, k))
+                    });
+                if let Err(err) = &config {
+                    tracing::error!(error = ?err, %environment, "stored Airtel credentials could not be read; check SECRETS_ENCRYPTION_KEY");
+                }
+                let slot = match environment {
+                    Environment::Sandbox => &mut configs.airtel_sandbox,
+                    Environment::Live => &mut configs.airtel_live,
                 };
                 *slot = config.ok();
             }
@@ -494,6 +558,9 @@ pub async fn save(
                 &[
                     ("username", &input.username),
                     ("sender_id", &input.sender_id),
+                    ("client_id", &input.client_id),
+                    ("client_secret", &input.client_secret),
+                    ("disbursement_pin", &input.disbursement_pin),
                 ],
             )?;
             let api_user = text_field("api_user", input.api_user, 100)?
@@ -586,6 +653,88 @@ pub async fn save(
                 seal_json(key, provider, environment, &secrets)?,
             )
         }
+        CredentialProvider::AirtelMoneyUg => {
+            not_for(
+                "Airtel Money",
+                &[
+                    ("api_user", &input.api_user),
+                    ("target_environment", &input.target_environment),
+                    ("callback_url", &input.callback_url),
+                    ("subscription_key", &input.subscription_key),
+                    ("api_key", &input.api_key),
+                    ("username", &input.username),
+                    ("sender_id", &input.sender_id),
+                ],
+            )?;
+            let pin = text_field("disbursement_pin", input.disbursement_pin, 4)?;
+            if let Some(p) = &pin
+                && (p.len() != 4 || !p.chars().all(|c| c.is_ascii_digit()))
+            {
+                return Err(Error::validation("disbursement_pin", "must be 4 digits"));
+            }
+            let old = existing
+                .as_ref()
+                .map(|(s, k)| {
+                    Ok::<_, Error>((
+                        serde_json::from_value::<AirtelSettings>(s.clone())
+                            .map_err(Error::internal)?,
+                        open_json::<AirtelSecrets>(key, provider, environment, k)?,
+                    ))
+                })
+                .transpose()?;
+            let keep =
+                |field: &'static str, new: Option<String>, old: Option<String>| match (new, old) {
+                    (Some(v), _) | (None, Some(v)) => Ok(v),
+                    (None, None) => Err(Error::validation(field, "is required")),
+                };
+            let secrets = AirtelSecrets {
+                client_id: keep(
+                    "client_id",
+                    text_field("client_id", input.client_id, 200)?,
+                    old.as_ref().map(|(_, k)| k.client_id.clone()),
+                )?,
+                client_secret: keep(
+                    "client_secret",
+                    text_field("client_secret", input.client_secret, 200)?,
+                    old.as_ref().map(|(_, k)| k.client_secret.clone()),
+                )?,
+                disbursement_pin: pin
+                    .or_else(|| old.as_ref().and_then(|(_, k)| k.disbursement_pin.clone())),
+            };
+            let settings = AirtelSettings {
+                message_signing: input.message_signing.unwrap_or(false),
+            };
+            match &old {
+                Some((s, k)) => {
+                    for (name, differs) in [
+                        (
+                            "message_signing",
+                            s.message_signing != settings.message_signing,
+                        ),
+                        ("client_id", k.client_id != secrets.client_id),
+                        ("client_secret", k.client_secret != secrets.client_secret),
+                        (
+                            "disbursement_pin",
+                            k.disbursement_pin != secrets.disbursement_pin,
+                        ),
+                    ] {
+                        if differs {
+                            changed.push(name);
+                        }
+                    }
+                }
+                None => {
+                    changed.extend(["client_id", "client_secret", "message_signing"]);
+                    if secrets.disbursement_pin.is_some() {
+                        changed.push("disbursement_pin");
+                    }
+                }
+            }
+            (
+                serde_json::to_value(&settings).map_err(Error::internal)?,
+                seal_json(key, provider, environment, &secrets)?,
+            )
+        }
         CredentialProvider::AfricasTalking => {
             not_for(
                 "Africa's Talking",
@@ -594,6 +743,9 @@ pub async fn save(
                     ("target_environment", &input.target_environment),
                     ("callback_url", &input.callback_url),
                     ("subscription_key", &input.subscription_key),
+                    ("client_id", &input.client_id),
+                    ("client_secret", &input.client_secret),
+                    ("disbursement_pin", &input.disbursement_pin),
                 ],
             )?;
             let username = text_field("username", input.username, 100)?
@@ -761,6 +913,18 @@ pub async fn check(
                         b.available, b.currency
                     )
                 })
+                .map_err(|e| e.to_string())
+        }
+        CredentialProvider::AirtelMoneyUg => {
+            let config = match environment {
+                Environment::Sandbox => configs.airtel_sandbox.clone(),
+                Environment::Live => configs.airtel_live.clone(),
+            }
+            .ok_or_else(not_configured)?;
+            AirtelMoneyAdapter::new(config)
+                .check_credentials()
+                .await
+                .map(|()| "Airtel issued an access token.".to_owned())
                 .map_err(|e| e.to_string())
         }
         CredentialProvider::AfricasTalking => {

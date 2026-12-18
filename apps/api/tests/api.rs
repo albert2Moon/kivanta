@@ -7420,3 +7420,92 @@ async fn control_settles_refunds_under_review(pool: PgPool) {
     .expect("audit");
     assert_eq!(audited, 2, "staff decisions are audited under their name");
 }
+
+#[sqlx::test(migrator = "kivanta_database::MIGRATOR")]
+async fn airtel_credentials_from_control(pool: PgPool) {
+    let app = app(pool.clone());
+    let admin = staff(&app, &pool, "admin@example.com", "platform_super_admin").await;
+    let url = "/v1/admin/providers/airtel_money_ug/sandbox/credentials";
+
+    // Required the first time; PIN is 4 digits; other providers' fields refused.
+    for bad in [
+        json!({ "client_id": "airtel-id-111" }),
+        json!({ "client_id": "airtel-id-111", "client_secret": "airtel-secret-222", "disbursement_pin": "12a4" }),
+        json!({ "client_id": "airtel-id-111", "client_secret": "airtel-secret-222", "api_key": "x" }),
+    ] {
+        let (status, body) = call(&app, Method::PUT, url, Some(&admin), Some(bad)).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    }
+    let (status, body) = call(
+        &app,
+        Method::PUT,
+        url,
+        Some(&admin),
+        Some(json!({
+            "client_id": "airtel-id-111", "client_secret": "airtel-secret-222",
+            "disbursement_pin": "4321", "message_signing": true,
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["changed"].as_array().map(Vec::len), Some(4));
+
+    // Secrets kept when left out; only what changed is recorded.
+    let (status, body) = call(
+        &app,
+        Method::PUT,
+        url,
+        Some(&admin),
+        Some(json!({ "message_signing": false })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["changed"], json!(["message_signing"]));
+
+    let (settings, sealed): (Value, Vec<u8>) = sqlx::query_as(
+        "SELECT settings, secrets_sealed FROM provider_credentials WHERE provider = 'airtel_money_ug'",
+    )
+    .fetch_one(&pool)
+    .await
+    .expect("row");
+    assert_eq!(settings, json!({ "message_signing": false }));
+    for secret in ["airtel-id-111", "airtel-secret-222", "4321"] {
+        assert!(!sealed.windows(secret.len()).any(|w| w == secret.as_bytes()));
+    }
+    let (_, overview) = call(&app, Method::GET, "/v1/admin/providers", Some(&admin), None).await;
+    let text = overview.to_string();
+    for secret in ["airtel-id-111", "airtel-secret-222"] {
+        assert!(!text.contains(secret), "secret leaked in overview");
+    }
+    let rows: Vec<&Value> = overview["data"]["connections"]
+        .as_array()
+        .expect("connections")
+        .iter()
+        .filter(|c| c["provider"] == "airtel_money_ug")
+        .collect();
+    assert_eq!(rows.len(), 2, "test and live");
+    let sandbox = rows
+        .iter()
+        .find(|c| c["environment"] == "sandbox")
+        .expect("sandbox");
+    assert_eq!(sandbox["source"], "control");
+    assert_eq!(sandbox["editable"], true);
+    assert!(
+        sandbox["detail"]
+            .as_str()
+            .expect("detail")
+            .contains("openapiuat.airtel.ug")
+    );
+
+    let audits: Vec<Value> = sqlx::query_scalar(
+        "SELECT metadata FROM audit_logs WHERE action = 'provider_credentials.saved' ORDER BY occurred_at",
+    )
+    .fetch_all(&pool)
+    .await
+    .expect("audit");
+    assert_eq!(audits.len(), 2);
+    assert!(!audits[0].to_string().contains("airtel-secret-222"));
+
+    let (status, _) = call(&app, Method::DELETE, url, Some(&admin), None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+}

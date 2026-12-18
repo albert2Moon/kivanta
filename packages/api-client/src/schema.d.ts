@@ -5730,6 +5730,14 @@ export interface components {
             api_user?: string | null;
             /** @description MTN: optional https URL MTN calls after a payment. */
             callback_url?: string | null;
+            /** @description Airtel: client id from the app's Keys page (stored as a secret). */
+            client_id?: string | null;
+            /** @description Airtel: client secret (secret). */
+            client_secret?: string | null;
+            /** @description Airtel: 4-digit disbursement wallet PIN, needed only for transfers (secret). */
+            disbursement_pin?: string | null;
+            /** @description Airtel: sign collection requests; `false` when left out. */
+            message_signing?: boolean | null;
             /** @description Africa's Talking: registered sender ID or short code; account default when empty. */
             sender_id?: string | null;
             /** @description MTN: Collection product subscription key (secret). */
