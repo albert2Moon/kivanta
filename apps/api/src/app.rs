@@ -334,6 +334,10 @@ pub fn build_router(state: AppState) -> Router {
         )
         .route("/admin/staff", get(admin::staff).post(admin::grant_staff))
         .route("/admin/staff/{user_id}/{role}", delete(admin::revoke_staff))
+        .route(
+            "/admin/staff/{user_id}/alert-phone",
+            put(admin::set_staff_alert_phone),
+        )
         .route("/admin/audit-logs", get(admin::audit_logs))
         .route("/admin/billing", get(billing::control_overview))
         .route(

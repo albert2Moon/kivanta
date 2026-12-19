@@ -175,6 +175,7 @@ use crate::routes;
         routes::admin::staff,
         routes::admin::grant_staff,
         routes::admin::revoke_staff,
+        routes::admin::set_staff_alert_phone,
         routes::admin::audit_logs,
         routes::admin::dead_events,
         routes::admin::retry_event,

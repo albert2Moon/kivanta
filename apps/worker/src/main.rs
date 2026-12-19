@@ -53,8 +53,18 @@ async fn main() -> anyhow::Result<()> {
     }
 
     let shutdown = CancellationToken::new();
+    // Provider credentials from Control (encrypted) or the environment file,
+    // re-read every 10 seconds so changes apply without a restart.
+    let providers = Arc::new(ProviderRegistry::new(kivanta_webhooks::SecretsKey::new(
+        config.secrets_key.expose(),
+    )));
+    providers
+        .refresh(&pool)
+        .await
+        .context("loading provider credentials")?;
     let registry = Arc::new(
-        handlers::Registry::new(&config, pool.clone()).context("configuring email delivery")?,
+        handlers::Registry::new(&config, pool.clone(), providers.clone())
+            .context("configuring email delivery")?,
     );
     tracing::info!(worker_id = %config.worker_id, topics = ?registry.topics(), "kivanta-worker starting");
 
@@ -70,15 +80,6 @@ async fn main() -> anyhow::Result<()> {
         config.clone(),
         shutdown.clone(),
     ));
-    // Provider credentials from Control (encrypted) or the environment file,
-    // re-read every 10 seconds so changes apply without a restart.
-    let providers = Arc::new(ProviderRegistry::new(kivanta_webhooks::SecretsKey::new(
-        config.secrets_key.expose(),
-    )));
-    providers
-        .refresh(&pool)
-        .await
-        .context("loading provider credentials")?;
     tasks.spawn(refresh_providers(
         pool.clone(),
         providers.clone(),

@@ -259,6 +259,7 @@ export function StaffControl({
   });
   const [grantOpen, setGrantOpen] = useState(false);
   const [removing, setRemoving] = useState<StaffRow | null>(null);
+  const [phoneFor, setPhoneFor] = useState<StaffRow | null>(null);
   const refresh = () => queryClient.invalidateQueries({ queryKey: ["admin", "staff"] });
   const revoke = useMutation({
     mutationFn: async (row: StaffRow) =>
@@ -298,6 +299,29 @@ export function StaffControl({
         accessorKey: "granted_by_name",
         header: "Granted by",
         cell: ({ row }) => row.original.granted_by_name ?? "Command line",
+      },
+      {
+        accessorKey: "alert_phone",
+        header: "Alert SMS",
+        enableSorting: false,
+        cell: ({ row }) => {
+          if (row.original.role !== "platform_super_admin") {
+            return <span className="text-muted-foreground">—</span>;
+          }
+          const phone = row.original.alert_phone;
+          return (
+            <div className="flex items-center gap-2">
+              <span className={phone ? "tabular-nums" : "text-muted-foreground"}>
+                {phone ? `+${phone}` : "Email only"}
+              </span>
+              {canManage ? (
+                <Button size="sm" variant="ghost" onClick={() => setPhoneFor(row.original)}>
+                  {phone ? "Change" : "Add phone"}
+                </Button>
+              ) : null}
+            </div>
+          );
+        },
       },
       {
         accessorKey: "granted_at",
@@ -343,6 +367,7 @@ export function StaffControl({
         <DataTable columns={columns} data={staff.data} />
       )}
       <GrantStaffDialog open={grantOpen} onOpenChange={setGrantOpen} onDone={refresh} />
+      <AlertPhoneDialog member={phoneFor} onClose={() => setPhoneFor(null)} onDone={refresh} />
       <AlertDialog open={removing !== null} onOpenChange={(o) => !o && setRemoving(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
@@ -368,6 +393,101 @@ export function StaffControl({
         </AlertDialogContent>
       </AlertDialog>
     </div>
+  );
+}
+
+function AlertPhoneDialog({
+  member,
+  onClose,
+  onDone,
+}: {
+  member: StaffRow | null;
+  onClose: () => void;
+  onDone: () => void;
+}) {
+  const [phone, setPhone] = useState("");
+  const save = useMutation({
+    mutationFn: async (value: string | null) =>
+      unwrap(
+        await browserApi.PUT("/v1/admin/staff/{user_id}/alert-phone", {
+          params: { path: { user_id: member?.user_id ?? "" } },
+          body: { phone: value },
+        }),
+      ),
+    onSuccess: (_, value) => {
+      toast.success(value ? "Alert phone saved" : "SMS alerts turned off");
+      onClose();
+      onDone();
+    },
+  });
+  return (
+    <Dialog
+      open={member !== null}
+      onOpenChange={(o) => {
+        if (o) return;
+        save.reset();
+        setPhone("");
+        onClose();
+      }}
+    >
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>SMS alerts for {member?.full_name}</DialogTitle>
+          <DialogDescription>
+            Live alerts (a failed reconciliation, or a payout or refund under review) are texted to
+            this number as well as emailed. Test-mode alerts are emailed only. Texts are sent
+            through Kivanta&apos;s live Africa&apos;s Talking account.
+          </DialogDescription>
+        </DialogHeader>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            save.mutate(phone.trim());
+          }}
+        >
+          <FieldGroup>
+            {save.isError ? (
+              <Alert variant="destructive">
+                <AlertDescription>{save.error.message}</AlertDescription>
+              </Alert>
+            ) : null}
+            <Field>
+              <FieldLabel htmlFor="alert-phone">Phone</FieldLabel>
+              <Input
+                id="alert-phone"
+                type="tel"
+                inputMode="tel"
+                placeholder={member?.alert_phone ? `+${member.alert_phone}` : "0772 123 456"}
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+                autoFocus
+              />
+              <FieldDescription>A Ugandan mobile number.</FieldDescription>
+            </Field>
+          </FieldGroup>
+          <DialogFooter className="mt-6">
+            {member?.alert_phone ? (
+              <Button
+                variant="outline"
+                type="button"
+                className="text-destructive sm:mr-auto"
+                disabled={save.isPending}
+                onClick={() => save.mutate(null)}
+              >
+                Turn off SMS
+              </Button>
+            ) : null}
+            <Button variant="outline" type="button" onClick={onClose}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={!phone.trim() || save.isPending}>
+              {save.isPending ? <Spinner data-icon="inline-start" /> : null}
+              Save phone
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }
 

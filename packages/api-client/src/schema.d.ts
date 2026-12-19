@@ -655,6 +655,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/staff/{user_id}/alert-phone": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set or clear the phone a super admin gets live alerts on by SMS. */
+        put: operations["admin_set_staff_alert_phone"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/staff/{user_id}/{role}": {
         parameters: {
             query?: never;
@@ -2388,6 +2405,10 @@ export interface components {
         AccountType: "developer" | "business";
         /** @enum {string} */
         ActorType: "user" | "api_credential" | "system";
+        AlertPhoneInput: {
+            /** @description Ugandan mobile number; `null` stops SMS alerts. */
+            phone?: string | null;
+        };
         AmountRule: {
             /** Format: int64 */
             amount_minor: number;
@@ -4489,6 +4510,8 @@ export interface components {
         /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
         Data_Vec_StaffMember: {
             data: {
+                /** @description Phone that gets live alerts by SMS (super admins only). */
+                alert_phone?: string | null;
                 email: string;
                 full_name: string;
                 /** Format: date-time */
@@ -5879,6 +5902,8 @@ export interface components {
         };
         /** @description A platform staff role assignment. */
         StaffMember: {
+            /** @description Phone that gets live alerts by SMS (super admins only). */
+            alert_phone?: string | null;
             email: string;
             full_name: string;
             /** Format: date-time */
@@ -7471,6 +7496,63 @@ export interface operations {
                 };
             };
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_set_staff_alert_phone: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AlertPhoneInput"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_Vec_StaffMember"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

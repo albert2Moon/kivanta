@@ -35,7 +35,11 @@ pub struct Registry {
 }
 
 impl Registry {
-    pub fn new(config: &WorkerConfig, pool: PgPool) -> anyhow::Result<Self> {
+    pub fn new(
+        config: &WorkerConfig,
+        pool: PgPool,
+        providers: Arc<kivanta_payments::provider_credentials::ProviderRegistry>,
+    ) -> anyhow::Result<Self> {
         let sender = email_sender(config)?;
         let mailer = Arc::new(Mailer {
             pool,
@@ -96,7 +100,10 @@ impl Registry {
                 mailer: mailer.clone(),
             }),
         );
-        handlers.insert(topics::STAFF_ALERT, Arc::new(SendStaffAlert { mailer }));
+        handlers.insert(
+            topics::STAFF_ALERT,
+            Arc::new(SendStaffAlert { mailer, providers }),
+        );
         Ok(Self { handlers })
     }
 
@@ -451,6 +458,7 @@ impl Handler for SendPayoutFinished {
 
 struct SendStaffAlert {
     mailer: Arc<Mailer>,
+    providers: Arc<kivanta_payments::provider_credentials::ProviderRegistry>,
 }
 
 #[async_trait]
@@ -470,11 +478,51 @@ impl Handler for SendStaffAlert {
             detail: &alert.detail,
             test: alert.environment == kivanta_projects::Environment::Sandbox,
         };
-        for (email, name) in &staff {
-            let message = emails::staff_alert(&Recipient { email, name }, &content, &link);
+        for s in &staff {
+            let message = emails::staff_alert(
+                &Recipient {
+                    email: &s.email,
+                    name: &s.full_name,
+                },
+                &content,
+                &link,
+            );
             self.mailer.sender.send_email(&message).await?;
         }
         tracing::warn!(kind = %alert.kind, recipients = staff.len(), "staff alert emailed");
+        // Live alerts also go by SMS, through Kivanta's live Africa's Talking
+        // account (not any organisation's credits). Test-mode alerts are email only.
+        if alert.environment == kivanta_projects::Environment::Live {
+            let phones: Vec<&str> = staff
+                .iter()
+                .filter_map(|s| s.alert_phone.as_deref())
+                .collect();
+            if !phones.is_empty() {
+                let snapshot = self.providers.snapshot();
+                match snapshot.sms_live.as_ref() {
+                    None => tracing::error!(
+                        kind = %alert.kind,
+                        "live staff alert not sent by SMS: Africa's Talking live is not set up"
+                    ),
+                    Some(sms) => {
+                        let body = emails::staff_alert_sms(&alert.title, &link);
+                        for to in phones {
+                            // Emails already went: a failed SMS is logged, not retried,
+                            // so a retry never emails everyone twice.
+                            if let Err(err) = sms
+                                .send_sms(&kivanta_notifications::SmsMessage {
+                                    to: to.to_owned(),
+                                    body: body.clone(),
+                                })
+                                .await
+                            {
+                                tracing::error!(kind = %alert.kind, error = %err, "staff alert SMS failed");
+                            }
+                        }
+                    }
+                }
+            }
+        }
         Ok(())
     }
 }

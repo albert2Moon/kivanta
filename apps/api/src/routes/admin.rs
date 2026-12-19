@@ -283,6 +283,76 @@ pub async fn revoke_staff(
     Ok(StatusCode::NO_CONTENT)
 }
 
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+pub struct AlertPhoneInput {
+    /// Ugandan mobile number; `null` stops SMS alerts.
+    pub phone: Option<String>,
+}
+
+/// Set or clear the phone a super admin gets live alerts on by SMS.
+#[utoipa::path(put, operation_id = "admin_set_staff_alert_phone", path = "/v1/admin/staff/{user_id}/alert-phone", tag = "admin",
+    security(("session" = [])), params(("user_id" = Uuid, Path)), request_body = AlertPhoneInput,
+    responses((status = 200, body = Data<Vec<StaffMember>>), (status = 422, body = ErrorBody), (status = 409, body = ErrorBody), (status = 404, body = ErrorBody), (status = 403, body = ErrorBody)))]
+pub async fn set_staff_alert_phone(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path(user_id): Path<Uuid>,
+    Json(input): Json<AlertPhoneInput>,
+) -> ApiResult<Json<Data<Vec<StaffMember>>>> {
+    platform(&state, &current, PlatformPermission::SystemManage).await?;
+    let phone = match input
+        .phone
+        .as_deref()
+        .map(str::trim)
+        .filter(|p| !p.is_empty())
+    {
+        Some(raw) => Some(
+            kivanta_providers::Msisdn::parse_ug(raw)
+                .map_err(|_| {
+                    Error::Validation(vec![kivanta_core::FieldError::new(
+                        "phone",
+                        "must be a Ugandan mobile number",
+                    )])
+                })?
+                .as_str()
+                .to_owned(),
+        ),
+        None => None,
+    };
+    let super_admin: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM platform_role_assignments a JOIN roles r ON r.id = a.role_id
+                         WHERE a.user_id = $1 AND r.key = 'platform_super_admin')",
+    )
+    .bind(user_id)
+    .fetch_one(&state.db)
+    .await?;
+    if !super_admin {
+        return Err(Error::Conflict(
+            "only super admins get alerts; give them that role first".into(),
+        )
+        .into());
+    }
+    let mut tx = state.db.begin().await?;
+    sqlx::query("UPDATE users SET alert_phone = $2 WHERE id = $1")
+        .bind(user_id)
+        .bind(&phone)
+        .execute(&mut *tx)
+        .await?;
+    kivanta_audit::record(
+        &mut *tx,
+        &AuditEvent::by_user(current.user.id, actions::STAFF_ALERT_PHONE_CHANGED)
+            .target("user", user_id)
+            .context(&current.ctx)
+            // The last three digits are enough to tell numbers apart.
+            .metadata(
+                json!({ "phone_ending": phone.as_ref().map(|p| p[p.len() - 3..].to_owned()) }),
+            ),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(Data::new(kivanta_access::list_staff(&state.db).await?))
+}
+
 /// Platform-wide audit log, newest first.
 #[utoipa::path(get, operation_id = "admin_audit_logs", path = "/v1/admin/audit-logs", tag = "admin",
     security(("session" = [])), params(AuditSearch),

@@ -4,7 +4,8 @@
 //!
 //! Each alert is an outbox event written in the same transaction as the change
 //! it reports, so an alert is never lost and never sent for a change that rolled
-//! back. The worker emails every active super admin.
+//! back. The worker emails every active super admin, and for live alerts also
+//! texts those who set an alert phone in Control → Staff.
 
 use kivanta_core::Result;
 use kivanta_outbox::{NewEvent, topics};
@@ -46,10 +47,19 @@ pub async fn raise(
     Ok(())
 }
 
-/// Active super admins: (email, full name).
-pub async fn recipients(pool: &PgPool) -> Result<Vec<(String, String)>> {
+/// Who an alert goes to.
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct Recipient {
+    pub email: String,
+    pub full_name: String,
+    /// Gets live alerts by SMS too (`2567XXXXXXXX`).
+    pub alert_phone: Option<String>,
+}
+
+/// Active super admins.
+pub async fn recipients(pool: &PgPool) -> Result<Vec<Recipient>> {
     Ok(sqlx::query_as(
-        "SELECT DISTINCT u.email, u.full_name FROM users u
+        "SELECT DISTINCT u.email, u.full_name, u.alert_phone FROM users u
            JOIN platform_role_assignments a ON a.user_id = u.id
            JOIN roles r ON r.id = a.role_id
           WHERE r.key = 'platform_super_admin' AND u.status = 'active'

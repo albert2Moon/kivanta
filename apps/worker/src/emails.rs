@@ -349,6 +349,11 @@ pub fn staff_alert(to: &Recipient<'_>, a: &StaffAlert<'_>, link: &str) -> EmailM
     }
 }
 
+/// Short SMS version of a staff alert (one or two segments).
+pub fn staff_alert_sms(title: &str, link: &str) -> String {
+    format!("Kivanta: {title}. Open Control: {link}")
+}
+
 fn first_name(full: &str) -> &str {
     full.split_whitespace().next().unwrap_or("there")
 }
@@ -466,6 +471,16 @@ mod tests {
         let html = msg.html_body.expect("html");
         assert!(html.contains("Payout &lt;x&gt;"));
         assert!(!html.contains("<x>"));
+    }
+
+    #[test]
+    fn staff_alert_sms_fits_two_segments() {
+        let sms = staff_alert_sms(
+            "Reconciliation for 2026-12-18 failed: payouts paused",
+            "https://app.kivanta.example/admin/reconciliation",
+        );
+        assert!(sms.starts_with("Kivanta: Reconciliation for 2026-12-18 failed"));
+        assert!(kivanta_notifications::sms_segments(&sms) <= 2, "{sms}");
     }
 
     #[test]

@@ -7956,13 +7956,105 @@ async fn payouts_sent_to_review_alert_staff(pool: PgPool) {
     assert_eq!(finished, 0);
 
     // Only active super admins receive it.
-    staff(&app, &pool, "boss@kivanta.test", "platform_super_admin").await;
+    let boss = staff(&app, &pool, "boss@kivanta.test", "platform_super_admin").await;
     staff(&app, &pool, "help@kivanta.test", "platform_support").await;
     let to: Vec<String> = kivanta_payments::alerts::recipients(&pool)
         .await
         .expect("recipients")
         .into_iter()
-        .map(|(email, _)| email)
+        .map(|r| r.email)
         .collect();
     assert_eq!(to, vec!["boss@kivanta.test".to_owned()]);
+
+    // Super admins set the phone that gets live alerts by SMS.
+    let (_, body) = call(&app, Method::GET, "/v1/admin/staff", Some(&boss), None).await;
+    let id_of = |email: &str| {
+        body["data"]
+            .as_array()
+            .expect("staff")
+            .iter()
+            .find(|m| m["email"] == email)
+            .expect(email)["user_id"]
+            .as_str()
+            .expect("id")
+            .to_owned()
+    };
+    let (boss_id, help_id) = (id_of("boss@kivanta.test"), id_of("help@kivanta.test"));
+    let phone_url = |id: &str| format!("/v1/admin/staff/{id}/alert-phone");
+    let (status, _) = call(
+        &app,
+        Method::PUT,
+        &phone_url(&boss_id),
+        Some(&dev),
+        Some(json!({ "phone": "0772123456" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "not staff");
+    let (status, body) = call(
+        &app,
+        Method::PUT,
+        &phone_url(&boss_id),
+        Some(&boss),
+        Some(json!({ "phone": "12345" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    let (status, body) = call(
+        &app,
+        Method::PUT,
+        &phone_url(&help_id),
+        Some(&boss),
+        Some(json!({ "phone": "0772123456" })),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::CONFLICT,
+        "support staff get no alerts: {body}"
+    );
+    let (status, body) = call(
+        &app,
+        Method::PUT,
+        &phone_url(&boss_id),
+        Some(&boss),
+        Some(json!({ "phone": "0772 123 456" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let me = body["data"]
+        .as_array()
+        .expect("staff")
+        .iter()
+        .find(|m| m["email"] == "boss@kivanta.test")
+        .expect("boss")
+        .clone();
+    assert_eq!(me["alert_phone"], "256772123456");
+    let r = kivanta_payments::alerts::recipients(&pool)
+        .await
+        .expect("recipients");
+    assert_eq!(r[0].alert_phone.as_deref(), Some("256772123456"));
+    let audited: Option<serde_json::Value> = sqlx::query_scalar(
+        "SELECT metadata FROM audit_logs WHERE action = 'platform.alert_phone_changed'",
+    )
+    .fetch_optional(&pool)
+    .await
+    .expect("audit");
+    assert_eq!(
+        audited.expect("audited")["phone_ending"],
+        "456",
+        "the full number is not in the audit log"
+    );
+    let (status, _) = call(
+        &app,
+        Method::PUT,
+        &phone_url(&boss_id),
+        Some(&boss),
+        Some(json!({ "phone": null })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let r = kivanta_payments::alerts::recipients(&pool)
+        .await
+        .expect("recipients");
+    assert_eq!(r[0].alert_phone, None);
 }

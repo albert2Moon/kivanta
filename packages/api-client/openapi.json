@@ -2280,6 +2280,93 @@
         ]
       }
     },
+    "/v1/admin/staff/{user_id}/alert-phone": {
+      "put": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Set or clear the phone a super admin gets live alerts on by SMS.",
+        "operationId": "admin_set_staff_alert_phone",
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AlertPhoneInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_Vec_StaffMember"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/v1/admin/staff/{user_id}/{role}": {
       "delete": {
         "tags": [
@@ -9457,6 +9544,18 @@
           "system"
         ]
       },
+      "AlertPhoneInput": {
+        "type": "object",
+        "properties": {
+          "phone": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Ugandan mobile number; `null` stops SMS alerts."
+          }
+        }
+      },
       "AmountRule": {
         "type": "object",
         "required": [
@@ -15942,6 +16041,13 @@
                 "granted_at"
               ],
               "properties": {
+                "alert_phone": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Phone that gets live alerts by SMS (super admins only)."
+                },
                 "email": {
                   "type": "string"
                 },
@@ -20195,6 +20301,13 @@
           "granted_at"
         ],
         "properties": {
+          "alert_phone": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Phone that gets live alerts by SMS (super admins only)."
+          },
           "email": {
             "type": "string"
           },

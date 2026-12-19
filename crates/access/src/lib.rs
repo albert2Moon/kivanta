@@ -256,12 +256,14 @@ pub struct StaffMember {
     pub role: String,
     pub granted_at: chrono::DateTime<chrono::Utc>,
     pub granted_by_name: Option<String>,
+    /// Phone that gets live alerts by SMS (super admins only).
+    pub alert_phone: Option<String>,
 }
 
 pub async fn list_staff(pool: &PgPool) -> Result<Vec<StaffMember>> {
     Ok(sqlx::query_as::<_, StaffMember>(
         "SELECT u.id AS user_id, u.full_name, u.email, r.key AS role, a.created_at AS granted_at,
-                g.full_name AS granted_by_name
+                g.full_name AS granted_by_name, u.alert_phone
            FROM platform_role_assignments a
            JOIN users u ON u.id = a.user_id
            JOIN roles r ON r.id = a.role_id
