@@ -7832,6 +7832,35 @@ async fn payouts_to_airtel_numbers(pool: PgPool) {
             "Airtel is not set up for this environment".into()
         )
     );
+    // Still incomplete hours after the first try: staff are alerted, once.
+    let incomplete_alerts = || async {
+        sqlx::query_scalar::<_, serde_json::Value>(
+            "SELECT payload FROM outbox_events WHERE topic = 'control.alert.raised'
+               AND payload->>'kind' = 'reconciliation_incomplete'",
+        )
+        .fetch_all(&pool)
+        .await
+        .expect("alerts")
+    };
+    assert!(
+        incomplete_alerts().await.is_empty(),
+        "not yet: just started"
+    );
+    sqlx::query("UPDATE reconciliation_runs SET first_started_at = now() - interval '4 hours'")
+        .execute(&pool)
+        .await
+        .expect("older");
+    for _ in 0..2 {
+        reconciliation::run(&pool, Environment::Sandbox, tomorrow, &mtn_networks, None)
+            .await
+            .expect("run");
+    }
+    let alerts = incomplete_alerts().await;
+    assert_eq!(alerts.len(), 1, "{alerts:?}");
+    let text = alerts[0]["detail"].as_str().expect("detail");
+    assert!(text.contains("after 4 hours"), "{text}");
+    assert!(text.contains("Airtel is not set up"), "{text}");
+    assert!(text.contains("Payouts are not paused"), "{text}");
 
     // Airtel reverses it: mismatch, and sandbox payouts pause.
     airtel.outcomes.lock().expect("lock").insert(

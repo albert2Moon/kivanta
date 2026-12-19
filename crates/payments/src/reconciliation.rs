@@ -17,7 +17,9 @@
 //! (`payout_environment_pauses`) until staff look and resume them, and emails
 //! every super admin (`alerts`). A check that
 //! could not run (a network unreachable) leaves the run `incomplete`; it is retried
-//! after [`RETRY_AFTER_MINUTES`] and never pauses payouts by itself.
+//! after [`RETRY_AFTER_MINUTES`] and never pauses payouts by itself. If a day is
+//! still incomplete [`INCOMPLETE_ALERT_AFTER_HOURS`] after its first attempt,
+//! super admins are alerted once for that day.
 
 use std::sync::Arc;
 
@@ -36,6 +38,8 @@ use uuid::Uuid;
 /// Hour of the day (East Africa Time) after which yesterday is reconciled.
 pub const RUN_HOUR_EAT: u32 = 2;
 pub const RETRY_AFTER_MINUTES: i64 = 30;
+/// Staff are alerted once when a day's run has been incomplete this long.
+pub const INCOMPLETE_ALERT_AFTER_HOURS: i64 = 3;
 /// Most collections or payouts confirmed with each network per run.
 const CHECK_LIMIT: i64 = 2_000;
 
@@ -545,6 +549,44 @@ pub async fn run(
                 .metadata(json!({ "environment": environment, "status": status })),
         )
         .await?;
+    }
+    if status == RunStatus::Incomplete {
+        // Once per day and environment, after it has stayed incomplete for hours.
+        let late: Option<DateTime<Utc>> = sqlx::query_scalar(
+            "UPDATE reconciliation_runs SET incomplete_alerted_at = now()
+              WHERE id = $1 AND incomplete_alerted_at IS NULL
+                AND first_started_at <= now() - make_interval(hours => $2::int)
+              RETURNING first_started_at",
+        )
+        .bind(id)
+        .bind(INCOMPLETE_ALERT_AFTER_HOURS as i32)
+        .fetch_optional(&mut *tx)
+        .await?;
+        if let Some(since) = late {
+            let unchecked: Vec<String> = checks
+                .iter()
+                .filter(|c| c.outcome == CheckOutcome::NotChecked)
+                .map(|c| format!("{} ({})", c.label, c.detail))
+                .collect();
+            let hours = (Utc::now() - since).num_hours();
+            crate::alerts::raise(
+                &mut tx,
+                "reconciliation_run",
+                id,
+                None,
+                &crate::alerts::Alert {
+                    kind: "reconciliation_incomplete".into(),
+                    environment,
+                    title: format!("Reconciliation for {day} could not finish"),
+                    detail: format!(
+                        "The {environment} reconciliation for {day} has not finished after {hours} hours: {}. Payouts are not paused; it keeps retrying every {RETRY_AFTER_MINUTES} minutes. Check the network credentials in Control, or run it again from Reconciliation.",
+                        unchecked.join("; ")
+                    ),
+                    path: "/admin/reconciliation".into(),
+                },
+            )
+            .await?;
+        }
     }
     if status == RunStatus::Mismatch {
         let failed: Vec<&str> = checks
