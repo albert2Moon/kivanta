@@ -8,12 +8,14 @@
 //!   payouts behind it.
 //! - **MTN** and **Airtel**: every collection and payout Kivanta marked
 //!   successful that day on that network, the network also reports as successful.
+//!   Refunds are checked the same way on days that have any.
 //! - **Funds** (live only): MTN's Collection and Disbursement balances, plus the
 //!   Airtel Money balance when Airtel is set up, together cover everything
 //!   Kivanta owes payees. Sandbox balances are not real money.
 //!
 //! Any failed check pauses **all** payouts in that environment
-//! (`payout_environment_pauses`) until staff look and resume them. A check that
+//! (`payout_environment_pauses`) until staff look and resume them, and emails
+//! every super admin (`alerts`). A check that
 //! could not run (a network unreachable) leaves the run `incomplete`; it is retried
 //! after [`RETRY_AFTER_MINUTES`] and never pauses payouts by itself.
 
@@ -218,7 +220,7 @@ async fn ledger_checks(pool: &PgPool, environment: Environment) -> Result<Vec<Ch
     ])
 }
 
-/// Ids of `table` (payments or payouts) on `provider` that succeeded in the window.
+/// Ids of `table` (payments, payouts or refunds) on `provider` that succeeded in the window.
 async fn succeeded(
     pool: &PgPool,
     table: &str,
@@ -228,6 +230,8 @@ async fn succeeded(
     end: DateTime<Utc>,
 ) -> Result<Vec<Uuid>> {
     let sql = match table {
+        "refunds" => "SELECT id FROM refunds WHERE environment = $1 AND status = 'succeeded'
+            AND provider = $2 AND completed_at >= $3 AND completed_at < $4 ORDER BY completed_at LIMIT $5",
         "payments" => "SELECT id FROM payments WHERE environment = $1 AND status = 'succeeded'
             AND provider = $2 AND completed_at >= $3 AND completed_at < $4 ORDER BY completed_at LIMIT $5",
         _ => "SELECT id FROM payouts WHERE environment = $1 AND status = 'succeeded'
@@ -480,6 +484,29 @@ pub async fn run(
                 payouts.is_none() && !sent.is_empty(),
             ));
         }
+        // Refunds go out through the same transfer API as payouts. The check
+        // appears only on days with refunds.
+        let refunded = succeeded(pool, "refunds", environment, provider, start, end).await?;
+        if !refunded.is_empty() {
+            let result = match payouts {
+                Some(p) => {
+                    confirm(network, &refunded, |id| {
+                        let p = p.clone();
+                        async move { p.transfer_status(&id).await }
+                    })
+                    .await
+                }
+                None => Ok(vec![]),
+            };
+            checks.push(network_check(
+                network,
+                &format!("{prefix}refunds_confirmed"),
+                &format!("Yesterday's refunds are successful at {network}"),
+                refunded.len(),
+                result,
+                payouts.is_none(),
+            ));
+        }
     }
     checks.push(funds_check(pool, environment, mtn).await?);
 
@@ -526,7 +553,7 @@ pub async fn run(
             .map(|c| c.label.as_str())
             .collect();
         let reason = format!("Reconciliation for {day} failed: {}", failed.join("; "));
-        sqlx::query(
+        let paused = sqlx::query(
             "INSERT INTO payout_environment_pauses (environment, reason, reconciliation_run_id)
              VALUES ($1, $2, $3) ON CONFLICT (environment) DO NOTHING",
         )
@@ -534,7 +561,28 @@ pub async fn run(
         .bind(&reason)
         .bind(id)
         .execute(&mut *tx)
-        .await?;
+        .await?
+        .rows_affected()
+            > 0;
+        // One alert per pause, not per rerun while already paused.
+        if paused {
+            crate::alerts::raise(
+                &mut tx,
+                "reconciliation_run",
+                id,
+                None,
+                &crate::alerts::Alert {
+                    kind: "reconciliation_mismatch".into(),
+                    environment,
+                    title: format!("Reconciliation for {day} failed: payouts paused"),
+                    detail: format!(
+                        "{reason}. Every {environment} payout is paused until staff look into it and resume them."
+                    ),
+                    path: "/admin/reconciliation".into(),
+                },
+            )
+            .await?;
+        }
         kivanta_audit::record(
             &mut *tx,
             &AuditEvent::by_system(actions::RECONCILIATION_MISMATCH)

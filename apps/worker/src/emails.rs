@@ -325,6 +325,30 @@ pub fn payout_finished(to: &Recipient<'_>, c: &PayoutFinished<'_>, link: &str) -
     }
 }
 
+pub struct StaffAlert<'a> {
+    pub title: &'a str,
+    pub detail: &'a str,
+    pub test: bool,
+}
+
+pub fn staff_alert(to: &Recipient<'_>, a: &StaffAlert<'_>, link: &str) -> EmailMessage {
+    let first = first_name(to.name);
+    let test = if a.test { " (test)" } else { "" };
+    let footer = "You get this email because you are a Kivanta super admin.";
+    EmailMessage {
+        to: to.email.to_owned(),
+        subject: format!("Action needed: {}{test}", a.title),
+        text_body: format!("Hi {first},\n\n{}\n\n{link}\n\n{footer}\n", a.detail),
+        html_body: Some(layout(
+            &format!("Hi {},", escape(first)),
+            &escape(a.detail),
+            "Open Control",
+            link,
+            footer,
+        )),
+    }
+}
+
 fn first_name(full: &str) -> &str {
     full.split_whitespace().next().unwrap_or("there")
 }
@@ -421,6 +445,27 @@ mod tests {
         assert_eq!(msg.subject, "We couldn't verify Shop yet");
         assert!(msg.text_body.contains("TIN <expired>"));
         assert!(msg.html_body.expect("html").contains("TIN &lt;expired&gt;"));
+    }
+
+    #[test]
+    fn staff_alert_names_test_mode_and_escapes_detail() {
+        let msg = staff_alert(
+            &Recipient {
+                email: "boss@kivanta.test",
+                name: "Grace Admin",
+            },
+            &StaffAlert {
+                title: "A payout needs review",
+                detail: "Payout <x> could not be confirmed",
+                test: true,
+            },
+            "https://app.example/admin/payouts",
+        );
+        assert_eq!(msg.subject, "Action needed: A payout needs review (test)");
+        assert!(msg.text_body.contains("https://app.example/admin/payouts"));
+        let html = msg.html_body.expect("html");
+        assert!(html.contains("Payout &lt;x&gt;"));
+        assert!(!html.contains("<x>"));
     }
 
     #[test]

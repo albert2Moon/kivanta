@@ -5920,6 +5920,20 @@ async fn reconciliation_checks_ledger_and_mtn_and_pauses_payouts(pool: PgPool) {
         .await
         .expect("run");
     assert_eq!(run.status, reconciliation::RunStatus::Mismatch);
+    // Staff are alerted once per pause, not again on a rerun while paused.
+    reconciliation::run(&pool, Environment::Sandbox, tomorrow, &adapters(), None)
+        .await
+        .expect("rerun");
+    let alerts: Vec<serde_json::Value> = sqlx::query_scalar(
+        "SELECT payload FROM outbox_events WHERE topic = 'control.alert.raised'",
+    )
+    .fetch_all(&pool)
+    .await
+    .expect("alerts");
+    assert_eq!(alerts.len(), 1, "{alerts:?}");
+    assert_eq!(alerts[0]["kind"], "reconciliation_mismatch");
+    assert_eq!(alerts[0]["environment"], "sandbox");
+    assert_eq!(alerts[0]["path"], "/admin/reconciliation");
     let (status, body) = call(
         &app,
         Method::POST,
@@ -7328,21 +7342,46 @@ async fn control_settles_refunds_under_review(pool: PgPool) {
         .await;
         assert_eq!(status, StatusCode::OK, "{body}");
     };
+    // MTN has no record of it on the last allowed try: the refund goes to review.
     let to_review = || async {
         kivanta_payments::refunds::process(&pool, &adapter)
             .await
             .expect("process");
-        sqlx::query("UPDATE refunds SET status = 'review' WHERE status = 'submitted'")
+        let id = sqlx::query_scalar::<_, String>(
+            "SELECT id::text FROM refunds WHERE status = 'submitted'",
+        )
+        .fetch_one(&pool)
+        .await
+        .expect("id");
+        mtn.outcomes
+            .lock()
+            .expect("lock")
+            .insert(id.clone(), kivanta_providers::ProviderOutcome::Unknown);
+        sqlx::query("UPDATE refunds SET attempts = 5, next_attempt_at = now() WHERE id = $1::uuid")
+            .bind(&id)
             .execute(&pool)
             .await
-            .expect("review");
-        sqlx::query_scalar::<_, String>("SELECT id::text FROM refunds WHERE status = 'review'")
-            .fetch_one(&pool)
+            .expect("last try");
+        let s = kivanta_payments::refunds::process(&pool, &adapter)
             .await
-            .expect("id")
+            .expect("process");
+        assert_eq!(s.review, 1);
+        id
     };
     refund(app.clone(), owner.clone(), late.clone()).await;
     let id = to_review().await;
+
+    // Every super admin is alerted, in the same transaction as the change.
+    let alerts: Vec<serde_json::Value> = sqlx::query_scalar(
+        "SELECT payload FROM outbox_events WHERE topic = 'control.alert.raised' ORDER BY created_at",
+    )
+    .fetch_all(&pool)
+    .await
+    .expect("alerts");
+    assert_eq!(alerts.len(), 1);
+    assert_eq!(alerts[0]["kind"], "refund_review");
+    assert_eq!(alerts[0]["path"], "/admin/payouts");
+    assert!(alerts[0]["detail"].as_str().expect("detail").contains(&id));
 
     // Owners can't see Control; staff see the refund under review first.
     let (status, _) = call(&app, Method::GET, "/v1/admin/refunds", Some(&owner), None).await;
@@ -7430,6 +7469,50 @@ async fn control_settles_refunds_under_review(pool: PgPool) {
     .await
     .expect("audit");
     assert_eq!(audited, 2, "staff decisions are audited under their name");
+
+    // Tomorrow's reconciliation asks MTN about the paid refund too.
+    use kivanta_payments::reconciliation;
+    let networks = reconciliation::Networks {
+        collection: Some(fake.clone() as std::sync::Arc<dyn kivanta_providers::MobileMoneyProvider>),
+        payouts: Some(mtn.clone() as std::sync::Arc<dyn kivanta_providers::PayoutProvider>),
+        ..Default::default()
+    };
+    let tomorrow = chrono::Utc::now() + chrono::Duration::days(1);
+    let refunds_check = |run: &reconciliation::ReconciliationRun| {
+        let c = run
+            .checks
+            .iter()
+            .find(|c| c.key == "refunds_confirmed")
+            .expect("refunds check");
+        (c.outcome, c.detail.clone())
+    };
+    mtn.outcomes.lock().expect("lock").insert(
+        id.clone(),
+        kivanta_providers::ProviderOutcome::Successful {
+            provider_reference: "MTN-123".into(),
+        },
+    );
+    let run = reconciliation::run(&pool, Environment::Sandbox, tomorrow, &networks, None)
+        .await
+        .expect("run");
+    assert_eq!(
+        refunds_check(&run),
+        (
+            reconciliation::CheckOutcome::Passed,
+            "1 confirmed by MTN".into()
+        )
+    );
+    mtn.outcomes.lock().expect("lock").insert(
+        id.clone(),
+        kivanta_providers::ProviderOutcome::Failed {
+            reason: "REVERSED".into(),
+        },
+    );
+    let run = reconciliation::run(&pool, Environment::Sandbox, tomorrow, &networks, None)
+        .await
+        .expect("run");
+    assert_eq!(run.status, reconciliation::RunStatus::Mismatch);
+    assert_eq!(refunds_check(&run).0, reconciliation::CheckOutcome::Failed);
 }
 
 #[sqlx::test(migrator = "kivanta_database::MIGRATOR")]
@@ -7798,4 +7881,88 @@ async fn payouts_to_airtel_numbers(pool: PgPool) {
             .len(),
         1
     );
+}
+
+#[sqlx::test(migrator = "kivanta_database::MIGRATOR")]
+async fn payouts_sent_to_review_alert_staff(pool: PgPool) {
+    use kivanta_projects::Environment;
+
+    let fake = std::sync::Arc::new(FakeProvider::default());
+    let app = app_with(pool.clone(), fake_providers(&fake));
+    let mtn = std::sync::Arc::new(FakePayouts::default());
+    let send = {
+        let mtn = mtn.clone();
+        move |e: Environment, _: kivanta_providers::ProviderId| {
+            (e == Environment::Sandbox)
+                .then(|| mtn.clone() as std::sync::Arc<dyn kivanta_providers::PayoutProvider>)
+        }
+    };
+    let (dev, dev_org, project) = developer(&app, "dev@example.com", "Acme").await;
+    call(
+        &app,
+        Method::PUT,
+        &format!("/v1/organizations/{dev_org}/payout-account?project_id={project}"),
+        Some(&dev),
+        Some(json!({ "phone": "0772123456" })),
+    )
+    .await;
+    seed_available(&pool, &dev_org, Some(&project), 20_000).await;
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        &format!("/v1/organizations/{dev_org}/payouts?project_id={project}"),
+        Some(&dev),
+        Some(json!({ "environment": "sandbox" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let id = body["data"]["id"].as_str().expect("id").to_owned();
+    kivanta_payments::payouts::process(&pool, &send)
+        .await
+        .expect("send");
+
+    // MTN has no record of it on the last allowed try.
+    mtn.outcomes
+        .lock()
+        .expect("lock")
+        .insert(id.clone(), kivanta_providers::ProviderOutcome::Unknown);
+    sqlx::query("UPDATE payouts SET attempts = 5, next_attempt_at = now() WHERE id = $1::uuid")
+        .bind(&id)
+        .execute(&pool)
+        .await
+        .expect("last try");
+    let s = kivanta_payments::payouts::process(&pool, &send)
+        .await
+        .expect("process");
+    assert_eq!(s.review, 1);
+
+    let alerts: Vec<serde_json::Value> = sqlx::query_scalar(
+        "SELECT payload FROM outbox_events WHERE topic = 'control.alert.raised'",
+    )
+    .fetch_all(&pool)
+    .await
+    .expect("alerts");
+    assert_eq!(alerts.len(), 1);
+    assert_eq!(alerts[0]["kind"], "payout_review");
+    assert_eq!(alerts[0]["environment"], "sandbox");
+    assert!(alerts[0]["detail"].as_str().expect("detail").contains(&id));
+    // No payout-result email to the owner: the payout isn't finished.
+    let finished: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM outbox_events WHERE topic = 'payouts.payout.finished'",
+    )
+    .fetch_one(&pool)
+    .await
+    .expect("finished");
+    assert_eq!(finished, 0);
+
+    // Only active super admins receive it.
+    staff(&app, &pool, "boss@kivanta.test", "platform_super_admin").await;
+    staff(&app, &pool, "help@kivanta.test", "platform_support").await;
+    let to: Vec<String> = kivanta_payments::alerts::recipients(&pool)
+        .await
+        .expect("recipients")
+        .into_iter()
+        .map(|(email, _)| email)
+        .collect();
+    assert_eq!(to, vec!["boss@kivanta.test".to_owned()]);
 }

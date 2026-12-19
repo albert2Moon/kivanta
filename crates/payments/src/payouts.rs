@@ -636,6 +636,25 @@ async fn finish(
         .metadata(json!({ "reason": reason, "provider_reference": provider_reference })),
     )
     .await?;
+    if status == PayoutStatus::Review {
+        crate::alerts::raise(
+            &mut tx,
+            "payout",
+            id,
+            Some(organization_id),
+            &crate::alerts::Alert {
+                kind: "payout_review".into(),
+                environment,
+                title: "A payout needs review".into(),
+                detail: format!(
+                    "Payout {id} of UGX {amount} could not be confirmed with the network after every retry{}. The money stays on its way until staff settle it.",
+                    reason.map(|r| format!(" ({r})")).unwrap_or_default()
+                ),
+                path: "/admin/payouts".into(),
+            },
+        )
+        .await?;
+    }
     if matches!(status, PayoutStatus::Succeeded | PayoutStatus::Failed) {
         kivanta_outbox::enqueue(
             &mut *tx,

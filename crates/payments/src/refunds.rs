@@ -427,7 +427,26 @@ async fn finish(
                 actions::INVOICE_LATE_PAYMENT_REFUND_FAILED,
             )
         }
-        Outcome::Review => (None, actions::INVOICE_LATE_PAYMENT_REFUND_REVIEW),
+        Outcome::Review => {
+            crate::alerts::raise(
+                &mut tx,
+                "refund",
+                id,
+                Some(organization_id),
+                &crate::alerts::Alert {
+                    kind: "refund_review".into(),
+                    environment,
+                    title: "A refund needs review".into(),
+                    detail: format!(
+                        "Refund {id} of UGX {total} could not be confirmed with the network after every retry{}. The money stays in refunds in progress until staff settle it.",
+                        reason.map(|r| format!(" ({r})")).unwrap_or_default()
+                    ),
+                    path: "/admin/payouts".into(),
+                },
+            )
+            .await?;
+            (None, actions::INVOICE_LATE_PAYMENT_REFUND_REVIEW)
+        }
     };
     if let Some(state) = state {
         sqlx::query("UPDATE invoices SET late_payment_state = $2 WHERE id = $1")

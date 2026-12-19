@@ -92,8 +92,11 @@ impl Registry {
         );
         handlers.insert(
             topics::PAYOUT_FINISHED,
-            Arc::new(SendPayoutFinished { mailer }),
+            Arc::new(SendPayoutFinished {
+                mailer: mailer.clone(),
+            }),
         );
+        handlers.insert(topics::STAFF_ALERT, Arc::new(SendStaffAlert { mailer }));
         Ok(Self { handlers })
     }
 
@@ -442,6 +445,36 @@ impl Handler for SendPayoutFinished {
             self.mailer.sender.send_email(&message).await?;
         }
         tracing::info!(recipients = d.recipients.len(), "payout result emailed");
+        Ok(())
+    }
+}
+
+struct SendStaffAlert {
+    mailer: Arc<Mailer>,
+}
+
+#[async_trait]
+impl Handler for SendStaffAlert {
+    async fn handle(&self, event: &ClaimedEvent) -> anyhow::Result<()> {
+        use kivanta_payments::alerts::{Alert, recipients};
+        let alert: Alert =
+            serde_json::from_value(event.payload.clone()).context("payload is not an alert")?;
+        let staff = recipients(&self.mailer.pool).await?;
+        if staff.is_empty() {
+            tracing::error!(kind = %alert.kind, title = %alert.title, "staff alert with no active super admin to email");
+            return Ok(());
+        }
+        let link = format!("{}{}", self.mailer.base_url, alert.path);
+        let content = emails::StaffAlert {
+            title: &alert.title,
+            detail: &alert.detail,
+            test: alert.environment == kivanta_projects::Environment::Sandbox,
+        };
+        for (email, name) in &staff {
+            let message = emails::staff_alert(&Recipient { email, name }, &content, &link);
+            self.mailer.sender.send_email(&message).await?;
+        }
+        tracing::warn!(kind = %alert.kind, recipients = staff.len(), "staff alert emailed");
         Ok(())
     }
 }
