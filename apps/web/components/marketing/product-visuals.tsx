@@ -132,17 +132,12 @@ export function HeroVisual() {
   );
 }
 
-/** Network logo slot; replace with the licensed logo. */
-export function LogoSlot({ label }: { label: string }) {
-  return (
-    <span
-      className="inline-flex h-9 items-center justify-center rounded-md bg-muted px-4 text-caption text-muted-foreground"
-      role="img"
-      aria-label={label}
-    >
-      {label}
-    </span>
-  );
+/**
+ * A network named in plain words. Swap for the licensed logo tile (small,
+ * neutral, never recoloured) once MTN and Airtel have given permission.
+ */
+export function NetworkName({ children }: { children: React.ReactNode }) {
+  return <span className="text-ui font-medium">{children}</span>;
 }
 
 export function SmsInboxScreen() {

@@ -5,7 +5,7 @@ import { CtaLink, EarlyAccessNote } from "@/components/marketing/blocks";
 import {
   HeroVisual,
   ImagePanel,
-  LogoSlot,
+  NetworkName,
   PayScreen,
   PhoneFrame,
   SmsInboxScreen,
@@ -38,6 +38,7 @@ export default function HomePage() {
       <WhoItsFor />
       <ForDevelopers />
       <MoneyAndQuestions />
+      <Trust />
       <FinalCta />
     </>
   );
@@ -76,8 +77,8 @@ function Networks() {
     <section aria-label="Supported networks" className="border-y border-border bg-card">
       <div className={`${container} flex flex-wrap items-center gap-x-6 gap-y-3 py-6`}>
         <span className="text-ui text-muted-foreground">Your customers pay with</span>
-        <LogoSlot label="MTN MoMo logo" />
-        <LogoSlot label="Airtel Money logo" />
+        <NetworkName>MTN Mobile Money</NetworkName>
+        <NetworkName>Airtel Money</NetworkName>
         <span className="text-ui text-muted-foreground">
           More networks and countries to follow.
         </span>
@@ -95,7 +96,7 @@ function HowItWorks() {
     },
     {
       title: "Your customer pays from their phone",
-      text: "They enter their number and approve with their mobile money PIN. Any phone works.",
+      text: "They approve with their mobile money PIN. Customers with any phone can pay: send a link to smartphones, or send a payment request straight to a number.",
       screen: <WaitingScreen />,
     },
     {
@@ -296,6 +297,59 @@ function MoneyAndQuestions() {
             </AccordionItem>
           ))}
         </Accordion>
+      </div>
+    </section>
+  );
+}
+
+/**
+ * Who runs Kivanta and where held money sits. Every [PLACEHOLDER] needs the
+ * confirmed legal wording before launch; never fill these in with guesses.
+ */
+function Trust() {
+  const facts = [
+    { label: "Company", value: "[PLACEHOLDER: registered legal entity and company number]" },
+    { label: "Licence", value: "[PLACEHOLDER: licence wording and regulator]" },
+    {
+      label: "Where your money is held",
+      value: "[PLACEHOLDER: the account held payments sit in during the 24 to 48 hours]",
+    },
+    { label: "Contact", value: "[PLACEHOLDER: phone number and support email]" },
+  ];
+  return (
+    <section aria-labelledby="trust-title" className="border-t border-border py-16 sm:py-20">
+      <div className={`${container} grid gap-10 lg:grid-cols-[1fr_1.3fr]`}>
+        <div>
+          <h2 id="trust-title" className="text-title">
+            Who looks after your money
+          </h2>
+          <p className="mt-3 max-w-prose text-body text-muted-foreground">
+            Kivanta holds each payment for 24 to 48 hours before paying it out. Here is who we are
+            and where that money is kept in the meantime.
+          </p>
+        </div>
+        <dl className="grid gap-x-10 gap-y-6 sm:grid-cols-2">
+          {facts.map((f) => (
+            <div key={f.label} className="border-t border-border pt-4">
+              <dt className="text-ui font-medium">{f.label}</dt>
+              <dd className="mt-1 text-body text-muted-foreground">{f.value}</dd>
+            </div>
+          ))}
+          <div className="border-t border-border pt-4 sm:col-span-2">
+            <dt className="text-ui font-medium">The rules</dt>
+            <dd className="mt-1 text-body text-muted-foreground">
+              How payments, holds and payouts work is set out in our{" "}
+              <a className="text-primary underline-offset-4 hover:underline" href="/terms">
+                terms
+              </a>{" "}
+              and{" "}
+              <a className="text-primary underline-offset-4 hover:underline" href="/privacy">
+                privacy notice
+              </a>
+              .
+            </dd>
+          </div>
+        </dl>
       </div>
     </section>
   );
