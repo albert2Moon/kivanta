@@ -100,6 +100,8 @@ export function MarketingHeader() {
                 Sign in
               </Button>
               <Button
+                // The home page hero has the primary "Get early access"; one primary per view.
+                variant={pathname === "/" ? "outline" : "default"}
                 className="hidden h-11 px-4 sm:inline-flex"
                 render={<Link href="/auth/register" />}
                 nativeButton={false}

@@ -32,12 +32,7 @@ export function PhoneFrame({
   scale?: number;
 }) {
   return (
-    <div
-      className={cn(
-        "w-fit rounded-2xl border border-border bg-graphite-900 p-2 shadow-lg",
-        className,
-      )}
-    >
+    <div className={cn("w-fit rounded-2xl border border-border bg-graphite-900 p-2", className)}>
       <div
         className="overflow-hidden rounded-xl bg-background"
         style={{ width: 420 * scale, height: 820 * scale }}
