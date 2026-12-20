@@ -625,6 +625,7 @@ async fn admin_requires_platform_role(pool: PgPool) {
     kivanta_access::grant_platform_role(&pool, user_id, "platform_support", None)
         .await
         .expect("grant");
+    mfa_on(&pool, user_id).await;
     let (status, body) = call(
         &app,
         Method::GET,
@@ -648,6 +649,7 @@ async fn admin_requires_platform_role(pool: PgPool) {
     kivanta_access::grant_platform_role(&pool, user_id, "platform_super_admin", None)
         .await
         .expect("grant");
+    mfa_on(&pool, user_id).await;
     let (status, body) = call(
         &app,
         Method::GET,
@@ -1637,7 +1639,162 @@ async fn staff(app: &Router, pool: &PgPool, email: &str, role: &str) -> String {
     kivanta_access::grant_platform_role(pool, id, role, None)
         .await
         .expect("grant");
+    // Control needs two-factor sign-in; tests mark it on directly.
+    sqlx::query("UPDATE users SET totp_secret = '\\x00', totp_enabled_at = now() WHERE id = $1")
+        .bind(id)
+        .execute(pool)
+        .await
+        .expect("mfa");
     token
+}
+
+#[sqlx::test(migrator = "kivanta_database::MIGRATOR")]
+async fn staff_need_two_factor_for_control(pool: PgPool) {
+    use kivanta_identity::mfa::{code_at, unbase32};
+    let app = app(pool.clone());
+    let email = "ops@kivanta.test";
+    let token = register(&app, email).await;
+    let id: uuid::Uuid = sqlx::query_scalar("SELECT id FROM users WHERE email = $1")
+        .bind(email)
+        .fetch_one(&pool)
+        .await
+        .expect("user");
+    kivanta_access::grant_platform_role(&pool, id, "platform_super_admin", None)
+        .await
+        .expect("grant");
+    let other = register_login(&app, email).await;
+
+    // Staff without two-factor can't use Control.
+    let (status, body) = call(&app, Method::GET, "/v1/admin/billing", Some(&token), None).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+    assert_eq!(body["error"]["code"], "mfa_required");
+
+    // Set up: a wrong code is refused, the right one turns it on.
+    let (status, body) = call(&app, Method::POST, "/v1/me/mfa/setup", Some(&token), None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let secret = unbase32(body["data"]["secret"].as_str().expect("secret")).expect("base32");
+    assert!(
+        body["data"]["otpauth_uri"]
+            .as_str()
+            .expect("uri")
+            .starts_with("otpauth://totp/Kivanta%3A")
+    );
+    let step = chrono::Utc::now().timestamp() / 30;
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        "/v1/me/mfa/enable",
+        Some(&token),
+        Some(json!({ "code": "000000" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        "/v1/me/mfa/enable",
+        Some(&token),
+        Some(json!({ "code": code_at(&secret, step) })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let codes: Vec<String> = body["data"]["recovery_codes"]
+        .as_array()
+        .expect("codes")
+        .iter()
+        .map(|c| c.as_str().expect("code").to_owned())
+        .collect();
+    assert_eq!(codes.len(), 10);
+    let (status, _) = call(&app, Method::GET, "/v1/admin/billing", Some(&token), None).await;
+    assert_eq!(status, StatusCode::OK, "this session stays");
+    let (status, _) = call(&app, Method::GET, "/v1/me", Some(&other), None).await;
+    assert_eq!(
+        status,
+        StatusCode::UNAUTHORIZED,
+        "other sessions are signed out"
+    );
+
+    // Signing in now needs a code; a used code can't be replayed.
+    let login = || async {
+        let (status, body) = call(
+            &app,
+            Method::POST,
+            "/v1/auth/login",
+            None,
+            Some(json!({ "email": email, "password": "correct horse battery staple" })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert!(
+            body["data"]["token"].is_null(),
+            "no session before the code"
+        );
+        body["data"]["mfa_challenge"]
+            .as_str()
+            .expect("challenge")
+            .to_owned()
+    };
+    let challenge = login().await;
+    let finish = |challenge: String, code: String| {
+        let app = app.clone();
+        async move {
+            call(
+                &app,
+                Method::POST,
+                "/v1/auth/login/mfa",
+                None,
+                Some(json!({ "challenge": challenge, "code": code })),
+            )
+            .await
+        }
+    };
+    let (status, _) = finish(challenge.clone(), code_at(&secret, step)).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "replayed code");
+    let (status, body) = finish(challenge.clone(), code_at(&secret, step + 1)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(
+        body["data"]["token"]
+            .as_str()
+            .expect("token")
+            .starts_with("kvs_")
+    );
+    let (status, _) = finish(challenge, code_at(&secret, step + 1)).await;
+    assert_ne!(status, StatusCode::OK, "a challenge works once");
+
+    // A recovery code works once.
+    let challenge = login().await;
+    let (status, _) = finish(challenge.clone(), codes[0].to_uppercase()).await;
+    assert_eq!(status, StatusCode::OK);
+    let challenge = login().await;
+    let (status, _) = finish(challenge, codes[0].clone()).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let (_, body) = call(&app, Method::GET, "/v1/me/mfa", Some(&token), None).await;
+    assert_eq!(body["data"]["recovery_codes_left"], 9);
+    let (_, body) = call(&app, Method::GET, "/v1/me", Some(&token), None).await;
+    assert_eq!(body["data"]["user"]["mfa_enabled"], true);
+}
+
+/// Marks two-factor sign-in on, which Control requires.
+async fn mfa_on(pool: &PgPool, user_id: uuid::Uuid) {
+    sqlx::query("UPDATE users SET totp_secret = '\\x00', totp_enabled_at = now() WHERE id = $1")
+        .bind(user_id)
+        .execute(pool)
+        .await
+        .expect("mfa");
+}
+
+/// Signs in again (a second session) and returns its token.
+async fn register_login(app: &Router, email: &str) -> String {
+    let (status, body) = call(
+        app,
+        Method::POST,
+        "/v1/auth/login",
+        None,
+        Some(json!({ "email": email, "password": "correct horse battery staple" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    body["data"]["token"].as_str().expect("token").to_owned()
 }
 
 #[sqlx::test(migrator = "kivanta_database::MIGRATOR")]
@@ -1919,6 +2076,7 @@ async fn verification_is_tenant_scoped_and_conflict_free(pool: PgPool) {
     kivanta_access::grant_platform_role(&pool, owner_id, "platform_super_admin", None)
         .await
         .expect("grant");
+    mfa_on(&pool, owner_id).await;
     let (_, queue) = call(
         &app,
         Method::GET,

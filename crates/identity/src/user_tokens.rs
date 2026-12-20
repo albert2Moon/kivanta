@@ -12,6 +12,8 @@ text_enum! {
     pub enum TokenPurpose {
         EmailVerification => "email_verification",
         PasswordReset => "password_reset",
+        /// Password checked; waiting for the authenticator code.
+        MfaLogin => "mfa_login",
     }
 }
 
@@ -21,6 +23,7 @@ impl TokenPurpose {
         match self {
             TokenPurpose::EmailVerification => Duration::from_secs(24 * 3600),
             TokenPurpose::PasswordReset => Duration::from_secs(3600),
+            TokenPurpose::MfaLogin => Duration::from_secs(300),
         }
     }
 }

@@ -3,6 +3,7 @@ use chrono::{DateTime, Utc};
 use kivanta_core::{Error, validation::normalize_email};
 use kivanta_identity::{
     LoginInput, RegisterInput, User,
+    mfa::{self, MfaCodeInput, MfaDisableInput, MfaLoginInput, MfaSetup, MfaStatus, RecoveryCodes},
     recovery::{self, PasswordResetConfirmInput, PasswordResetRequestInput, TokenInput},
     sessions, users,
 };
@@ -22,6 +23,21 @@ pub struct AuthSession {
     pub token: String,
     pub expires_at: DateTime<Utc>,
     pub user: User,
+}
+
+/// Password accepted for an account with two-factor sign-in: trade the
+/// challenge and a code for a session at `POST /v1/auth/login/mfa`.
+#[derive(Serialize, utoipa::ToSchema)]
+pub struct MfaChallenge {
+    pub mfa_challenge: String,
+    pub expires_at: DateTime<Utc>,
+}
+
+#[derive(Serialize, utoipa::ToSchema)]
+#[serde(untagged)]
+pub enum LoginResponse {
+    Session(AuthSession),
+    Mfa(MfaChallenge),
 }
 
 fn rate_limit(state: &AppState, key: String) -> Result<(), Error> {
@@ -67,7 +83,7 @@ pub async fn register(
 /// Exchange email and password for a session token.
 #[utoipa::path(post, operation_id = "auth_login", path = "/v1/auth/login", tag = "auth", request_body = LoginInput,
     responses(
-        (status = 200, body = Data<AuthSession>),
+        (status = 200, body = Data<LoginResponse>, description = "A session, or a two-factor challenge"),
         (status = 401, body = ErrorBody),
         (status = 429, body = ErrorBody),
     ))]
@@ -75,7 +91,7 @@ pub async fn login(
     State(state): State<AppState>,
     ClientContext(ctx): ClientContext,
     Json(input): Json<LoginInput>,
-) -> ApiResult<Json<Data<AuthSession>>> {
+) -> ApiResult<Json<Data<LoginResponse>>> {
     rate_limit(
         &state,
         format!(
@@ -88,6 +104,43 @@ pub async fn login(
         format!("login:email:{}", normalize_email(&input.email)),
     )?;
     let user = users::verify_credentials(&state.db, &input, &ctx).await?;
+    if user.mfa_enabled {
+        let challenge = mfa::start_login(&state.db, user.id).await?;
+        return Ok(Data::new(LoginResponse::Mfa(MfaChallenge {
+            mfa_challenge: challenge,
+            expires_at: Utc::now() + chrono::Duration::minutes(5),
+        })));
+    }
+    let (token, session) =
+        sessions::create(&state.db, &user, state.config.session_ttl, &ctx).await?;
+    Ok(Data::new(LoginResponse::Session(AuthSession {
+        token,
+        expires_at: session.expires_at,
+        user,
+    })))
+}
+
+/// Finish signing in with the code from the authenticator app (or a recovery code).
+#[utoipa::path(post, operation_id = "auth_login_mfa", path = "/v1/auth/login/mfa", tag = "auth", request_body = MfaLoginInput,
+    responses(
+        (status = 200, body = Data<AuthSession>),
+        (status = 409, body = ErrorBody, description = "Challenge expired"),
+        (status = 422, body = ErrorBody, description = "Wrong code"),
+        (status = 429, body = ErrorBody),
+    ))]
+pub async fn login_mfa(
+    State(state): State<AppState>,
+    ClientContext(ctx): ClientContext,
+    Json(input): Json<MfaLoginInput>,
+) -> ApiResult<Json<Data<AuthSession>>> {
+    rate_limit(
+        &state,
+        format!("mfa:ip:{}", ctx.ip_address.as_deref().unwrap_or("unknown")),
+    )?;
+    // At most a few guesses per challenge (1 in 200,000 per guess with drift).
+    let key = kivanta_identity::token::hash(input.challenge.trim());
+    rate_limit(&state, format!("mfa:challenge:{}", hex(&key)))?;
+    let user = mfa::finish_login(&state.db, &state.secrets, &input, &ctx).await?;
     let (token, session) =
         sessions::create(&state.db, &user, state.config.session_ttl, &ctx).await?;
     Ok(Data::new(AuthSession {
@@ -95,6 +148,101 @@ pub async fn login(
         expires_at: session.expires_at,
         user,
     }))
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// Two-factor sign-in status for the signed-in user.
+#[utoipa::path(get, operation_id = "mfa_status", path = "/v1/me/mfa", tag = "identity", security(("session" = [])),
+    responses((status = 200, body = Data<MfaStatus>), (status = 401, body = ErrorBody)))]
+pub async fn mfa_status(
+    State(state): State<AppState>,
+    current: CurrentUser,
+) -> ApiResult<Json<Data<MfaStatus>>> {
+    Ok(Data::new(mfa::status(&state.db, current.user.id).await?))
+}
+
+/// Start setting up an authenticator app. Returns the secret and an
+/// `otpauth://` link to show as a QR code.
+#[utoipa::path(post, operation_id = "mfa_setup", path = "/v1/me/mfa/setup", tag = "identity", security(("session" = [])),
+    responses((status = 200, body = Data<MfaSetup>), (status = 409, body = ErrorBody)))]
+pub async fn mfa_setup(
+    State(state): State<AppState>,
+    current: CurrentUser,
+) -> ApiResult<Json<Data<MfaSetup>>> {
+    rate_limit(&state, format!("mfa-setup:user:{}", current.user.id))?;
+    Ok(Data::new(
+        mfa::begin_setup(&state.db, &state.secrets, &current.user).await?,
+    ))
+}
+
+/// Confirm a code from the app to turn two-factor on. Returns recovery codes
+/// once. Other sessions are signed out.
+#[utoipa::path(post, operation_id = "mfa_enable", path = "/v1/me/mfa/enable", tag = "identity", security(("session" = [])),
+    request_body = MfaCodeInput,
+    responses((status = 200, body = Data<RecoveryCodes>), (status = 422, body = ErrorBody)))]
+pub async fn mfa_enable(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Json(input): Json<MfaCodeInput>,
+) -> ApiResult<Json<Data<RecoveryCodes>>> {
+    rate_limit(&state, format!("mfa-enable:user:{}", current.user.id))?;
+    Ok(Data::new(
+        mfa::enable(
+            &state.db,
+            &state.secrets,
+            current.user.id,
+            current.session.id,
+            &input,
+            &current.ctx,
+        )
+        .await?,
+    ))
+}
+
+/// Turn two-factor off (password and a current code). Staff lose Control access.
+#[utoipa::path(post, operation_id = "mfa_disable", path = "/v1/me/mfa/disable", tag = "identity", security(("session" = [])),
+    request_body = MfaDisableInput,
+    responses((status = 204), (status = 422, body = ErrorBody)))]
+pub async fn mfa_disable(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Json(input): Json<MfaDisableInput>,
+) -> ApiResult<StatusCode> {
+    rate_limit(&state, format!("mfa-disable:user:{}", current.user.id))?;
+    mfa::disable(
+        &state.db,
+        &state.secrets,
+        current.user.id,
+        &input,
+        &current.ctx,
+    )
+    .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// New recovery codes; the old ones stop working.
+#[utoipa::path(post, operation_id = "mfa_recovery_codes", path = "/v1/me/mfa/recovery-codes", tag = "identity", security(("session" = [])),
+    request_body = MfaCodeInput,
+    responses((status = 200, body = Data<RecoveryCodes>), (status = 422, body = ErrorBody)))]
+pub async fn mfa_recovery_codes(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Json(input): Json<MfaCodeInput>,
+) -> ApiResult<Json<Data<RecoveryCodes>>> {
+    rate_limit(&state, format!("mfa-codes:user:{}", current.user.id))?;
+    Ok(Data::new(
+        mfa::regenerate_recovery_codes(
+            &state.db,
+            &state.secrets,
+            current.user.id,
+            &input,
+            &current.ctx,
+        )
+        .await?,
+    ))
 }
 
 /// Revoke the current session.

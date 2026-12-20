@@ -27,6 +27,10 @@ pub mod actions {
     pub const USER_LOGGED_IN: &str = "user.logged_in";
     pub const USER_LOGIN_FAILED: &str = "user.login_failed";
     pub const USER_LOGGED_OUT: &str = "user.logged_out";
+    pub const USER_MFA_ENABLED: &str = "user.mfa_enabled";
+    pub const USER_MFA_DISABLED: &str = "user.mfa_disabled";
+    pub const USER_MFA_FAILED: &str = "user.mfa_failed";
+    pub const USER_RECOVERY_CODE_USED: &str = "user.recovery_code_used";
     pub const USER_EMAIL_VERIFIED: &str = "user.email_verified";
     pub const USER_PASSWORD_RESET_REQUESTED: &str = "user.password_reset_requested";
     pub const USER_PASSWORD_RESET: &str = "user.password_reset";

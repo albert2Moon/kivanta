@@ -10,7 +10,7 @@ import { useForm } from "react-hook-form";
 
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Field, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { loginSchema, type LoginValues } from "@/features/auth/schemas";
@@ -25,13 +25,26 @@ export function LoginForm() {
     defaultValues: { email: "", password: "" },
   });
   const { errors, isSubmitting } = form.formState;
+  const [needsCode, setNeedsCode] = useState(false);
+  const done = () => {
+    router.replace(safeNextPath(params.get("next"), "/dashboard") as Route);
+    router.refresh();
+  };
+
+  if (needsCode) return <CodeStep onDone={done} onRestart={() => setNeedsCode(false)} />;
 
   const onSubmit = form.handleSubmit(async (values) => {
     setFormError(null);
     try {
-      await postJson("/api/auth/login", values);
-      router.replace(safeNextPath(params.get("next"), "/dashboard") as Route);
-      router.refresh();
+      const result = await postJson<{ data: { mfa_required?: boolean } }>(
+        "/api/auth/login",
+        values,
+      );
+      if (result.data.mfa_required) {
+        setNeedsCode(true);
+        return;
+      }
+      done();
     } catch (error) {
       if (error instanceof ApiRequestError && error.status === 401)
         setFormError("That email and password don't match an account.");
@@ -82,6 +95,72 @@ export function LoginForm() {
         <Button type="submit" size="lg" disabled={isSubmitting} className="w-full">
           {isSubmitting ? <Spinner data-icon="inline-start" /> : null}
           Sign in
+        </Button>
+      </FieldGroup>
+    </form>
+  );
+}
+
+/** Second step for accounts with two-factor sign-in. */
+function CodeStep({ onDone, onRestart }: { onDone: () => void; onRestart: () => void }) {
+  const [code, setCode] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setBusy(true);
+    try {
+      await postJson("/api/auth/login/mfa", { code });
+      onDone();
+    } catch (err) {
+      setBusy(false);
+      if (err instanceof ApiRequestError && err.status === 409) {
+        onRestart();
+        return;
+      }
+      if (err instanceof ApiRequestError && err.status === 429)
+        setError("Too many attempts. Wait a minute and try again.");
+      else
+        setError(
+          err instanceof ApiRequestError && err.status === 422
+            ? "That code isn't right. Use the current code from your app, or a recovery code."
+            : err instanceof Error
+              ? err.message
+              : "Sign-in failed. Try again.",
+        );
+    }
+  };
+  return (
+    <form onSubmit={submit} noValidate>
+      <FieldGroup>
+        {error ? (
+          <Alert variant="destructive">
+            <AlertDescription>{error}</AlertDescription>
+          </Alert>
+        ) : null}
+        <Field>
+          <FieldLabel htmlFor="mfa-code">Authentication code</FieldLabel>
+          <Input
+            id="mfa-code"
+            autoFocus
+            autoComplete="one-time-code"
+            inputMode="text"
+            value={code}
+            onChange={(e) => setCode(e.target.value)}
+            placeholder="123456"
+          />
+          <FieldDescription>
+            Enter the 6-digit code from your authenticator app. Lost your phone? Enter one of your
+            recovery codes instead.
+          </FieldDescription>
+        </Field>
+        <Button type="submit" size="lg" disabled={busy || !code.trim()} className="w-full">
+          {busy ? <Spinner data-icon="inline-start" /> : null}
+          Verify and sign in
+        </Button>
+        <Button type="button" variant="ghost" onClick={onRestart}>
+          Use a different account
         </Button>
       </FieldGroup>
     </form>

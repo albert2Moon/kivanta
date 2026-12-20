@@ -3834,6 +3834,57 @@
         },
         "responses": {
           "200": {
+            "description": "A session, or a two-factor challenge",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_LoginResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/auth/login/mfa": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Finish signing in with the code from the authenticator app (or a recovery code).",
+        "operationId": "auth_login_mfa",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MfaLoginInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
             "description": "",
             "content": {
               "application/json": {
@@ -3843,8 +3894,18 @@
               }
             }
           },
-          "401": {
-            "description": "",
+          "409": {
+            "description": "Challenge expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Wrong code",
             "content": {
               "application/json": {
                 "schema": {
@@ -4217,6 +4278,209 @@
             }
           },
           "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/v1/me/mfa": {
+      "get": {
+        "tags": [
+          "identity"
+        ],
+        "summary": "Two-factor sign-in status for the signed-in user.",
+        "operationId": "mfa_status",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_MfaStatus"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/v1/me/mfa/disable": {
+      "post": {
+        "tags": [
+          "identity"
+        ],
+        "summary": "Turn two-factor off (password and a current code). Staff lose Control access.",
+        "operationId": "mfa_disable",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MfaDisableInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "422": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/v1/me/mfa/enable": {
+      "post": {
+        "tags": [
+          "identity"
+        ],
+        "summary": "Confirm a code from the app to turn two-factor on. Returns recovery codes\nonce. Other sessions are signed out.",
+        "operationId": "mfa_enable",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MfaCodeInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_RecoveryCodes"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/v1/me/mfa/recovery-codes": {
+      "post": {
+        "tags": [
+          "identity"
+        ],
+        "summary": "New recovery codes; the old ones stop working.",
+        "operationId": "mfa_recovery_codes",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MfaCodeInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_RecoveryCodes"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/v1/me/mfa/setup": {
+      "post": {
+        "tags": [
+          "identity"
+        ],
+        "summary": "Start setting up an authenticator app. Returns the secret and an\n`otpauth://` link to show as a QR code.",
+        "operationId": "mfa_setup",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_MfaSetup"
+                }
+              }
+            }
+          },
+          "409": {
             "description": "",
             "content": {
               "application/json": {
@@ -13687,6 +13951,25 @@
           }
         }
       },
+      "Data_LoginResponse": {
+        "type": "object",
+        "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AuthSession"
+              },
+              {
+                "$ref": "#/components/schemas/MfaChallenge"
+              }
+            ]
+          }
+        }
+      },
       "Data_MarkHandledResult": {
         "type": "object",
         "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
@@ -13967,6 +14250,66 @@
               "updated_at": {
                 "type": "string",
                 "format": "date-time"
+              }
+            }
+          }
+        }
+      },
+      "Data_MfaSetup": {
+        "type": "object",
+        "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "description": "What the authenticator app needs. Shown once while setting up.",
+            "required": [
+              "secret",
+              "otpauth_uri"
+            ],
+            "properties": {
+              "otpauth_uri": {
+                "type": "string",
+                "description": "`otpauth://` link, shown as a QR code."
+              },
+              "secret": {
+                "type": "string",
+                "description": "Base32 secret, for typing into the app by hand."
+              }
+            }
+          }
+        }
+      },
+      "Data_MfaStatus": {
+        "type": "object",
+        "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "enabled",
+              "recovery_codes_left"
+            ],
+            "properties": {
+              "enabled": {
+                "type": "boolean"
+              },
+              "enabled_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              },
+              "recovery_codes_left": {
+                "type": "integer",
+                "format": "int64",
+                "description": "Unused recovery codes left."
               }
             }
           }
@@ -15407,6 +15750,30 @@
           }
         }
       },
+      "Data_RecoveryCodes": {
+        "type": "object",
+        "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "description": "Recovery codes, shown once.",
+            "required": [
+              "recovery_codes"
+            ],
+            "properties": {
+              "recovery_codes": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
       "Data_RefundRecheckResult": {
         "type": "object",
         "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
@@ -15626,7 +15993,8 @@
               "email",
               "full_name",
               "status",
-              "created_at"
+              "created_at",
+              "mfa_enabled"
             ],
             "properties": {
               "created_at": {
@@ -15656,6 +16024,10 @@
                   "null"
                 ],
                 "format": "date-time"
+              },
+              "mfa_enabled": {
+                "type": "boolean",
+                "description": "Two-factor sign-in is on."
               },
               "phone": {
                 "type": [
@@ -17570,7 +17942,8 @@
                 "email",
                 "full_name",
                 "status",
-                "created_at"
+                "created_at",
+                "mfa_enabled"
               ],
               "properties": {
                 "created_at": {
@@ -17600,6 +17973,10 @@
                     "null"
                   ],
                   "format": "date-time"
+                },
+                "mfa_enabled": {
+                  "type": "boolean",
+                  "description": "Two-factor sign-in is on."
                 },
                 "phone": {
                   "type": [
@@ -19063,6 +19440,16 @@
           }
         }
       },
+      "LoginResponse": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/AuthSession"
+          },
+          {
+            "$ref": "#/components/schemas/MfaChallenge"
+          }
+        ]
+      },
       "MarkHandledInput": {
         "type": "object",
         "required": [
@@ -19470,6 +19857,109 @@
               "null"
             ],
             "description": "Required for email, not allowed for SMS."
+          }
+        }
+      },
+      "MfaChallenge": {
+        "type": "object",
+        "description": "Password accepted for an account with two-factor sign-in: trade the\nchallenge and a code for a session at `POST /v1/auth/login/mfa`.",
+        "required": [
+          "mfa_challenge",
+          "expires_at"
+        ],
+        "properties": {
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "mfa_challenge": {
+            "type": "string"
+          }
+        }
+      },
+      "MfaCodeInput": {
+        "type": "object",
+        "required": [
+          "code"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "The 6-digit code from the authenticator app."
+          }
+        }
+      },
+      "MfaDisableInput": {
+        "type": "object",
+        "required": [
+          "password",
+          "code"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "password": {
+            "type": "string",
+            "format": "password"
+          }
+        }
+      },
+      "MfaLoginInput": {
+        "type": "object",
+        "required": [
+          "challenge",
+          "code"
+        ],
+        "properties": {
+          "challenge": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string",
+            "description": "The 6-digit code, or a recovery code."
+          }
+        }
+      },
+      "MfaSetup": {
+        "type": "object",
+        "description": "What the authenticator app needs. Shown once while setting up.",
+        "required": [
+          "secret",
+          "otpauth_uri"
+        ],
+        "properties": {
+          "otpauth_uri": {
+            "type": "string",
+            "description": "`otpauth://` link, shown as a QR code."
+          },
+          "secret": {
+            "type": "string",
+            "description": "Base32 secret, for typing into the app by hand."
+          }
+        }
+      },
+      "MfaStatus": {
+        "type": "object",
+        "required": [
+          "enabled",
+          "recovery_codes_left"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "enabled_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "recovery_codes_left": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unused recovery codes left."
           }
         }
       },
@@ -21512,6 +22002,21 @@
           }
         }
       },
+      "RecoveryCodes": {
+        "type": "object",
+        "description": "Recovery codes, shown once.",
+        "required": [
+          "recovery_codes"
+        ],
+        "properties": {
+          "recovery_codes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
       "RefundRecheckResult": {
         "type": "object",
         "required": [
@@ -22638,7 +23143,8 @@
           "email",
           "full_name",
           "status",
-          "created_at"
+          "created_at",
+          "mfa_enabled"
         ],
         "properties": {
           "created_at": {
@@ -22668,6 +23174,10 @@
               "null"
             ],
             "format": "date-time"
+          },
+          "mfa_enabled": {
+            "type": "boolean",
+            "description": "Two-factor sign-in is on."
           },
           "phone": {
             "type": [

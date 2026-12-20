@@ -3,11 +3,15 @@ import "server-only";
 import { NextResponse, type NextRequest } from "next/server";
 
 import { forwardedHeaders, isSameOrigin, sessionCookie } from "@/lib/bff";
-import { SESSION_COOKIE } from "@/lib/constants";
-import { env } from "@/lib/env";
+import { MFA_COOKIE, SESSION_COOKIE } from "@/lib/constants";
+import { env, isProduction } from "@/lib/env";
 
 interface AuthSessionBody {
   data: { token: string; expires_at: string; user: unknown };
+}
+
+interface MfaChallengeBody {
+  data: { mfa_challenge: string; expires_at: string };
 }
 
 /**
@@ -16,7 +20,8 @@ interface AuthSessionBody {
  */
 export async function exchangeForSession(
   request: NextRequest,
-  apiPath: "/v1/auth/login" | "/v1/auth/register",
+  apiPath: "/v1/auth/login" | "/v1/auth/register" | "/v1/auth/login/mfa",
+  transformBody?: (body: string) => string | null,
 ) {
   if (!isSameOrigin(request)) {
     return NextResponse.json(
@@ -29,7 +34,7 @@ export async function exchangeForSession(
     upstream = await fetch(new URL(apiPath, env.KIVANTA_API_URL), {
       method: "POST",
       headers: { "content-type": "application/json", ...forwardedHeaders(request) },
-      body: await request.text(),
+      body: transformBody ? (transformBody(await request.text()) ?? "") : await request.text(),
       cache: "no-store",
     });
   } catch {
@@ -39,7 +44,23 @@ export async function exchangeForSession(
     );
   }
   const body = (await upstream.json().catch(() => null)) as
-    AuthSessionBody | Record<string, unknown> | null;
+    AuthSessionBody | MfaChallengeBody | Record<string, unknown> | null;
+  if (upstream.ok && body && "data" in body && "mfa_challenge" in (body as MfaChallengeBody).data) {
+    // Password accepted; the code comes next. The challenge stays in an
+    // HttpOnly cookie, never in the browser's JS.
+    const challenge = (body as MfaChallengeBody).data;
+    const response = NextResponse.json({ data: { mfa_required: true } });
+    response.cookies.set({
+      name: MFA_COOKIE,
+      value: challenge.mfa_challenge,
+      httpOnly: true,
+      secure: isProduction,
+      sameSite: "strict",
+      path: "/api/auth/login",
+      expires: new Date(challenge.expires_at),
+    });
+    return response;
+  }
   if (!upstream.ok || !body || !("data" in body)) {
     return NextResponse.json(
       body ?? { error: { code: "unknown_error", message: "Request failed" } },
@@ -51,6 +72,8 @@ export async function exchangeForSession(
   const session = (body as AuthSessionBody).data;
   const response = NextResponse.json({ data: { user: session.user } }, { status: upstream.status });
   response.cookies.set(sessionCookie(session.token, session.expires_at));
+  if (apiPath === "/v1/auth/login/mfa")
+    response.cookies.set({ name: MFA_COOKIE, value: "", path: "/api/auth/login", maxAge: 0 });
   return response;
 }
 

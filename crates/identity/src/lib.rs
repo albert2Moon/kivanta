@@ -6,6 +6,7 @@
 //! - Login is constant-shape: unknown emails still run a password verification so
 //!   response timing does not reveal which emails are registered.
 
+pub mod mfa;
 pub mod password;
 pub mod recovery;
 pub mod sessions;

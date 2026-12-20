@@ -6,8 +6,7 @@ use kivanta_config::ApiConfig;
 use kivanta_payments::provider_credentials::ProviderRegistry;
 use tokio::net::TcpListener;
 
-const USAGE: &str =
-    "usage: kivanta-api [serve | migrate | openapi | grant-platform-role <email> <role>]";
+const USAGE: &str = "usage: kivanta-api [serve | migrate | openapi | grant-platform-role <email> <role> | reset-mfa <email>]";
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -41,6 +40,12 @@ async fn main() -> anyhow::Result<()> {
                 anyhow::bail!(USAGE);
             };
             grant_platform_role(&pool, email, role).await
+        }
+        "reset-mfa" => {
+            let Some(email) = args.get(1) else {
+                anyhow::bail!(USAGE);
+            };
+            reset_mfa(&pool, email).await
         }
         _ => anyhow::bail!(USAGE),
     }
@@ -108,6 +113,40 @@ async fn seal_legacy_webhook_secrets(
     if sealed > 0 {
         tracing::info!(sealed, "encrypted stored webhook secrets");
     }
+    Ok(())
+}
+
+/// Recovery helper: turns two-factor sign-in off for a user who lost their
+/// phone and recovery codes, and signs them out everywhere. Run from a trusted
+/// shell only, after confirming who is asking.
+async fn reset_mfa(pool: &kivanta_database::PgPool, email: &str) -> anyhow::Result<()> {
+    let email = kivanta_core::validation::normalize_email(email);
+    let mut tx = pool.begin().await?;
+    let user_id: Option<uuid::Uuid> = sqlx::query_scalar(
+        "UPDATE users SET totp_secret = NULL, totp_pending_secret = NULL, totp_enabled_at = NULL,
+                totp_last_step = NULL WHERE email = $1 RETURNING id",
+    )
+    .bind(&email)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let user_id = user_id.context("no user with that email")?;
+    sqlx::query("DELETE FROM user_recovery_codes WHERE user_id = $1")
+        .bind(user_id)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("UPDATE sessions SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL")
+        .bind(user_id)
+        .execute(&mut *tx)
+        .await?;
+    kivanta_audit::record(
+        &mut *tx,
+        &kivanta_audit::AuditEvent::by_system(kivanta_audit::actions::USER_MFA_DISABLED)
+            .target("user", user_id)
+            .metadata(serde_json::json!({ "via": "cli" })),
+    )
+    .await?;
+    tx.commit().await?;
+    tracing::info!(%user_id, "two-factor sign-in reset");
     Ok(())
 }
 

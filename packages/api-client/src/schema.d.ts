@@ -1095,6 +1095,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/auth/login/mfa": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Finish signing in with the code from the authenticator app (or a recovery code). */
+        post: operations["auth_login_mfa"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/auth/logout": {
         parameters: {
             query?: never;
@@ -1235,6 +1252,97 @@ export interface paths {
         get: operations["me"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/mfa": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Two-factor sign-in status for the signed-in user. */
+        get: operations["mfa_status"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/mfa/disable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Turn two-factor off (password and a current code). Staff lose Control access. */
+        post: operations["mfa_disable"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/mfa/enable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirm a code from the app to turn two-factor on. Returns recovery codes
+         *     once. Other sessions are signed out.
+         */
+        post: operations["mfa_enable"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/mfa/recovery-codes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** New recovery codes; the old ones stop working. */
+        post: operations["mfa_recovery_codes"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/mfa/setup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start setting up an authenticator app. Returns the secret and an
+         *     `otpauth://` link to show as a QR code.
+         */
+        post: operations["mfa_setup"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3737,6 +3845,10 @@ export interface components {
             };
         };
         /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
+        Data_LoginResponse: {
+            data: components["schemas"]["AuthSession"] | components["schemas"]["MfaChallenge"];
+        };
+        /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
         Data_MarkHandledResult: {
             data: {
                 /**
@@ -3826,6 +3938,29 @@ export interface components {
                 subject?: string | null;
                 /** Format: date-time */
                 updated_at: string;
+            };
+        };
+        /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
+        Data_MfaSetup: {
+            /** @description What the authenticator app needs. Shown once while setting up. */
+            data: {
+                /** @description `otpauth://` link, shown as a QR code. */
+                otpauth_uri: string;
+                /** @description Base32 secret, for typing into the app by hand. */
+                secret: string;
+            };
+        };
+        /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
+        Data_MfaStatus: {
+            data: {
+                enabled: boolean;
+                /** Format: date-time */
+                enabled_at?: string | null;
+                /**
+                 * Format: int64
+                 * @description Unused recovery codes left.
+                 */
+                recovery_codes_left: number;
             };
         };
         /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
@@ -4296,6 +4431,13 @@ export interface components {
             };
         };
         /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
+        Data_RecoveryCodes: {
+            /** @description Recovery codes, shown once. */
+            data: {
+                recovery_codes: string[];
+            };
+        };
+        /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
         Data_RefundRecheckResult: {
             data: {
                 /** @description `succeeded`, `failed`, or still `review`. */
@@ -4372,6 +4514,8 @@ export interface components {
                 id: string;
                 /** Format: date-time */
                 last_login_at?: string | null;
+                /** @description Two-factor sign-in is on. */
+                mfa_enabled: boolean;
                 phone?: string | null;
                 status: components["schemas"]["UserStatus"];
             };
@@ -4992,6 +5136,8 @@ export interface components {
                 id: string;
                 /** Format: date-time */
                 last_login_at?: string | null;
+                /** @description Two-factor sign-in is on. */
+                mfa_enabled: boolean;
                 phone?: string | null;
                 status: components["schemas"]["UserStatus"];
             }[];
@@ -5462,6 +5608,7 @@ export interface components {
             /** Format: password */
             password: string;
         };
+        LoginResponse: components["schemas"]["AuthSession"] | components["schemas"]["MfaChallenge"];
         MarkHandledInput: {
             /** @description 1 to 100 message IDs. */
             ids: string[];
@@ -5589,6 +5736,46 @@ export interface components {
             name: string;
             /** @description Required for email, not allowed for SMS. */
             subject?: string | null;
+        };
+        /**
+         * @description Password accepted for an account with two-factor sign-in: trade the
+         *     challenge and a code for a session at `POST /v1/auth/login/mfa`.
+         */
+        MfaChallenge: {
+            /** Format: date-time */
+            expires_at: string;
+            mfa_challenge: string;
+        };
+        MfaCodeInput: {
+            /** @description The 6-digit code from the authenticator app. */
+            code: string;
+        };
+        MfaDisableInput: {
+            code: string;
+            /** Format: password */
+            password: string;
+        };
+        MfaLoginInput: {
+            challenge: string;
+            /** @description The 6-digit code, or a recovery code. */
+            code: string;
+        };
+        /** @description What the authenticator app needs. Shown once while setting up. */
+        MfaSetup: {
+            /** @description `otpauth://` link, shown as a QR code. */
+            otpauth_uri: string;
+            /** @description Base32 secret, for typing into the app by hand. */
+            secret: string;
+        };
+        MfaStatus: {
+            enabled: boolean;
+            /** Format: date-time */
+            enabled_at?: string | null;
+            /**
+             * Format: int64
+             * @description Unused recovery codes left.
+             */
+            recovery_codes_left: number;
         };
         /** @description An amount in the currency's minor unit (e.g. UGX 5,000 is `amount_minor = 5000`). */
         Money: {
@@ -6265,6 +6452,10 @@ export interface components {
             started_at: string;
             status: components["schemas"]["RunStatus"];
         };
+        /** @description Recovery codes, shown once. */
+        RecoveryCodes: {
+            recovery_codes: string[];
+        };
         RefundRecheckResult: {
             /** @description `succeeded`, `failed`, or still `review`. */
             status: string;
@@ -6678,6 +6869,8 @@ export interface components {
             id: string;
             /** Format: date-time */
             last_login_at?: string | null;
+            /** @description Two-factor sign-in is on. */
+            mfa_enabled: boolean;
             phone?: string | null;
             status: components["schemas"]["UserStatus"];
         };
@@ -9182,6 +9375,46 @@ export interface operations {
             };
         };
         responses: {
+            /** @description A session, or a two-factor challenge */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_LoginResponse"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    auth_login_mfa: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MfaLoginInput"];
+            };
+        };
+        responses: {
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -9190,7 +9423,17 @@ export interface operations {
                     "application/json": components["schemas"]["Data_AuthSession"];
                 };
             };
-            401: {
+            /** @description Challenge expired */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Wrong code */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -9488,6 +9731,151 @@ export interface operations {
                 };
             };
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    mfa_status: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_MfaStatus"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    mfa_disable: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MfaDisableInput"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    mfa_enable: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MfaCodeInput"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_RecoveryCodes"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    mfa_recovery_codes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MfaCodeInput"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_RecoveryCodes"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    mfa_setup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_MfaSetup"];
+                };
+            };
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

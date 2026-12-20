@@ -12,6 +12,10 @@ workspace = true
 
 [dependencies]
 argon2.workspace = true
+hmac.workspace = true
+rand.workspace = true
+sha1.workspace = true
+subtle.workspace = true
 base64.workspace = true
 chrono.workspace = true
 kivanta-audit.workspace = true

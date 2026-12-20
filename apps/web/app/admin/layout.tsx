@@ -3,6 +3,7 @@ import { unwrap } from "@kivanta/api-client";
 import { notFound, redirect } from "next/navigation";
 
 import { DashboardShell } from "@/components/layout/dashboard-shell";
+import { MfaSetup } from "@/features/account/mfa-setup";
 import { getSession, serverApi } from "@/lib/api/server";
 
 /**
@@ -14,6 +15,21 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   const session = await getSession();
   if (!session) redirect("/auth/login?next=/admin");
   if (session.platform.roles.length === 0) notFound();
+  // The API refuses Control to staff without two-factor sign-in; set it up first.
+  if (!session.user.mfa_enabled)
+    return (
+      <Providers>
+        <DashboardShell
+          section="admin"
+          breadcrumbRoot="Control"
+          permissions={[]}
+          user={session.user}
+          badges={{}}
+        >
+          <MfaSetup />
+        </DashboardShell>
+      </Providers>
+    );
 
   const api = await serverApi();
   const waiting = session.platform.permissions.includes("platform.organizations.read")

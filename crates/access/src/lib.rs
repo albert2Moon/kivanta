@@ -202,6 +202,15 @@ pub async fn require_platform_permission(
     if !access.is_staff() {
         return Err(Error::NotFound("resource"));
     }
+    // Control acts on every organisation's money: staff need two-factor on.
+    let mfa: bool =
+        sqlx::query_scalar("SELECT totp_enabled_at IS NOT NULL FROM users WHERE id = $1")
+            .bind(user_id)
+            .fetch_one(pool)
+            .await?;
+    if !mfa {
+        return Err(Error::MfaRequired);
+    }
     if !access.has(permission) {
         return Err(Error::Forbidden);
     }

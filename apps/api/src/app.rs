@@ -39,6 +39,12 @@ pub fn build_router(state: AppState) -> Router {
         .route("/openapi.json", get(openapi_json))
         .route("/auth/register", post(auth::register))
         .route("/auth/login", post(auth::login))
+        .route("/auth/login/mfa", post(auth::login_mfa))
+        .route("/me/mfa", get(auth::mfa_status))
+        .route("/me/mfa/setup", post(auth::mfa_setup))
+        .route("/me/mfa/enable", post(auth::mfa_enable))
+        .route("/me/mfa/disable", post(auth::mfa_disable))
+        .route("/me/mfa/recovery-codes", post(auth::mfa_recovery_codes))
         .route("/auth/logout", post(auth::logout))
         .route(
             "/auth/email-verification/request",

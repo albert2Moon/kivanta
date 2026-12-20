@@ -51,6 +51,9 @@ pub enum Error {
     PreconditionFailed(String),
     #[error("{}", .0.message)]
     PlanLimit(Box<PlanLimitError>),
+    /// Platform staff must turn on two-factor sign-in before using Control.
+    #[error("turn on two-factor sign-in to use Kivanta Control")]
+    MfaRequired,
     #[error("too many requests")]
     RateLimited { retry_after_secs: u64 },
     #[error("{0} is not available yet")]

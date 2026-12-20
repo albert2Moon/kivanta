@@ -33,10 +33,12 @@ pub struct User {
     pub email_verified_at: Option<DateTime<Utc>>,
     pub last_login_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
+    /// Two-factor sign-in is on.
+    pub mfa_enabled: bool,
 }
 
-pub(crate) const USER_COLUMNS: &str =
-    "id, email, full_name, phone, status, email_verified_at, last_login_at, created_at";
+pub(crate) const USER_COLUMNS: &str = "id, email, full_name, phone, status, email_verified_at, last_login_at, created_at, \
+     totp_enabled_at IS NOT NULL AS mfa_enabled";
 
 #[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
 pub struct RegisterInput {

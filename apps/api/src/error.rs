@@ -78,6 +78,7 @@ impl IntoResponse for ApiError {
             Error::Validation(_) => (StatusCode::UNPROCESSABLE_ENTITY, "validation_failed"),
             Error::PreconditionFailed(_) => (StatusCode::CONFLICT, "precondition_failed"),
             Error::PlanLimit(_) => (StatusCode::FORBIDDEN, "plan_limit_reached"),
+            Error::MfaRequired => (StatusCode::FORBIDDEN, "mfa_required"),
             Error::RateLimited { .. } => (StatusCode::TOO_MANY_REQUESTS, "rate_limited"),
             Error::NotImplemented(_) => (StatusCode::NOT_IMPLEMENTED, "not_implemented"),
             Error::Database(_) | Error::Internal(_) => {
