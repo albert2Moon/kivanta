@@ -11,7 +11,7 @@ import {
   CheckoutWaiting,
   type CheckoutMerchant,
 } from "@/components/checkout/checkout";
-import { TransactionStatusBadge } from "@/components/kivanta/transaction-status-badge";
+import { Amount, TransactionStatusBadge } from "@/components/kivanta/transaction-status-badge";
 import { cn } from "@/lib/utils";
 
 export const sampleMerchant: CheckoutMerchant = {
@@ -83,16 +83,20 @@ export const SuccessScreen = () => (
 export function ImagePanel({
   children,
   label,
+  decorative,
   className,
 }: {
   children: React.ReactNode;
-  label: string;
+  /** What the illustration shows; leave out with `decorative` when nearby text says it. */
+  label?: string;
+  decorative?: boolean;
   className?: string;
 }) {
   return (
     <div
-      role="img"
-      aria-label={label}
+      role={decorative ? undefined : "img"}
+      aria-label={decorative ? undefined : label}
+      aria-hidden={decorative || undefined}
       className={cn(
         "relative flex items-center justify-center overflow-hidden rounded-2xl bg-muted",
         className,
@@ -107,19 +111,20 @@ export function HeroVisual() {
   return (
     <ImagePanel
       label="Illustration: a customer's phone showing a UGX 45,000 MTN payment as successful, and the SMS the shop receives"
-      className="aspect-[4/5] w-full max-w-[460px] justify-self-center lg:justify-self-end"
+      className="w-full max-w-[460px] flex-col gap-4 justify-self-center py-6 sm:aspect-[4/5] sm:flex-row sm:py-0 lg:justify-self-end"
     >
       <PhoneFrame scale={0.6}>
         <SuccessScreen />
       </PhoneFrame>
-      <div className="absolute right-5 bottom-5 w-56 rounded-lg border border-border bg-card p-3 shadow-md">
+      <div className="w-64 rounded-lg border border-border bg-card p-3 shadow-md sm:absolute sm:right-5 sm:bottom-5 sm:w-56">
         <div className="flex items-center justify-between text-caption text-muted-foreground">
           <span className="inline-flex items-center gap-1.5">
             <MessageSquare className="size-3.5" aria-hidden /> SMS to you, the seller
           </span>
           <span className="amount">13:21</span>
         </div>
-        <p className="mt-1.5 text-ui">
+        <Amount value={45000} size="display" className="mt-2" />
+        <p className="mt-1.5 text-caption text-muted-foreground">
           You received UGX 45,000 from 0772 418 093 for School shoes, size 34. Ref KV-48213.
         </p>
         <TransactionStatusBadge status="successful" className="mt-2" />
@@ -140,7 +145,7 @@ export function SmsInboxScreen() {
   const messages = [
     "You received UGX 45,000 from 0772 418 093 for School shoes, size 34. Ref KV-48213.",
     "You received UGX 210,000 from 0706 318 552 for Payment link: Sugar 50kg. Ref KV-48190.",
-    "Today so far: UGX 4,812,500 from 412 payments.",
+    "Today so far: UGX 255,000 from 2 payments.",
   ];
   return (
     <div className="flex h-full flex-col bg-background">

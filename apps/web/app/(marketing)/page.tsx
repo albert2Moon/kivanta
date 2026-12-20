@@ -19,6 +19,7 @@ import {
   AccordionTrigger,
 } from "@/components/ui/accordion";
 import { Button } from "@/components/ui/button";
+import { publicEnv } from "@/lib/public-env";
 
 export const metadata: Metadata = {
   title: { absolute: "Kivanta: get paid with MTN and Airtel mobile money" },
@@ -35,7 +36,7 @@ export default function HomePage() {
       <Networks />
       <HowItWorks />
       <Everything />
-      <WhoItsFor />
+      {publicEnv.showAudienceSection ? <WhoItsFor /> : null}
       <ForDevelopers />
       <MoneyAndQuestions />
       <Trust />
@@ -51,7 +52,8 @@ function Hero() {
         <h1 className="max-w-prose text-display">Get paid with MTN and Airtel mobile money</h1>
         <p className="mt-5 max-w-prose text-body text-muted-foreground">
           Send a payment link, show a QR code or share an invoice. Your customer pays from their
-          phone, and you both get a confirmation by SMS.
+          phone, and you both get a confirmation by SMS. MTN and Airtel payments arrive in one
+          place, so you never check two phones again.
         </p>
         <div className="mt-8 flex flex-wrap gap-3">
           <CtaLink href="/auth/register">Get early access</CtaLink>
@@ -117,10 +119,7 @@ function HowItWorks() {
         <ol className="mt-10 grid gap-6 md:grid-cols-3">
           {steps.map((s, i) => (
             <li key={s.title} className="overflow-hidden rounded-xl border border-border bg-card">
-              <ImagePanel
-                label={`Illustration: ${s.title}`}
-                className="aspect-[4/3] items-start rounded-none pt-6"
-              >
+              <ImagePanel decorative className="aspect-[4/3] items-start rounded-none pt-6">
                 <div>
                   <PhoneFrame scale={0.46}>{s.screen}</PhoneFrame>
                 </div>
@@ -141,28 +140,20 @@ function HowItWorks() {
 function Everything() {
   const items = [
     {
-      title: "Payment links",
-      text: "Send a link for any amount. Your customer opens it and pays in seconds.",
-    },
-    {
-      title: "QR codes for your counter",
-      text: "Print one code. Customers scan it and pay without asking for your number.",
+      title: "Payment links and QR codes",
+      text: "Send a link for any amount, or print one QR code for your counter. Customers pay without asking for your number.",
     },
     {
       title: "Invoices",
-      text: "Bill a client with your name on it, and see the moment it's paid.",
+      text: "Bill a client with your name on it, and see when it's paid.",
     },
     {
       title: "SMS and email receipts",
       text: "Every payment confirmed to you and your customer, automatically.",
     },
     {
-      title: "Reports you can trust",
-      text: "See what came in today, this week or this month, and download it for your accountant.",
-    },
-    {
-      title: "Both networks, one place",
-      text: "MTN and Airtel payments together, so you never check two phones again.",
+      title: "Reports for your accountant",
+      text: "See what came in today, this week or this month, and download it.",
     },
   ];
   return (
@@ -177,7 +168,7 @@ function Everything() {
         <p className="mt-2 text-body text-muted-foreground">
           One dashboard for every way your customers pay you.
         </p>
-        <ul className="mt-10 grid gap-x-10 gap-y-8 sm:grid-cols-2 lg:grid-cols-3">
+        <ul className="mt-10 grid gap-x-10 gap-y-8 sm:grid-cols-2 lg:grid-cols-4">
           {items.map((item) => (
             <li key={item.title} className="border-t border-border pt-5">
               <h3 className="text-body font-medium">{item.title}</h3>
@@ -210,7 +201,7 @@ function WhoItsFor() {
           {groups.map((g) => (
             <li key={g.title} className="grid gap-3">
               <ImagePlaceholder label={g.photo} ratio="4/3" />
-              <h3 className="text-ui font-medium">{g.title}</h3>
+              <h3 className="text-heading">{g.title}</h3>
             </li>
           ))}
         </ul>
@@ -242,8 +233,8 @@ function ForDevelopers() {
           </Button>
         </div>
         <pre className="min-w-0 overflow-x-auto rounded-lg border border-graphite-700 bg-graphite-950 p-5 font-mono text-code text-graphite-100">
-          <code>{`curl https://api.kivanta.example/v1/credentials/introspect \\
-  -H "Authorization: Bearer kv_test_..."
+          <code>{`GET /v1/credentials/introspect
+Authorization: Bearer kv_test_...
 
 { "data": { "environment": "sandbox", "scopes": [] } }`}</code>
         </pre>
@@ -380,6 +371,10 @@ function FinalCta() {
               Talk to us
             </CtaLink>
           </div>
+          <p className="mt-4 text-ui text-muted-foreground">
+            You create an account and add your business details. Payments open once the mobile money
+            connections are certified, and we&apos;ll email you when they do.
+          </p>
         </div>
         <ImagePanel
           label="Illustration: the payment confirmation a customer sees"
