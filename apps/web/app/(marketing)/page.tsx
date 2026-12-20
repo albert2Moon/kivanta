@@ -24,6 +24,7 @@ import {
   smsSummary,
 } from "@/components/marketing/phone-screens";
 import { Button } from "@/components/ui/button";
+import { ProviderTile } from "@/components/checkout/checkout";
 import { pageMetadata } from "@/lib/metadata";
 import { publicEnv } from "@/lib/public-env";
 import { holdLine, site } from "@/lib/site";
@@ -121,8 +122,12 @@ function Networks() {
       >
         <span className="text-ui text-muted-foreground">Your customers pay with</span>
         <ul className="flex flex-wrap gap-x-6 gap-y-2">
-          <li className="text-ui font-medium">MTN Mobile Money</li>
-          <li className="text-ui font-medium">Airtel Money</li>
+          <li className="flex items-center gap-2 text-ui font-medium">
+            <ProviderTile network="mtn" className="size-8" /> MTN Mobile Money
+          </li>
+          <li className="flex items-center gap-2 text-ui font-medium">
+            <ProviderTile network="airtel" className="size-8" /> Airtel Money
+          </li>
         </ul>
       </div>
     </section>

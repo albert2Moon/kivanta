@@ -8,6 +8,7 @@ import { Check, CircleCheck, Clock, ShieldCheck, Smartphone, X } from "lucide-re
 
 import { Amount } from "@/components/kivanta/transaction-status-badge";
 import { Button } from "@/components/ui/button";
+import { networkLogos } from "@/lib/site";
 import { cn } from "@/lib/utils";
 import type { Network } from "@/lib/phone";
 
@@ -18,23 +19,29 @@ export const networkName: Record<Network, string> = {
 const networkShort: Record<Network, string> = { mtn: "MTN MoMo", airtel: "Airtel Money" };
 
 /**
- * Slot for the official MTN/Airtel logo. Brand colours appear only inside this
- * tile (design system); replace the label with the licensed logo asset.
- */
-/**
- * The network, in a small neutral tile. Plain words until MTN and Airtel have
- * given permission to use their logos (then: the official logo, never recoloured).
+ * The network in a small tile: the official logo when its file is installed
+ * (shown as supplied, never recoloured, on white), otherwise the plain name.
+ * Decorative: the network's name is always written next to it.
  */
 export function ProviderTile({ network, className }: { network: Network; className?: string }) {
+  const logo = networkLogos[network];
   return (
     <span
       aria-hidden
       className={cn(
-        "inline-flex size-10 shrink-0 items-center justify-center rounded-md border border-border bg-muted text-caption font-medium leading-none",
+        "inline-flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-md border border-border text-caption font-medium leading-none",
+        logo ? "bg-white p-1" : "bg-muted",
         className,
       )}
     >
-      {network === "mtn" ? "MTN" : "Airtel"}
+      {logo ? (
+        // eslint-disable-next-line @next/next/no-img-element -- tiny static brand asset
+        <img src={logo} alt="" className="size-full object-contain" />
+      ) : network === "mtn" ? (
+        "MTN"
+      ) : (
+        "Airtel"
+      )}
     </span>
   );
 }
