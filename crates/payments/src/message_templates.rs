@@ -19,7 +19,10 @@ use serde_json::json;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use crate::{billing, invoice_reminders};
+use crate::{
+    billing, invoice_reminders,
+    plan_limits::{self, Feature},
+};
 
 #[derive(Debug, Clone, Serialize, utoipa::ToSchema, sqlx::FromRow)]
 pub struct MessageTemplate {
@@ -140,24 +143,29 @@ pub async fn list(pool: &PgPool, access: &MembershipAccess) -> Result<TemplateLi
             .into_iter()
             .map(MessageTemplate::with_placeholders)
             .collect(),
-        custom_templates: billing::has_feature(
-            pool,
+        custom_templates: plan_limits::has_feature(
+            &mut *pool.acquire().await?,
             access.organization_id,
-            billing::FEATURE_CUSTOM_TEMPLATES,
+            Feature::CustomMessageTemplates,
         )
         .await?,
-        plans_with_custom_templates: billing::plans_with(billing::FEATURE_CUSTOM_TEMPLATES),
+        plans_with_custom_templates: billing::plans()
+            .iter()
+            .filter(|p| {
+                plan_limits::combine(&p.code, None, &[], None).has(Feature::CustomMessageTemplates)
+            })
+            .map(|p| p.name.clone())
+            .collect(),
     })
 }
 
 async fn require_custom(pool: &PgPool, organization_id: Uuid) -> Result<()> {
-    if billing::has_feature(pool, organization_id, billing::FEATURE_CUSTOM_TEMPLATES).await? {
-        return Ok(());
-    }
-    let plans = billing::plans_with(billing::FEATURE_CUSTOM_TEMPLATES).join(" and ");
-    Err(Error::PreconditionFailed(format!(
-        "your own templates are part of the {plans} plans; change your plan in Billing, or use Kivanta's templates"
-    )))
+    plan_limits::require_feature(
+        &mut *pool.acquire().await?,
+        organization_id,
+        Feature::CustomMessageTemplates,
+    )
+    .await
 }
 
 pub async fn create(

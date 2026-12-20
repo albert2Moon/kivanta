@@ -2,6 +2,7 @@ use axum::extract::State;
 use kivanta_access::Permission;
 use kivanta_audit::AuditLogEntry;
 use kivanta_organizations::{Member, Organization, OrganizationMembership};
+use kivanta_payments::plan_limits::{self, Limit};
 use uuid::Uuid;
 
 use axum::http::StatusCode;
@@ -142,6 +143,7 @@ pub async fn create_invitation(
         .auth_limiter
         .check(&format!("invite:org:{organization_id}"))
         .map_err(|retry_after_secs| Error::RateLimited { retry_after_secs })?;
+    plan_limits::check(&state.db, access.organization_id, Limit::TeamMembers).await?;
     let invitation = invitations::create(&state.db, &access, input, &current.ctx).await?;
     Ok((StatusCode::CREATED, Data::new(invitation)))
 }
@@ -271,6 +273,7 @@ pub async fn create_branch(
         Permission::OrganizationUpdate,
     )
     .await?;
+    plan_limits::check(&state.db, access.organization_id, Limit::Branches).await?;
     Ok((
         StatusCode::CREATED,
         Data::new(branches::create(&state.db, &access, input, &current.ctx).await?),
@@ -315,6 +318,9 @@ pub async fn set_branch_status(
         Permission::OrganizationUpdate,
     )
     .await?;
+    if input.status == branches::BranchStatus::Active {
+        plan_limits::check(&state.db, access.organization_id, Limit::Branches).await?;
+    }
     Ok(Data::new(
         branches::set_status(&state.db, &access, branch_id, input, &current.ctx).await?,
     ))

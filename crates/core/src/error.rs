@@ -19,6 +19,20 @@ impl FieldError {
     }
 }
 
+/// A plan limit was reached, or the plan lacks a feature (`plan_limit_reached`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, utoipa::ToSchema)]
+pub struct PlanLimitError {
+    /// Limit or feature key, e.g. `branches` or `auto_invoice_reminders`.
+    pub limit: String,
+    /// How many there are now (0 for a feature).
+    pub current: i64,
+    /// What the plan allows (0 for a missing feature).
+    pub max: Option<i64>,
+    /// The cheapest plan that allows more, if any.
+    pub upgrade_to: Option<String>,
+    pub message: String,
+}
+
 /// Domain error. The HTTP layer maps each variant to a status code; messages of
 /// `Database` and `Internal` are never shown to clients.
 #[derive(Debug, thiserror::Error)]
@@ -35,6 +49,8 @@ pub enum Error {
     Validation(Vec<FieldError>),
     #[error("{0}")]
     PreconditionFailed(String),
+    #[error("{}", .0.message)]
+    PlanLimit(Box<PlanLimitError>),
     #[error("too many requests")]
     RateLimited { retry_after_secs: u64 },
     #[error("{0} is not available yet")]

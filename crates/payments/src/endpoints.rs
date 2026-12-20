@@ -108,6 +108,12 @@ pub async fn create(
     let url = input.url.trim().to_owned();
     validate_url(&url)?;
     ensure_project(pool, access, project_id).await?;
+    crate::plan_limits::check(
+        pool,
+        access.organization_id,
+        crate::plan_limits::Limit::WebhookEndpoints,
+    )
+    .await?;
     let mut tx = pool.begin().await?;
     let count: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM webhook_endpoints
@@ -176,6 +182,14 @@ pub async fn set_status(
     ctx: &RequestContext,
 ) -> Result<WebhookEndpoint> {
     access.require(Permission::WebhooksManage)?;
+    if input.status == EndpointStatus::Active {
+        crate::plan_limits::check(
+            pool,
+            access.organization_id,
+            crate::plan_limits::Limit::WebhookEndpoints,
+        )
+        .await?;
+    }
     let mut tx = pool.begin().await?;
     let endpoint = sqlx::query_as::<_, WebhookEndpoint>(&format!(
         "UPDATE webhook_endpoints SET status = $4

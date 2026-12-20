@@ -1070,6 +1070,8 @@ async fn send_invitation(pool: &PgPool, id: &str) -> String {
 async fn invitation_lifecycle(pool: PgPool) {
     let app = app(pool.clone());
     let (owner, org, _) = developer(&app, "owner@example.com", "Invite Org").await;
+    // More branches or members than the free plan allows.
+    subscribe(&pool, &org, "scale").await;
     let uri = format!("/v1/organizations/{org}/invitations");
 
     let (link_id, link) = invite(
@@ -1330,6 +1332,8 @@ async fn invitation_resend_revoke_and_expiry(pool: PgPool) {
 async fn invitations_respect_roles_and_tenants(pool: PgPool) {
     let app = app(pool.clone());
     let (owner, org, _) = developer(&app, "owner@example.com", "Org A").await;
+    // More branches or members than the free plan allows.
+    subscribe(&pool, &org, "scale").await;
     let (other_owner, other_org, _) = developer(&app, "b@example.com", "Org B").await;
     let (id, link) = invite(
         &app,
@@ -1387,6 +1391,8 @@ async fn invitations_respect_roles_and_tenants(pool: PgPool) {
 async fn member_role_changes_and_removal(pool: PgPool) {
     let app = app(pool.clone());
     let (owner, org, _) = developer(&app, "owner@example.com", "Team Org").await;
+    // More branches or members than the free plan allows.
+    subscribe(&pool, &org, "scale").await;
     let (_, admin_link) = invite(&app, &pool, &owner, &org, "admin@example.com", "org_admin").await;
     let admin = register(&app, "admin@example.com").await;
     call(
@@ -2537,6 +2543,8 @@ async fn business_profile_editing(pool: PgPool) {
 async fn business_branches(pool: PgPool) {
     let app = app(pool.clone());
     let (owner, org) = business(&app, "shop@example.com", "Shop").await;
+    // More branches or members than the free plan allows.
+    subscribe(&pool, &org, "scale").await;
     let (other, other_org) = business(&app, "other@example.com", "Other Shop").await;
     let uri = format!("/v1/organizations/{org}/branches");
 
@@ -4282,11 +4290,24 @@ async fn billing_plans_invoices_and_payment(pool: PgPool) {
     let (owner, org) = business(&app, "shop@example.com", "Shop").await;
     let base = format!("/v1/organizations/{org}/billing");
 
-    // Test mode: a plan can be chosen but nothing is invoiced.
+    // Every organisation starts on the free plan. Test mode: nothing is invoiced.
     let (status, body) = call(&app, Method::GET, &base, Some(&owner), None).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["data"]["billed"], false);
-    assert!(body["data"]["subscription"].is_null());
+    assert_eq!(body["data"]["plan"]["plan_code"], "starter");
+    assert_eq!(body["data"]["plan"]["monthly_amount_minor"], 0);
+    assert_eq!(body["data"]["plan"]["collection_fee_bps"], 300);
+    let plans: Vec<&str> = body["data"]["plans"]
+        .as_array()
+        .expect("plans")
+        .iter()
+        .map(|p| p["code"].as_str().expect("code"))
+        .collect();
+    assert_eq!(
+        plans,
+        vec!["starter", "growth", "scale"],
+        "enterprise is set by staff"
+    );
     let (status, _) = call(
         &app,
         Method::PUT,
@@ -4296,35 +4317,87 @@ async fn billing_plans_invoices_and_payment(pool: PgPool) {
     )
     .await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
-    let (status, body) = call(
-        &app,
-        Method::PUT,
-        &format!("{base}/subscription"),
-        Some(&owner),
-        Some(json!({ "plan": "starter" })),
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body["data"]["subscription"]["plan_code"], "starter");
+    for plan in ["enterprise", "growth"] {
+        let (status, _) = call(
+            &app,
+            Method::PUT,
+            &format!("{base}/subscription"),
+            Some(&owner),
+            Some(json!({ "plan": plan })),
+        )
+        .await;
+        assert_eq!(
+            status,
+            if plan == "enterprise" {
+                StatusCode::UNPROCESSABLE_ENTITY
+            } else {
+                StatusCode::OK
+            },
+            "{plan}"
+        );
+    }
+    let (_, body) = call(&app, Method::GET, &base, Some(&owner), None).await;
+    assert_eq!(body["data"]["plan"]["plan_code"], "growth");
     assert_eq!(
         body["data"]["invoices"].as_array().expect("invoices").len(),
         0,
         "test mode is free"
     );
+    // Back to starter (a downgrade waits for next month), then cancel the downgrade.
+    for plan in ["starter", "growth"] {
+        call(
+            &app,
+            Method::PUT,
+            &format!("{base}/subscription"),
+            Some(&owner),
+            Some(json!({ "plan": plan })),
+        )
+        .await;
+    }
+    let (_, body) = call(&app, Method::GET, &base, Some(&owner), None).await;
+    assert!(
+        body["data"]["plan"]["pending_plan_code"].is_null(),
+        "{body}"
+    );
 
-    // Verified: the worker issues this month's invoice once, prorated from the start day.
+    // A verified organisation on the free plan is never invoiced.
     sqlx::query("UPDATE organizations SET verification_status = 'verified' WHERE id = $1::uuid")
         .bind(&org)
         .execute(&pool)
         .await
         .expect("verify");
     let today = kivanta_payments::billing::kampala_today();
+    sqlx::query("UPDATE subscriptions SET plan_code = 'starter' WHERE organization_id = $1::uuid")
+        .bind(&org)
+        .execute(&pool)
+        .await
+        .expect("starter");
     assert_eq!(
         kivanta_payments::billing::issue_due(&pool, today)
             .await
             .expect("issue"),
-        1
+        0,
+        "starter is free"
     );
+    assert_eq!(
+        kivanta_payments::billing::issue_due(&pool, today + chrono::Duration::days(40))
+            .await
+            .expect("issue"),
+        0,
+        "starter is never invoiced"
+    );
+
+    // Upgrading a live organisation invoices the rest of the month at once.
+    let (status, body) = call(
+        &app,
+        Method::PUT,
+        &format!("{base}/subscription"),
+        Some(&owner),
+        Some(json!({ "plan": "growth" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["plan"]["plan_code"], "growth");
     assert_eq!(
         kivanta_payments::billing::issue_due(&pool, today)
             .await
@@ -4337,7 +4410,19 @@ async fn billing_plans_invoices_and_payment(pool: PgPool) {
     assert_eq!(invoice["status"], "open");
     assert_eq!(
         invoice["amount_minor"].as_i64().expect("amount"),
-        kivanta_payments::billing::prorate(30_000, today)
+        kivanta_payments::billing::prorate(49_000, today)
+    );
+    let lines: Vec<(String, i64)> =
+        sqlx::query_as("SELECT kind, amount_minor FROM billing_invoice_lines ORDER BY position")
+            .fetch_all(&pool)
+            .await
+            .expect("lines");
+    assert_eq!(
+        lines,
+        vec![(
+            "plan".to_owned(),
+            kivanta_payments::billing::prorate(49_000, today)
+        )]
     );
     let invoice_id = invoice["id"].as_str().expect("id").to_owned();
 
@@ -4430,7 +4515,24 @@ async fn billing_plans_invoices_and_payment(pool: PgPool) {
     let (status, _) = call(&app, Method::GET, "/v1/admin/billing", Some(&owner), None).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 
-    // Cancelling stops further invoices.
+    // Upgrading after this month was invoiced: the difference for the days
+    // left goes on the next invoice.
+    let (status, body) = call(
+        &app,
+        Method::PUT,
+        &format!("{base}/subscription"),
+        Some(&owner),
+        Some(json!({ "plan": "scale" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        body["data"]["plan"]["plan_code"], "scale",
+        "upgrades apply at once"
+    );
+    let difference = kivanta_payments::billing::prorate(150_000, today);
+
+    // Cancelling moves to the free plan from next month; nothing is deleted.
     let (status, body) = call(
         &app,
         Method::DELETE,
@@ -4440,13 +4542,43 @@ async fn billing_plans_invoices_and_payment(pool: PgPool) {
     )
     .await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(body["data"]["subscription"]["status"], "cancelled");
-    let next_month = today + chrono::Duration::days(32);
+    assert_eq!(body["data"]["plan"]["plan_code"], "scale");
+    assert_eq!(body["data"]["plan"]["pending_plan_code"], "starter");
+    // Next month: on starter, invoiced only for the upgrade difference owed.
+    let first_of_next = {
+        use chrono::Datelike;
+        let d = today.with_day(1).expect("first") + chrono::Duration::days(32);
+        d.with_day(1).expect("first")
+    };
     assert_eq!(
-        kivanta_payments::billing::issue_due(&pool, next_month)
+        kivanta_payments::billing::issue_due(&pool, first_of_next)
             .await
             .expect("issue"),
-        0
+        1
+    );
+    let (plan, amount): (String, i64) = sqlx::query_as(
+        "SELECT plan_code, amount_minor FROM billing_invoices ORDER BY period_start DESC LIMIT 1",
+    )
+    .fetch_one(&pool)
+    .await
+    .expect("invoice");
+    assert_eq!((plan.as_str(), amount), ("starter", difference));
+    let (_, body) = call(&app, Method::GET, &base, Some(&owner), None).await;
+    assert_eq!(body["data"]["plan"]["plan_code"], "starter");
+    assert_eq!(
+        kivanta_payments::billing::issue_due(&pool, first_of_next + chrono::Duration::days(32))
+            .await
+            .expect("issue"),
+        0,
+        "nothing owed after that"
+    );
+    let changes: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM plan_changes")
+        .fetch_one(&pool)
+        .await
+        .expect("changes");
+    assert_eq!(
+        changes, 4,
+        "growth (test mode), growth, scale, then starter"
     );
 }
 
@@ -4956,7 +5088,7 @@ async fn overdue_invoices_remind_then_pause_live_payments(pool: PgPool) {
         Method::PUT,
         &format!("{base}/subscription"),
         Some(&owner),
-        Some(json!({ "plan": "starter" })),
+        Some(json!({ "plan": "growth" })),
     )
     .await;
     assert_eq!(status, StatusCode::OK);
@@ -6218,9 +6350,15 @@ async fn message_templates_fill_placeholders(pool: PgPool) {
     .await;
     assert_eq!(
         status,
-        StatusCode::CONFLICT,
+        StatusCode::FORBIDDEN,
         "no plan with custom templates: {body}"
     );
+    assert_eq!(body["error"]["code"], "plan_limit_reached");
+    assert_eq!(
+        body["error"]["plan_limit"]["limit"],
+        "custom_message_templates"
+    );
+    assert_eq!(body["error"]["plan_limit"]["upgrade_to"], "Growth");
     subscribe(&pool, &org, "growth").await;
 
     // Bad text and wrong subject use are refused.
@@ -6749,7 +6887,8 @@ async fn project_credits_are_set_aside_and_refunded_to_their_pool(pool: PgPool) 
 async fn subscribe(pool: &PgPool, org: &str, plan: &str) {
     sqlx::query(
         "INSERT INTO subscriptions (organization_id, plan_code, updated_by)
-         SELECT $1::uuid, $2, user_id FROM organization_members WHERE organization_id = $1::uuid LIMIT 1",
+         SELECT $1::uuid, $2, user_id FROM organization_members WHERE organization_id = $1::uuid LIMIT 1
+         ON CONFLICT (organization_id) DO UPDATE SET plan_code = $2, status = 'active'",
     )
     .bind(org)
     .bind(plan)
@@ -8086,4 +8225,205 @@ async fn payouts_sent_to_review_alert_staff(pool: PgPool) {
         .await
         .expect("recipients");
     assert_eq!(r[0].alert_phone, None);
+}
+
+/// Asserts a `plan_limit_reached` error and returns its details.
+fn plan_limit(status: StatusCode, body: &Value) -> Value {
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+    assert_eq!(body["error"]["code"], "plan_limit_reached", "{body}");
+    body["error"]["plan_limit"].clone()
+}
+
+#[sqlx::test(migrator = "kivanta_database::MIGRATOR")]
+async fn plan_limits_on_create(pool: PgPool) {
+    let app = app(pool.clone());
+    let (owner, org) = business(&app, "shop@example.com", "Shop").await;
+    let post = |uri: String, body: Value| {
+        let (app, owner) = (app.clone(), owner.clone());
+        async move { call(&app, Method::POST, &uri, Some(&owner), Some(body)).await }
+    };
+
+    // Branches (starter: 1). Below and at the limit work; above is refused.
+    let branches = format!("/v1/organizations/{org}/branches");
+    let (status, body) = post(
+        branches.clone(),
+        json!({ "name": "Kikuubo", "location": "Kampala" }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let first = body["data"]["id"].as_str().expect("id").to_owned();
+    let (status, body) = post(
+        branches.clone(),
+        json!({ "name": "Ntinda", "location": "Kampala" }),
+    )
+    .await;
+    let limit = plan_limit(status, &body);
+    assert_eq!(limit["limit"], "branches");
+    assert_eq!(
+        (limit["current"].as_i64(), limit["max"].as_i64()),
+        (Some(1), Some(1))
+    );
+    assert_eq!(limit["upgrade_to"], "Growth");
+    // Archiving frees the slot; restoring the archived one is then refused.
+    let (status, _) = post(
+        format!("{branches}/{first}/status"),
+        json!({ "status": "archived" }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, body) = post(
+        branches.clone(),
+        json!({ "name": "Ntinda", "location": "Kampala" }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let (status, body) = post(
+        format!("{branches}/{first}/status"),
+        json!({ "status": "active" }),
+    )
+    .await;
+    plan_limit(status, &body);
+
+    // Payment links (starter: 5 active).
+    let links = format!("/v1/organizations/{org}/payment-links");
+    for i in 0..5 {
+        let (status, body) = post(links.clone(), json!({ "title": format!("Link {i}") })).await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+    }
+    let (status, body) = post(links.clone(), json!({ "title": "Link 6" })).await;
+    assert_eq!(plan_limit(status, &body)["limit"], "active_payment_links");
+
+    // Invoices (starter: 20 a month).
+    let invoices = format!("/v1/organizations/{org}/invoices");
+    let invoice = json!({
+        "customer_name": "Ann", "customer_phone": "0772123456",
+        "items": [{ "description": "X", "quantity": 1, "unit_amount_minor": 1_000 }]
+    });
+    for _ in 0..20 {
+        let (status, body) = post(invoices.clone(), invoice.clone()).await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+    }
+    let (status, body) = post(invoices.clone(), invoice.clone()).await;
+    let limit = plan_limit(status, &body);
+    assert_eq!(
+        (limit["limit"].as_str(), limit["current"].as_i64()),
+        (Some("invoices_per_month"), Some(20))
+    );
+
+    // Team (starter: 2, counting pending invitations): the owner plus one.
+    let invitations = format!("/v1/organizations/{org}/invitations");
+    let (status, body) = post(
+        invitations.clone(),
+        json!({ "email": "a@example.com", "role": "org_viewer" }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let (status, body) = post(
+        invitations.clone(),
+        json!({ "email": "b@example.com", "role": "org_viewer" }),
+    )
+    .await;
+    assert_eq!(plan_limit(status, &body)["limit"], "team_members");
+
+    // Growth raises them; a later downgrade keeps what exists but blocks new ones.
+    subscribe(&pool, &org, "growth").await;
+    for name in ["Mukono", "Wandegeya", "Entebbe", "Jinja"] {
+        let (status, body) =
+            post(branches.clone(), json!({ "name": name, "location": "UG" })).await;
+        assert_eq!(status, StatusCode::CREATED, "{name}: {body}");
+    }
+    let (status, body) = post(
+        branches.clone(),
+        json!({ "name": "Mbale", "location": "UG" }),
+    )
+    .await;
+    assert_eq!(plan_limit(status, &body)["upgrade_to"], "Scale");
+    let (status, body) = post(links.clone(), json!({ "title": "Link 6" })).await;
+    assert_eq!(status, StatusCode::CREATED, "unlimited on growth: {body}");
+    subscribe(&pool, &org, "starter").await;
+    let (status, body) = call(&app, Method::GET, &branches, Some(&owner), None).await;
+    assert_eq!(status, StatusCode::OK);
+    let active = body["data"]
+        .as_array()
+        .expect("branches")
+        .iter()
+        .filter(|b| b["status"] == "active")
+        .count();
+    assert_eq!(active, 5, "nothing is archived or deleted on a downgrade");
+    let (status, body) = post(
+        branches.clone(),
+        json!({ "name": "Mbale", "location": "UG" }),
+    )
+    .await;
+    let limit = plan_limit(status, &body);
+    assert_eq!(
+        (limit["current"].as_i64(), limit["max"].as_i64()),
+        (Some(5), Some(1))
+    );
+    let (_, body) = call(
+        &app,
+        Method::GET,
+        &format!("/v1/organizations/{org}/billing"),
+        Some(&owner),
+        None,
+    )
+    .await;
+    let usage = body["data"]["usage"]
+        .as_array()
+        .expect("usage")
+        .iter()
+        .find(|u| u["limit"] == "branches")
+        .expect("branches")
+        .clone();
+    assert_eq!(
+        (usage["current"].as_i64(), usage["max"].as_i64()),
+        (Some(5), Some(1))
+    );
+
+    // Enterprise: staff overrides beat the plan.
+    subscribe(&pool, &org, "enterprise").await;
+    let admin_id: uuid::Uuid = sqlx::query_scalar("SELECT id FROM users LIMIT 1")
+        .fetch_one(&pool)
+        .await
+        .expect("user");
+    sqlx::query(
+        "INSERT INTO organization_plan_overrides (organization_id, limits, updated_by)
+         VALUES ($1::uuid, '{\"branches\": 6}', $2)",
+    )
+    .bind(&org)
+    .bind(admin_id)
+    .execute(&pool)
+    .await
+    .expect("override");
+    let (status, body) = post(
+        branches.clone(),
+        json!({ "name": "Mbale", "location": "UG" }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let (status, body) = post(
+        branches.clone(),
+        json!({ "name": "Gulu", "location": "UG" }),
+    )
+    .await;
+    let limit = plan_limit(status, &body);
+    assert_eq!(limit["max"].as_i64(), Some(6));
+
+    // Developers: projects (starter: 1) and webhook endpoints (starter: 1).
+    let (dev, dev_org, project) = developer(&app, "dev@example.com", "Acme").await;
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        "/v1/projects",
+        Some(&dev),
+        Some(json!({ "organization_id": dev_org, "name": "Second" })),
+    )
+    .await;
+    assert_eq!(plan_limit(status, &body)["limit"], "projects");
+    let hooks = format!("/v1/projects/{project}/webhook-endpoints");
+    let hook = json!({ "url": "https://example.com/hook", "environment": "sandbox" });
+    let (status, body) = call(&app, Method::POST, &hooks, Some(&dev), Some(hook.clone())).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let (status, body) = call(&app, Method::POST, &hooks, Some(&dev), Some(hook)).await;
+    assert_eq!(plan_limit(status, &body)["limit"], "webhook_endpoints");
 }

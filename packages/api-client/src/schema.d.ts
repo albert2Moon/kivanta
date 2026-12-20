@@ -2405,6 +2405,14 @@ export interface components {
         AccountType: "developer" | "business";
         /** @enum {string} */
         ActorType: "user" | "api_credential" | "system";
+        AddonQuantity: {
+            code: string;
+            /** Format: int64 */
+            monthly_amount_minor: number;
+            name: string;
+            /** Format: int32 */
+            quantity: number;
+        };
         AlertPhoneInput: {
             /** @description Ugandan mobile number; `null` stops SMS alerts. */
             phone?: string | null;
@@ -2595,8 +2603,12 @@ export interface components {
             /** Format: int64 */
             hold_after_days: number;
             invoices: components["schemas"]["BillingInvoice"][];
-            plans: components["schemas"]["Plan"][];
+            /** @description The plan in force, with add-ons and any staff changes applied. */
+            plan: components["schemas"]["Effective"];
+            plans: components["schemas"]["PlanConfig"][];
             subscription?: null | components["schemas"]["Subscription"];
+            /** @description Counted limits against what the plan allows. */
+            usage: components["schemas"]["Usage"][];
         };
         Branch: {
             /** Format: date-time */
@@ -2689,7 +2701,7 @@ export interface components {
              * @description Paid in the current Kampala month, UGX.
              */
             paid_this_month_minor: number;
-            plans: components["schemas"]["Plan"][];
+            plans: components["schemas"]["PlanConfig"][];
             subscriptions: components["schemas"]["PlanCount"][];
         };
         ControlCreditsOverview: {
@@ -3151,8 +3163,12 @@ export interface components {
                 /** Format: int64 */
                 hold_after_days: number;
                 invoices: components["schemas"]["BillingInvoice"][];
-                plans: components["schemas"]["Plan"][];
+                /** @description The plan in force, with add-ons and any staff changes applied. */
+                plan: components["schemas"]["Effective"];
+                plans: components["schemas"]["PlanConfig"][];
                 subscription?: null | components["schemas"]["Subscription"];
+                /** @description Counted limits against what the plan allows. */
+                usage: components["schemas"]["Usage"][];
             };
         };
         /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
@@ -3220,7 +3236,7 @@ export interface components {
                  * @description Paid in the current Kampala month, UGX.
                  */
                 paid_this_month_minor: number;
-                plans: components["schemas"]["Plan"][];
+                plans: components["schemas"]["PlanConfig"][];
                 subscriptions: components["schemas"]["PlanCount"][];
             };
         };
@@ -4764,6 +4780,31 @@ export interface components {
             label: string;
             required: boolean;
         };
+        Effective: {
+            addons: components["schemas"]["AddonQuantity"][];
+            /** Format: int64 */
+            annual_amount_minor?: number | null;
+            /** Format: int64 */
+            collection_fee_bps: number;
+            features: string[];
+            /** @description Limit key → value (`null` = unlimited), after add-ons and overrides. */
+            limits: {
+                [key: string]: number | null;
+            };
+            /**
+             * Format: int64
+             * @description UGX a month including add-ons. 0 for a free plan.
+             */
+            monthly_amount_minor: number;
+            /** @description Staff have changed something for this organisation. */
+            overridden: boolean;
+            /** Format: date */
+            pending_from?: string | null;
+            /** @description A downgrade waiting for the next billing period. */
+            pending_plan_code?: string | null;
+            plan_code: string;
+            plan_name: string;
+        };
         /** @enum {string} */
         EndpointStatus: "active" | "disabled";
         EndpointStatusInput: {
@@ -4787,6 +4828,7 @@ export interface components {
             code: string;
             details?: components["schemas"]["FieldError"][];
             message: string;
+            plan_limit?: null | components["schemas"]["PlanLimitError"];
         };
         FailedDelivery: {
             /** Format: int32 */
@@ -4946,6 +4988,11 @@ export interface components {
         LatePaymentInput: {
             decision: components["schemas"]["LatePaymentDecision"];
         };
+        /**
+         * @description A countable limit. Its config key is [`Limit::key`].
+         * @enum {string}
+         */
+        Limit: "branches" | "team_members" | "active_payment_links" | "invoices_per_month" | "projects" | "webhook_endpoints" | "request_log_retention_days" | "report_history_days" | "csv_export_days" | "api_rate_per_minute" | "included_sms_credits_per_month" | "free_payouts_on_request_per_day";
         /** @enum {string} */
         LinkPurpose: "link" | "branch_qr" | "invoice";
         /** @enum {string} */
@@ -5388,22 +5435,57 @@ export interface components {
             paused_sandbox?: string | null;
             payouts: components["schemas"]["Payout"][];
         };
-        Plan: {
-            code: string;
-            description: string;
-            /** @description Optional features this plan includes, e.g. `custom_message_templates`. */
-            features?: string[];
+        PlanConfig: {
             /**
              * Format: int64
-             * @description UGX per month, whole shillings.
+             * @description UGX a year, excluding VAT. Shown only: billing is monthly.
              */
-            monthly_amount_minor: number;
+            annual_amount_minor?: number | null;
+            /** @description Starts from this plan's limits and features. */
+            base_plan?: string | null;
+            code: string;
+            /**
+             * Format: int64
+             * @description Kivanta's fee on each collection, in basis points (100 = 1%).
+             */
+            collection_fee_bps?: number | null;
+            description: string;
+            features?: string[];
+            /** @description `None` is unlimited. */
+            limits?: {
+                [key: string]: number | null;
+            };
+            /**
+             * Format: int64
+             * @description UGX a month, excluding VAT. `None`: set per organisation (Enterprise).
+             */
+            monthly_amount_minor?: number | null;
             name: string;
+            /** @description Only staff can put an organisation on it. */
+            staff_only?: boolean;
         };
         PlanCount: {
             /** Format: int64 */
             active: number;
             plan_code: string;
+        };
+        /** @description A plan limit was reached, or the plan lacks a feature (`plan_limit_reached`). */
+        PlanLimitError: {
+            /**
+             * Format: int64
+             * @description How many there are now (0 for a feature).
+             */
+            current: number;
+            /** @description Limit or feature key, e.g. `branches` or `auto_invoice_reminders`. */
+            limit: string;
+            /**
+             * Format: int64
+             * @description What the plan allows (0 for a missing feature).
+             */
+            max?: number | null;
+            message: string;
+            /** @description The cheapest plan that allows more, if any. */
+            upgrade_to?: string | null;
         };
         /** @description Platform roles and permissions held by a user (empty for ordinary users). */
         PlatformAccess: {
@@ -5966,6 +6048,17 @@ export interface components {
         UpdateProjectRequest: {
             description?: string | null;
             name: string;
+        };
+        /** @description Usage against each counted limit, for the Billing page. */
+        Usage: {
+            /** Format: int64 */
+            current: number;
+            limit: components["schemas"]["Limit"];
+            /**
+             * Format: int64
+             * @description `None` is unlimited.
+             */
+            max?: number | null;
         };
         /** @description One day of one project. Dates are Kampala dates. */
         UsageDay: {

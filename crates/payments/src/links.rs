@@ -122,6 +122,12 @@ pub async fn create(
     if let Some(branch) = input.branch_id {
         active_branch(pool, access.organization_id, branch).await?;
     }
+    crate::plan_limits::check(
+        pool,
+        access.organization_id,
+        crate::plan_limits::Limit::ActivePaymentLinks,
+    )
+    .await?;
     let link = sqlx::query_as::<_, PaymentLink>(&format!(
         "INSERT INTO payment_links (id, organization_id, branch_id, slug, title, description, amount_minor, created_by)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING {COLUMNS}"
@@ -207,6 +213,14 @@ pub async fn set_status(
     ctx: &RequestContext,
 ) -> Result<PaymentLink> {
     access.require(Permission::PaymentsCreate)?;
+    if input.status == LinkStatus::Active {
+        crate::plan_limits::check(
+            pool,
+            access.organization_id,
+            crate::plan_limits::Limit::ActivePaymentLinks,
+        )
+        .await?;
+    }
     let link = sqlx::query_as::<_, PaymentLink>(&format!(
         "UPDATE payment_links SET status = $3
           WHERE id = $1 AND organization_id = $2 AND status <> $3 AND purpose <> 'invoice'

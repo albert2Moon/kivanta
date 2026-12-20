@@ -63,6 +63,9 @@ pub struct ErrorDetail {
     pub message: String,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub details: Vec<FieldError>,
+    /// Set when `code` is `plan_limit_reached`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub plan_limit: Option<kivanta_core::PlanLimitError>,
 }
 
 impl IntoResponse for ApiError {
@@ -74,6 +77,7 @@ impl IntoResponse for ApiError {
             Error::Conflict(_) => (StatusCode::CONFLICT, "conflict"),
             Error::Validation(_) => (StatusCode::UNPROCESSABLE_ENTITY, "validation_failed"),
             Error::PreconditionFailed(_) => (StatusCode::CONFLICT, "precondition_failed"),
+            Error::PlanLimit(_) => (StatusCode::FORBIDDEN, "plan_limit_reached"),
             Error::RateLimited { .. } => (StatusCode::TOO_MANY_REQUESTS, "rate_limited"),
             Error::NotImplemented(_) => (StatusCode::NOT_IMPLEMENTED, "not_implemented"),
             Error::Database(_) | Error::Internal(_) => {
@@ -97,6 +101,10 @@ impl IntoResponse for ApiError {
             Error::RateLimited { retry_after_secs } => Some(*retry_after_secs),
             _ => None,
         };
+        let plan_limit = match &self.0 {
+            Error::PlanLimit(p) => Some((**p).clone()),
+            _ => None,
+        };
         let details = match self.0 {
             Error::Validation(fields) => fields,
             _ => Vec::new(),
@@ -109,6 +117,7 @@ impl IntoResponse for ApiError {
                     code,
                     message,
                     details,
+                    plan_limit,
                 },
             }),
         )

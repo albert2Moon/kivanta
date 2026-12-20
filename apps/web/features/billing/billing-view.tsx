@@ -244,7 +244,7 @@ export function BillingView({ settingsHref }: { settingsHref: Route }) {
               </CardHeader>
               <CardContent className="grid gap-4">
                 <div>
-                  <Amount value={plan.monthly_amount_minor} size="heading" />
+                  <Amount value={plan.monthly_amount_minor ?? 0} size="heading" />
                   <span className="text-ui text-muted-foreground"> per month</span>
                 </div>
                 <ul className="grid gap-1 text-ui">
@@ -562,7 +562,13 @@ export function ControlBilling() {
                 </CardDescription>
               </CardHeader>
               <CardContent>
-                <Amount value={p.monthly_amount_minor} /> per month
+                {p.monthly_amount_minor == null ? (
+                  "Set per organisation"
+                ) : (
+                  <>
+                    <Amount value={p.monthly_amount_minor} /> per month
+                  </>
+                )}
               </CardContent>
             </Card>
           ))}

@@ -1,6 +1,7 @@
 use axum::{extract::State, http::StatusCode};
 use kivanta_access::{MembershipAccess, Permission};
 use kivanta_core::Error;
+use kivanta_payments::plan_limits::{self, Limit};
 use kivanta_projects::{
     CreateProjectInput, Project, ProjectStatusInput,
     api_keys::{self, ApiKey, CreateApiKeyInput, CreatedApiKey},
@@ -80,6 +81,7 @@ pub async fn create(
         Permission::ProjectsManage,
     )
     .await?;
+    plan_limits::check(&state.db, access.organization_id, Limit::Projects).await?;
     let project = kivanta_projects::create(
         &state.db,
         &access,
@@ -150,6 +152,9 @@ pub async fn set_status(
     Json(input): Json<ProjectStatusInput>,
 ) -> ApiResult<Json<Data<Project>>> {
     let access = project_access(&state, &current, project_id, Permission::ProjectsManage).await?;
+    if input.status == kivanta_projects::ProjectStatus::Active {
+        plan_limits::check(&state.db, access.organization_id, Limit::Projects).await?;
+    }
     Ok(Data::new(
         kivanta_projects::set_status(&state.db, &access, project_id, input, &current.ctx).await?,
     ))

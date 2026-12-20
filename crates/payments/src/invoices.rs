@@ -94,6 +94,12 @@ pub async fn create(
 ) -> Result<Invoice> {
     access.require(Permission::PaymentsCreate)?;
     business_environment(pool, access.organization_id).await?;
+    crate::plan_limits::check(
+        pool,
+        access.organization_id,
+        crate::plan_limits::Limit::InvoicesPerMonth,
+    )
+    .await?;
     let name = input.customer_name.trim().to_owned();
     let email = non_empty(&input.customer_email);
     let note = non_empty(&input.note);

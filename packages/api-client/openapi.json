@@ -9544,6 +9544,31 @@
           "system"
         ]
       },
+      "AddonQuantity": {
+        "type": "object",
+        "required": [
+          "code",
+          "name",
+          "quantity",
+          "monthly_amount_minor"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "monthly_amount_minor": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string"
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
       "AlertPhoneInput": {
         "type": "object",
         "properties": {
@@ -10067,6 +10092,8 @@
         "type": "object",
         "required": [
           "plans",
+          "plan",
+          "usage",
           "billed",
           "invoices",
           "hold_after_days"
@@ -10097,10 +10124,14 @@
               "$ref": "#/components/schemas/BillingInvoice"
             }
           },
+          "plan": {
+            "$ref": "#/components/schemas/Effective",
+            "description": "The plan in force, with add-ons and any staff changes applied."
+          },
           "plans": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/Plan"
+              "$ref": "#/components/schemas/PlanConfig"
             }
           },
           "subscription": {
@@ -10112,6 +10143,13 @@
                 "$ref": "#/components/schemas/Subscription"
               }
             ]
+          },
+          "usage": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Usage"
+            },
+            "description": "Counted limits against what the plan allows."
           }
         }
       },
@@ -10403,7 +10441,7 @@
           "plans": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/Plan"
+              "$ref": "#/components/schemas/PlanConfig"
             }
           },
           "subscriptions": {
@@ -11734,6 +11772,8 @@
             "type": "object",
             "required": [
               "plans",
+              "plan",
+              "usage",
               "billed",
               "invoices",
               "hold_after_days"
@@ -11764,10 +11804,14 @@
                   "$ref": "#/components/schemas/BillingInvoice"
                 }
               },
+              "plan": {
+                "$ref": "#/components/schemas/Effective",
+                "description": "The plan in force, with add-ons and any staff changes applied."
+              },
               "plans": {
                 "type": "array",
                 "items": {
-                  "$ref": "#/components/schemas/Plan"
+                  "$ref": "#/components/schemas/PlanConfig"
                 }
               },
               "subscription": {
@@ -11779,6 +11823,13 @@
                     "$ref": "#/components/schemas/Subscription"
                   }
                 ]
+              },
+              "usage": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/Usage"
+                },
+                "description": "Counted limits against what the plan allows."
               }
             }
           }
@@ -11961,7 +12012,7 @@
               "plans": {
                 "type": "array",
                 "items": {
-                  "$ref": "#/components/schemas/Plan"
+                  "$ref": "#/components/schemas/PlanConfig"
                 }
               },
               "subscriptions": {
@@ -16845,6 +16896,87 @@
           }
         }
       },
+      "Effective": {
+        "type": "object",
+        "required": [
+          "plan_code",
+          "plan_name",
+          "monthly_amount_minor",
+          "collection_fee_bps",
+          "limits",
+          "features",
+          "addons",
+          "overridden"
+        ],
+        "properties": {
+          "addons": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AddonQuantity"
+            }
+          },
+          "annual_amount_minor": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "collection_fee_bps": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "features": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "limits": {
+            "type": "object",
+            "description": "Limit key → value (`null` = unlimited), after add-ons and overrides.",
+            "additionalProperties": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "monthly_amount_minor": {
+            "type": "integer",
+            "format": "int64",
+            "description": "UGX a month including add-ons. 0 for a free plan."
+          },
+          "overridden": {
+            "type": "boolean",
+            "description": "Staff have changed something for this organisation."
+          },
+          "pending_from": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "pending_plan_code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A downgrade waiting for the next billing period."
+          },
+          "plan_code": {
+            "type": "string"
+          },
+          "plan_name": {
+            "type": "string"
+          }
+        }
+      },
       "EndpointStatus": {
         "type": "string",
         "enum": [
@@ -16927,6 +17059,17 @@
           },
           "message": {
             "type": "string"
+          },
+          "plan_limit": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PlanLimitError",
+                "description": "Set when `code` is `plan_limit_reached`."
+              }
+            ]
           }
         }
       },
@@ -17415,6 +17558,24 @@
             "$ref": "#/components/schemas/LatePaymentDecision"
           }
         }
+      },
+      "Limit": {
+        "type": "string",
+        "description": "A countable limit. Its config key is [`Limit::key`].",
+        "enum": [
+          "branches",
+          "team_members",
+          "active_payment_links",
+          "invoices_per_month",
+          "projects",
+          "webhook_endpoints",
+          "request_log_retention_days",
+          "report_history_days",
+          "csv_export_days",
+          "api_rate_per_minute",
+          "included_sms_credits_per_month",
+          "free_payouts_on_request_per_day"
+        ]
       },
       "LinkPurpose": {
         "type": "string",
@@ -18796,17 +18957,39 @@
           }
         }
       },
-      "Plan": {
+      "PlanConfig": {
         "type": "object",
         "required": [
           "code",
           "name",
-          "monthly_amount_minor",
           "description"
         ],
         "properties": {
+          "annual_amount_minor": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "UGX a year, excluding VAT. Shown only: billing is monthly."
+          },
+          "base_plan": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Starts from this plan's limits and features."
+          },
           "code": {
             "type": "string"
+          },
+          "collection_fee_bps": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Kivanta's fee on each collection, in basis points (100 = 1%)."
           },
           "description": {
             "type": "string"
@@ -18815,16 +18998,36 @@
             "type": "array",
             "items": {
               "type": "string"
+            }
+          },
+          "limits": {
+            "type": "object",
+            "description": "`None` is unlimited.",
+            "additionalProperties": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
             },
-            "description": "Optional features this plan includes, e.g. `custom_message_templates`."
+            "propertyNames": {
+              "type": "string"
+            }
           },
           "monthly_amount_minor": {
-            "type": "integer",
+            "type": [
+              "integer",
+              "null"
+            ],
             "format": "int64",
-            "description": "UGX per month, whole shillings."
+            "description": "UGX a month, excluding VAT. `None`: set per organisation (Enterprise)."
           },
           "name": {
             "type": "string"
+          },
+          "staff_only": {
+            "type": "boolean",
+            "description": "Only staff can put an organisation on it."
           }
         }
       },
@@ -18841,6 +19044,44 @@
           },
           "plan_code": {
             "type": "string"
+          }
+        }
+      },
+      "PlanLimitError": {
+        "type": "object",
+        "description": "A plan limit was reached, or the plan lacks a feature (`plan_limit_reached`).",
+        "required": [
+          "limit",
+          "current",
+          "message"
+        ],
+        "properties": {
+          "current": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many there are now (0 for a feature)."
+          },
+          "limit": {
+            "type": "string",
+            "description": "Limit or feature key, e.g. `branches` or `auto_invoice_reminders`."
+          },
+          "max": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "What the plan allows (0 for a missing feature)."
+          },
+          "message": {
+            "type": "string"
+          },
+          "upgrade_to": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The cheapest plan that allows more, if any."
           }
         }
       },
@@ -20529,6 +20770,31 @@
           },
           "name": {
             "type": "string"
+          }
+        }
+      },
+      "Usage": {
+        "type": "object",
+        "description": "Usage against each counted limit, for the Billing page.",
+        "required": [
+          "limit",
+          "current"
+        ],
+        "properties": {
+          "current": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "limit": {
+            "$ref": "#/components/schemas/Limit"
+          },
+          "max": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "`None` is unlimited."
           }
         }
       },

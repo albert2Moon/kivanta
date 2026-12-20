@@ -15,7 +15,7 @@ pub mod secret;
 mod text_enum;
 pub mod validation;
 
-pub use error::{Error, FieldError, Result};
+pub use error::{Error, FieldError, PlanLimitError, Result};
 
 /// Metadata about the request that triggered an operation. Used for auditing.
 #[derive(Debug, Clone, Default)]

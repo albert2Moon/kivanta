@@ -1,27 +1,120 @@
 {
-  "_note": "PLACEHOLDER PRICES. Set real plans before launch. monthly_amount_minor is in UGX (no decimals). Rebuild the API and worker after changing this file.",
+  "_note": "Prices in UGX per month or year, excluding VAT. Fees in basis points (100 = 1%). In limits, null means unlimited. Rebuild the API and worker after changing this file.",
+  "default_plan": "starter",
   "plans": [
     {
       "code": "starter",
       "name": "Starter",
-      "monthly_amount_minor": 30000,
-      "description": "For a single shop or a first integration.",
+      "description": "Free to start: one shop or a first integration.",
+      "monthly_amount_minor": 0,
+      "annual_amount_minor": 0,
+      "collection_fee_bps": 300,
+      "limits": {
+        "branches": 1,
+        "team_members": 2,
+        "active_payment_links": 5,
+        "invoices_per_month": 20,
+        "projects": 1,
+        "webhook_endpoints": 1,
+        "request_log_retention_days": 7,
+        "report_history_days": 90,
+        "csv_export_days": 30,
+        "api_rate_per_minute": 60,
+        "included_sms_credits_per_month": 0,
+        "free_payouts_on_request_per_day": 0
+      },
       "features": []
     },
     {
       "code": "growth",
       "name": "Growth",
-      "monthly_amount_minor": 100000,
       "description": "For businesses with several branches or busy integrations.",
-      "features": ["custom_message_templates"]
+      "monthly_amount_minor": 49000,
+      "annual_amount_minor": 490000,
+      "collection_fee_bps": 275,
+      "limits": {
+        "branches": 5,
+        "team_members": 10,
+        "active_payment_links": null,
+        "invoices_per_month": null,
+        "projects": 5,
+        "webhook_endpoints": 5,
+        "request_log_retention_days": 30,
+        "report_history_days": 365,
+        "csv_export_days": 365,
+        "api_rate_per_minute": 300,
+        "included_sms_credits_per_month": 200,
+        "free_payouts_on_request_per_day": 0
+      },
+      "features": [
+        "custom_message_templates",
+        "auto_invoice_reminders",
+        "payout_on_request",
+        "free_daily_payout"
+      ]
     },
     {
       "code": "scale",
       "name": "Scale",
-      "monthly_amount_minor": 300000,
       "description": "For high-volume businesses and platforms.",
-      "features": ["custom_message_templates"]
+      "monthly_amount_minor": 199000,
+      "annual_amount_minor": 1990000,
+      "collection_fee_bps": 250,
+      "limits": {
+        "branches": null,
+        "team_members": null,
+        "active_payment_links": null,
+        "invoices_per_month": null,
+        "projects": null,
+        "webhook_endpoints": 20,
+        "request_log_retention_days": 90,
+        "report_history_days": null,
+        "csv_export_days": null,
+        "api_rate_per_minute": 1200,
+        "included_sms_credits_per_month": 1000,
+        "free_payouts_on_request_per_day": 2
+      },
+      "features": [
+        "custom_message_templates",
+        "auto_invoice_reminders",
+        "payout_on_request",
+        "free_daily_payout"
+      ]
+    },
+    {
+      "code": "enterprise",
+      "name": "Enterprise",
+      "description": "Prices, fees and limits agreed per organisation. Set up by Kivanta staff.",
+      "staff_only": true,
+      "base_plan": "scale",
+      "monthly_amount_minor": null,
+      "annual_amount_minor": null,
+      "collection_fee_bps": null,
+      "limits": {},
+      "features": []
     }
   ],
-  "_features": "custom_message_templates: the organisation can write its own SMS and email templates (everyone can use Kivanta's default templates)."
+  "payout_fee_bands": [
+    { "up_to_minor": 60000, "fee_minor": 1000 },
+    { "up_to_minor": 500000, "fee_minor": 1500 },
+    { "up_to_minor": 1000000, "fee_minor": 2500 },
+    { "up_to_minor": null, "fee_minor": 3500 }
+  ],
+  "addons": [
+    {
+      "code": "extra_branch",
+      "name": "Extra branch",
+      "monthly_amount_minor": 10000,
+      "plans": ["growth"],
+      "raises": { "branches": 1 }
+    },
+    {
+      "code": "team_pack",
+      "name": "Team pack (5 seats)",
+      "monthly_amount_minor": 15000,
+      "plans": ["growth"],
+      "raises": { "team_members": 5 }
+    }
+  ],
+  "_features": "custom_message_templates: write own SMS and email templates. auto_invoice_reminders: automatic customer reminders on invoices (manual reminders are on every plan). payout_on_request: ask for a payout from the Balance page. free_daily_payout: the daily automatic payout has no Kivanta fee."
 }
