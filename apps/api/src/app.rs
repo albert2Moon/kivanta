@@ -338,7 +338,11 @@ pub fn build_router(state: AppState) -> Router {
         .route("/admin/staff", get(admin::staff).post(admin::grant_staff))
         .route("/admin/contact-requests", get(contact::list))
         .route(
-            "/admin/contact-requests/{request_id}/handled",
+            "/admin/contact-requests/open-count",
+            get(contact::open_count),
+        )
+        .route(
+            "/admin/contact-requests/mark-handled",
             post(contact::mark_handled),
         )
         .route("/admin/staff/{user_id}/{role}", delete(admin::revoke_staff))

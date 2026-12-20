@@ -156,37 +156,134 @@ pub async fn submit(
     Ok(Some(id))
 }
 
-/// Newest first: open messages, or all of them.
-pub async fn list(pool: &PgPool, include_handled: bool) -> Result<Vec<ContactRequest>> {
-    Ok(sqlx::query_as(
-        "SELECT id, name, email, phone, business, topic, message, created_at, handled_at
-           FROM contact_requests
-          WHERE $1 OR handled_at IS NULL
-          ORDER BY created_at DESC
-          LIMIT 200",
-    )
-    .bind(include_handled)
-    .fetch_all(pool)
-    .await?)
+text_enum! {
+    /// Which messages to list.
+    pub enum ContactStatus {
+        Open => "open",
+        Handled => "handled",
+        All => "all",
+    }
 }
 
-/// Marks a message handled. Returns false when it doesn't exist.
-pub async fn mark_handled(pool: &PgPool, id: Uuid, by: Uuid) -> Result<bool> {
-    let done = sqlx::query(
-        "UPDATE contact_requests SET handled_at = now(), handled_by = $2
-          WHERE id = $1 AND handled_at IS NULL",
-    )
-    .bind(id)
-    .bind(by)
-    .execute(pool)
+#[derive(Debug, Deserialize, utoipa::IntoParams)]
+pub struct ContactSearch {
+    /// `open` (default), `handled` or `all`.
+    pub status: Option<ContactStatus>,
+    pub topic: Option<ContactTopic>,
+    /// Matches name, email, business or message text.
+    pub q: Option<String>,
+    /// 1-based, default 1.
+    pub page: Option<i64>,
+    /// 1-100, default 25.
+    pub page_size: Option<i64>,
+}
+
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+pub struct ContactCounts {
+    pub open: i64,
+    pub handled: i64,
+}
+
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+pub struct ContactPage {
+    pub items: Vec<ContactRequest>,
+    /// Messages matching the filters, across all pages.
+    pub total: i64,
+    pub page: i64,
+    pub page_size: i64,
+    /// Totals per status for the current topic and search, for the tabs.
+    pub counts: ContactCounts,
+}
+
+/// Escapes `%`, `_` and `\` so search text matches literally.
+fn like_pattern(q: &str) -> String {
+    let escaped = q
+        .replace('\\', "\\\\")
+        .replace('%', "\\%")
+        .replace('_', "\\_");
+    format!("%{escaped}%")
+}
+
+/// One page of messages, newest first.
+pub async fn search(pool: &PgPool, filter: &ContactSearch) -> Result<ContactPage> {
+    let page_size = filter.page_size.unwrap_or(25).clamp(1, 100);
+    let page = filter.page.unwrap_or(1).max(1);
+    let status = filter.status.unwrap_or(ContactStatus::Open);
+    let pattern = filter
+        .q
+        .as_deref()
+        .map(str::trim)
+        .filter(|q| !q.is_empty())
+        .map(like_pattern);
+
+    // Topic and search narrow everything; status picks the tab.
+    const MATCHES: &str = "($1::text IS NULL OR topic = $1)
+          AND ($2::text IS NULL OR name ILIKE $2 OR email ILIKE $2
+               OR business ILIKE $2 OR message ILIKE $2)";
+    let (open, handled): (i64, i64) = sqlx::query_as(&format!(
+        "SELECT count(*) FILTER (WHERE handled_at IS NULL),
+                count(*) FILTER (WHERE handled_at IS NOT NULL)
+           FROM contact_requests WHERE {MATCHES}"
+    ))
+    .bind(filter.topic)
+    .bind(&pattern)
+    .fetch_one(pool)
     .await?;
-    if done.rows_affected() == 1 {
-        return Ok(true);
-    }
+    let total = match status {
+        ContactStatus::Open => open,
+        ContactStatus::Handled => handled,
+        ContactStatus::All => open + handled,
+    };
+    let items = sqlx::query_as(&format!(
+        "SELECT id, name, email, phone, business, topic, message, created_at, handled_at
+           FROM contact_requests
+          WHERE {MATCHES}
+            AND ($3 = 'all' OR ($3 = 'open') = (handled_at IS NULL))
+          ORDER BY created_at DESC, id DESC
+          LIMIT $4 OFFSET $5"
+    ))
+    .bind(filter.topic)
+    .bind(&pattern)
+    .bind(status)
+    .bind(page_size)
+    .bind((page - 1) * page_size)
+    .fetch_all(pool)
+    .await?;
+    Ok(ContactPage {
+        items,
+        total,
+        page,
+        page_size,
+        counts: ContactCounts { open, handled },
+    })
+}
+
+/// Open messages, for the Control sidebar.
+pub async fn open_count(pool: &PgPool) -> Result<i64> {
     Ok(
-        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM contact_requests WHERE id = $1)")
-            .bind(id)
+        sqlx::query_scalar("SELECT count(*) FROM contact_requests WHERE handled_at IS NULL")
             .fetch_one(pool)
             .await?,
     )
+}
+
+/// Marks messages handled (already handled ones are left as they were).
+/// Returns how many changed.
+pub async fn mark_handled(pool: &PgPool, ids: &[Uuid], by: Uuid) -> Result<u64> {
+    let mut v = Validator::new();
+    v.check(
+        (1..=100).contains(&ids.len()),
+        "ids",
+        "send between 1 and 100 message IDs",
+    );
+    v.finish()?;
+    Ok(sqlx::query(
+        "UPDATE contact_requests SET handled_at = now(), handled_by = $2
+          WHERE id = ANY($1) AND handled_at IS NULL",
+    )
+    .bind(ids)
+    .bind(by)
+    .execute(pool)
+    .await?
+    .rows_affected())
 }

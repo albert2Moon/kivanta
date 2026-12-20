@@ -94,7 +94,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Contact form messages, newest first (open ones unless `all`). */
+        /** Contact form messages, newest first, a page at a time. */
         get: operations["admin_contact_requests"];
         put?: never;
         post?: never;
@@ -104,7 +104,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/admin/contact-requests/{request_id}/handled": {
+    "/v1/admin/contact-requests/mark-handled": {
         parameters: {
             query?: never;
             header?: never;
@@ -113,8 +113,25 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Mark a message handled once someone has replied. */
-        post: operations["admin_contact_request_handled"];
+        /** Mark one or more messages handled once someone has replied. */
+        post: operations["admin_contact_requests_mark_handled"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/contact-requests/open-count": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** How many messages are waiting, for the Control menu. */
+        get: operations["admin_contact_requests_open_count"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2845,6 +2862,12 @@ export interface components {
             message: string;
             ok: boolean;
         };
+        ContactCounts: {
+            /** Format: int64 */
+            handled: number;
+            /** Format: int64 */
+            open: number;
+        };
         ContactInput: {
             business?: string | null;
             email: string;
@@ -2854,6 +2877,24 @@ export interface components {
             topic: components["schemas"]["ContactTopic"];
             /** @description Left empty by people; bots fill it. A filled value is accepted and dropped. */
             website?: string | null;
+        };
+        ContactOpenCount: {
+            /** Format: int64 */
+            open: number;
+        };
+        ContactPage: {
+            /** @description Totals per status for the current topic and search, for the tabs. */
+            counts: components["schemas"]["ContactCounts"];
+            items: components["schemas"]["ContactRequest"][];
+            /** Format: int64 */
+            page: number;
+            /** Format: int64 */
+            page_size: number;
+            /**
+             * Format: int64
+             * @description Messages matching the filters, across all pages.
+             */
+            total: number;
         };
         ContactRequest: {
             business?: string | null;
@@ -2869,6 +2910,8 @@ export interface components {
             phone?: string | null;
             topic: components["schemas"]["ContactTopic"];
         };
+        /** @enum {string} */
+        ContactStatus: "open" | "handled" | "all";
         /** @enum {string} */
         ContactTopic: "getting_started" | "pricing" | "developers" | "partnerships" | "support" | "other";
         ControlBillingInvoice: components["schemas"]["BillingInvoice"] & {
@@ -3417,6 +3460,30 @@ export interface components {
             };
         };
         /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
+        Data_ContactOpenCount: {
+            data: {
+                /** Format: int64 */
+                open: number;
+            };
+        };
+        /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
+        Data_ContactPage: {
+            data: {
+                /** @description Totals per status for the current topic and search, for the tabs. */
+                counts: components["schemas"]["ContactCounts"];
+                items: components["schemas"]["ContactRequest"][];
+                /** Format: int64 */
+                page: number;
+                /** Format: int64 */
+                page_size: number;
+                /**
+                 * Format: int64
+                 * @description Messages matching the filters, across all pages.
+                 */
+                total: number;
+            };
+        };
+        /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
         Data_ControlBillingOverview: {
             data: {
                 /** Format: int64 */
@@ -3612,6 +3679,16 @@ export interface components {
                 message_status?: string | null;
                 /** @description Why nothing was sent (for example, no credits left). */
                 skipped_reason?: string | null;
+            };
+        };
+        /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
+        Data_MarkHandledResult: {
+            data: {
+                /**
+                 * Format: int64
+                 * @description Messages that changed (already handled ones are skipped).
+                 */
+                updated: number;
             };
         };
         /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
@@ -4284,23 +4361,6 @@ export interface components {
                 name: string;
                 phone?: string | null;
                 status: components["schemas"]["BranchStatus"];
-            }[];
-        };
-        /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
-        Data_Vec_ContactRequest: {
-            data: {
-                business?: string | null;
-                /** Format: date-time */
-                created_at: string;
-                email: string;
-                /** Format: date-time */
-                handled_at?: string | null;
-                /** Format: uuid */
-                id: string;
-                message: string;
-                name: string;
-                phone?: string | null;
-                topic: components["schemas"]["ContactTopic"];
             }[];
         };
         /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
@@ -5313,6 +5373,17 @@ export interface components {
             email: string;
             /** Format: password */
             password: string;
+        };
+        MarkHandledInput: {
+            /** @description 1 to 100 message IDs. */
+            ids: string[];
+        };
+        MarkHandledResult: {
+            /**
+             * Format: int64
+             * @description Messages that changed (already handled ones are skipped).
+             */
+            updated: number;
         };
         MeResponse: {
             memberships: components["schemas"]["MembershipSummary"][];
@@ -6771,8 +6842,15 @@ export interface operations {
     admin_contact_requests: {
         parameters: {
             query?: {
-                /** @description Include messages already handled. */
-                all?: boolean;
+                /** @description `open` (default), `handled` or `all`. */
+                status?: null | components["schemas"]["ContactStatus"];
+                topic?: null | components["schemas"]["ContactTopic"];
+                /** @description Matches name, email, business or message text. */
+                q?: string | null;
+                /** @description 1-based, default 1. */
+                page?: number | null;
+                /** @description 1-100, default 25. */
+                page_size?: number | null;
             };
             header?: never;
             path?: never;
@@ -6785,7 +6863,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Data_Vec_ContactRequest"];
+                    "application/json": components["schemas"]["Data_ContactPage"];
                 };
             };
             403: {
@@ -6806,22 +6884,69 @@ export interface operations {
             };
         };
     };
-    admin_contact_request_handled: {
+    admin_contact_requests_mark_handled: {
         parameters: {
             query?: never;
             header?: never;
-            path: {
-                request_id: string;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MarkHandledInput"];
             };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_MarkHandledResult"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_contact_requests_open_count: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            204: {
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["Data_ContactOpenCount"];
+                };
             };
             403: {
                 headers: {

@@ -9486,34 +9486,129 @@ async fn contact_form_reaches_staff(pool: PgPool) {
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    let list = body["data"].as_array().expect("list");
-    assert_eq!(list.len(), 1, "the bot message was dropped");
-    assert_eq!(list[0]["email"], "sarah@example.com");
-    let id = list[0]["id"].as_str().expect("id").to_owned();
+    assert_eq!(body["data"]["total"], 1, "the bot message was dropped");
+    assert_eq!(body["data"]["items"][0]["email"], "sarah@example.com");
 
-    let path = format!("/v1/admin/contact-requests/{id}/handled");
-    let (status, _) = call(&app, Method::POST, &path, Some(&admin), None).await;
-    assert_eq!(status, StatusCode::NO_CONTENT);
-    let (_, body) = call(
-        &app,
-        Method::GET,
-        "/v1/admin/contact-requests",
-        Some(&admin),
-        None,
-    )
-    .await;
+    // Thirty more, inserted directly (the public form is limited per address).
+    for n in 0..30 {
+        let topic = if n % 3 == 0 {
+            "partnerships"
+        } else {
+            "support"
+        };
+        sqlx::query(
+            "INSERT INTO contact_requests (id, name, email, topic, message, created_at)
+             VALUES ($1, $2, $3, $4, $5, now() + make_interval(secs => $6))",
+        )
+        .bind(uuid::Uuid::now_v7())
+        .bind(format!("Person {n}"))
+        .bind(format!("p{n}@example.com"))
+        .bind(topic)
+        .bind(format!("Message number {n} about 100% uptime"))
+        .bind(f64::from(n + 1))
+        .execute(&pool)
+        .await
+        .expect("insert");
+    }
+    let page = |q: &str| format!("/v1/admin/contact-requests?{q}");
+    let (_, body) = call(&app, Method::GET, &page("page_size=25"), Some(&admin), None).await;
+    assert_eq!(body["data"]["total"], 31);
+    assert_eq!(body["data"]["items"].as_array().expect("items").len(), 25);
     assert_eq!(
-        body["data"],
-        json!([]),
-        "handled messages leave the open list"
+        body["data"]["items"][0]["name"], "Person 29",
+        "newest first"
     );
     let (_, body) = call(
         &app,
         Method::GET,
-        "/v1/admin/contact-requests?all=true",
+        &page("page_size=25&page=2"),
         Some(&admin),
         None,
     )
     .await;
-    assert!(body["data"][0]["handled_at"].is_string());
+    assert_eq!(body["data"]["items"].as_array().expect("items").len(), 6);
+    assert_eq!(body["data"]["items"][5]["email"], "sarah@example.com");
+
+    let (_, body) = call(
+        &app,
+        Method::GET,
+        &page("topic=partnerships"),
+        Some(&admin),
+        None,
+    )
+    .await;
+    assert_eq!(body["data"]["total"], 10);
+    // Search is literal: `%` and `_` don't act as wildcards.
+    let (_, body) = call(
+        &app,
+        Method::GET,
+        &page("q=number%2012%20"),
+        Some(&admin),
+        None,
+    )
+    .await;
+    assert_eq!(body["data"]["total"], 1);
+    let (_, body) = call(&app, Method::GET, &page("q=100%25"), Some(&admin), None).await;
+    assert_eq!(body["data"]["total"], 30);
+    let (_, body) = call(&app, Method::GET, &page("q=_"), Some(&admin), None).await;
+    assert_eq!(body["data"]["total"], 0);
+
+    // Mark several handled at once.
+    let ids: Vec<serde_json::Value> = body_ids(&app, &admin, &page("topic=partnerships")).await;
+    let mark = "/v1/admin/contact-requests/mark-handled";
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        mark,
+        Some(&admin),
+        Some(json!({"ids": ids})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["updated"], 10);
+    let (_, body) = call(
+        &app,
+        Method::POST,
+        mark,
+        Some(&admin),
+        Some(json!({"ids": ids})),
+    )
+    .await;
+    assert_eq!(body["data"]["updated"], 0, "already handled");
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        mark,
+        Some(&admin),
+        Some(json!({"ids": []})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+
+    let (_, body) = call(&app, Method::GET, &page(""), Some(&admin), None).await;
+    assert_eq!(body["data"]["counts"], json!({"open": 21, "handled": 10}));
+    assert_eq!(body["data"]["total"], 21);
+    let (_, body) = call(
+        &app,
+        Method::GET,
+        &page("status=handled"),
+        Some(&admin),
+        None,
+    )
+    .await;
+    assert_eq!(body["data"]["total"], 10);
+    assert!(body["data"]["items"][0]["handled_at"].is_string());
+    let open = "/v1/admin/contact-requests/open-count";
+    let (_, body) = call(&app, Method::GET, open, Some(&admin), None).await;
+    assert_eq!(body["data"]["open"], 21);
+}
+
+async fn body_ids(app: &axum::Router, token: &str, path: &str) -> Vec<serde_json::Value> {
+    let (_, body) = call(app, Method::GET, path, Some(token), None).await;
+    body["data"]["items"]
+        .as_array()
+        .expect("items")
+        .iter()
+        .map(|m| m["id"].clone())
+        .collect()
 }

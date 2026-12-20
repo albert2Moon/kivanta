@@ -92,6 +92,7 @@ use crate::routes;
         routes::billing::public_pricing,
         routes::contact::submit,
         routes::contact::list,
+        routes::contact::open_count,
         routes::contact::mark_handled,
         routes::billing::choose_plan,
         routes::billing::cancel,
@@ -189,6 +190,8 @@ use crate::routes;
         routes::admin::dead_events,
         routes::admin::retry_event,
     ),
+    // Enums used only in query parameters are not collected automatically.
+    components(schemas(kivanta_payments::contact::ContactStatus)),
     modifiers(&SecuritySchemes),
     tags(
         (name = "system", description = "Health and readiness"),

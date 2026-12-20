@@ -20,6 +20,12 @@ export default async function AdminLayout({ children }: { children: React.ReactN
     ? unwrap(await api.GET("/v1/admin/verifications", { params: { query: { status: "waiting" } } }))
         .length
     : 0;
+  const openMessages = session.platform.permissions.includes("platform.users.read")
+    ? unwrap(await api.GET("/v1/admin/contact-requests/open-count")).open
+    : 0;
+  const badges: Record<string, number> = {};
+  if (waiting > 0) badges["/admin/verification"] = waiting;
+  if (openMessages > 0) badges["/admin/contact-requests"] = openMessages;
   // Kampala time, for staff working the queue.
   const updated = new Intl.DateTimeFormat("en-GB", {
     hour: "2-digit",
@@ -34,7 +40,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
         breadcrumbRoot="Control"
         permissions={session.platform.permissions}
         user={session.user}
-        badges={waiting > 0 ? { "/admin/verification": waiting } : undefined}
+        badges={badges}
         headerAside={
           <span className="amount text-ui text-muted-foreground">Updated {updated} EAT</span>
         }

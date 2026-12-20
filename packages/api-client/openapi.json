@@ -281,16 +281,76 @@
         "tags": [
           "admin"
         ],
-        "summary": "Contact form messages, newest first (open ones unless `all`).",
+        "summary": "Contact form messages, newest first, a page at a time.",
         "operationId": "admin_contact_requests",
         "parameters": [
           {
-            "name": "all",
+            "name": "status",
             "in": "query",
-            "description": "Include messages already handled.",
+            "description": "`open` (default), `handled` or `all`.",
             "required": false,
             "schema": {
-              "type": "boolean"
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "$ref": "#/components/schemas/ContactStatus"
+                }
+              ]
+            }
+          },
+          {
+            "name": "topic",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "$ref": "#/components/schemas/ContactTopic"
+                }
+              ]
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Matches name, email, business or message text.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "description": "1-based, default 1.",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "description": "1-100, default 25.",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
             }
           }
         ],
@@ -300,7 +360,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Data_Vec_ContactRequest"
+                  "$ref": "#/components/schemas/Data_ContactPage"
                 }
               }
             }
@@ -333,27 +393,89 @@
         ]
       }
     },
-    "/v1/admin/contact-requests/{request_id}/handled": {
+    "/v1/admin/contact-requests/mark-handled": {
       "post": {
         "tags": [
           "admin"
         ],
-        "summary": "Mark a message handled once someone has replied.",
-        "operationId": "admin_contact_request_handled",
-        "parameters": [
-          {
-            "name": "request_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
+        "summary": "Mark one or more messages handled once someone has replied.",
+        "operationId": "admin_contact_requests_mark_handled",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MarkHandledInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_MarkHandledResult"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
             }
           }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/v1/admin/contact-requests/open-count": {
+      "get": {
+        "tags": [
+          "admin"
         ],
+        "summary": "How many messages are waiting, for the Control menu.",
+        "operationId": "admin_contact_requests_open_count",
         "responses": {
-          "204": {
-            "description": ""
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_ContactOpenCount"
+                }
+              }
+            }
           },
           "403": {
             "description": "",
@@ -10931,6 +11053,23 @@
           }
         }
       },
+      "ContactCounts": {
+        "type": "object",
+        "required": [
+          "open",
+          "handled"
+        ],
+        "properties": {
+          "handled": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "open": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "ContactInput": {
         "type": "object",
         "required": [
@@ -10970,6 +11109,53 @@
               "null"
             ],
             "description": "Left empty by people; bots fill it. A filled value is accepted and dropped."
+          }
+        }
+      },
+      "ContactOpenCount": {
+        "type": "object",
+        "required": [
+          "open"
+        ],
+        "properties": {
+          "open": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "ContactPage": {
+        "type": "object",
+        "required": [
+          "items",
+          "total",
+          "page",
+          "page_size",
+          "counts"
+        ],
+        "properties": {
+          "counts": {
+            "$ref": "#/components/schemas/ContactCounts",
+            "description": "Totals per status for the current topic and search, for the tabs."
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ContactRequest"
+            }
+          },
+          "page": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "page_size": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Messages matching the filters, across all pages."
           }
         }
       },
@@ -11024,6 +11210,14 @@
             "$ref": "#/components/schemas/ContactTopic"
           }
         }
+      },
+      "ContactStatus": {
+        "type": "string",
+        "enum": [
+          "open",
+          "handled",
+          "all"
+        ]
       },
       "ContactTopic": {
         "type": "string",
@@ -12635,6 +12829,71 @@
           }
         }
       },
+      "Data_ContactOpenCount": {
+        "type": "object",
+        "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "open"
+            ],
+            "properties": {
+              "open": {
+                "type": "integer",
+                "format": "int64"
+              }
+            }
+          }
+        }
+      },
+      "Data_ContactPage": {
+        "type": "object",
+        "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "items",
+              "total",
+              "page",
+              "page_size",
+              "counts"
+            ],
+            "properties": {
+              "counts": {
+                "$ref": "#/components/schemas/ContactCounts",
+                "description": "Totals per status for the current topic and search, for the tabs."
+              },
+              "items": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ContactRequest"
+                }
+              },
+              "page": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "page_size": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "total": {
+                "type": "integer",
+                "format": "int64",
+                "description": "Messages matching the filters, across all pages."
+              }
+            }
+          }
+        }
+      },
       "Data_ControlBillingOverview": {
         "type": "object",
         "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
@@ -13247,6 +13506,29 @@
                   "null"
                 ],
                 "description": "Why nothing was sent (for example, no credits left)."
+              }
+            }
+          }
+        }
+      },
+      "Data_MarkHandledResult": {
+        "type": "object",
+        "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "updated"
+            ],
+            "properties": {
+              "updated": {
+                "type": "integer",
+                "format": "int64",
+                "description": "Messages that changed (already handled ones are skipped).",
+                "minimum": 0
               }
             }
           }
@@ -15390,70 +15672,6 @@
                 },
                 "status": {
                   "$ref": "#/components/schemas/BranchStatus"
-                }
-              }
-            }
-          }
-        }
-      },
-      "Data_Vec_ContactRequest": {
-        "type": "object",
-        "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
-        "required": [
-          "data"
-        ],
-        "properties": {
-          "data": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "required": [
-                "id",
-                "name",
-                "email",
-                "topic",
-                "message",
-                "created_at"
-              ],
-              "properties": {
-                "business": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                },
-                "created_at": {
-                  "type": "string",
-                  "format": "date-time"
-                },
-                "email": {
-                  "type": "string"
-                },
-                "handled_at": {
-                  "type": [
-                    "string",
-                    "null"
-                  ],
-                  "format": "date-time"
-                },
-                "id": {
-                  "type": "string",
-                  "format": "uuid"
-                },
-                "message": {
-                  "type": "string"
-                },
-                "name": {
-                  "type": "string"
-                },
-                "phone": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                },
-                "topic": {
-                  "$ref": "#/components/schemas/ContactTopic"
                 }
               }
             }
@@ -18581,6 +18799,36 @@
           "password": {
             "type": "string",
             "format": "password"
+          }
+        }
+      },
+      "MarkHandledInput": {
+        "type": "object",
+        "required": [
+          "ids"
+        ],
+        "properties": {
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "1 to 100 message IDs."
+          }
+        }
+      },
+      "MarkHandledResult": {
+        "type": "object",
+        "required": [
+          "updated"
+        ],
+        "properties": {
+          "updated": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Messages that changed (already handled ones are skipped).",
+            "minimum": 0
           }
         }
       },
