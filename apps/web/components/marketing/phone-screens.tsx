@@ -4,7 +4,7 @@
  * and amounts are illustrative and consistent with each other: two payments
  * today (UGX 45,000 and UGX 210,000).
  */
-import { Download, MessageSquare, QrCode } from "lucide-react";
+import { Download, QrCode } from "lucide-react";
 
 import {
   CheckoutPay,
@@ -260,19 +260,3 @@ export function InvoiceScreen() {
 export const invoiceSummary =
   "Example invoice: Mama Nalongo's Shop bills UGX 80,000 for school shoes and a bag, with a button to pay by mobile money.";
 
-/** The hero overlay: the customer's SMS receipt as a small card. */
-export function SmsCard({ className }: { className?: string }) {
-  return (
-    <div className={className}>
-      <div className="flex items-center justify-between text-caption text-muted-foreground">
-        <span className="inline-flex items-center gap-1.5">
-          <MessageSquare className="size-3.5" aria-hidden /> SMS receipt to your customer
-        </span>
-        <span className="amount">13:21</span>
-      </div>
-      <Amount value={45000} size="display" className="mt-2" />
-      <p className="mt-1.5 text-caption text-muted-foreground">{sampleReceiptSms}</p>
-      <TransactionStatusBadge status="successful" className="mt-2" />
-    </div>
-  );
-}

@@ -20,7 +20,6 @@ import {
   payLinkSummary,
   ReceiptScreen,
   receiptSummary,
-  SmsCard,
   SmsReceiptScreen,
   smsSummary,
 } from "@/components/marketing/phone-screens";
@@ -89,22 +88,26 @@ function Hero() {
 }
 
 function HeroVisual() {
-  const card = "rounded-xl border border-border bg-card p-4";
   return (
     <div className="w-full justify-self-center lg:w-auto lg:justify-self-end">
-      {/* Desktop: the phone straight on, with the SMS card overlapping. */}
-      <div className="relative hidden pr-24 lg:block">
-        <Phone size="lg" summary={receiptSummary}>
-          <ReceiptScreen />
-        </Phone>
-        <SmsCard className={`${card} absolute right-0 bottom-10 w-64`} />
+      {/* Desktop: two phones, the customer's SMS receipt leaning behind the payment receipt. */}
+      <div className="relative hidden h-[640px] w-[470px] lg:block">
+        <div className="absolute top-0 right-0 rotate-[9deg]">
+          <Phone size="md" summary={smsSummary}>
+            <SmsReceiptScreen />
+          </Phone>
+        </div>
+        <div className="absolute bottom-0 left-0 -rotate-[3deg]">
+          <Phone size="md" summary={receiptSummary}>
+            <ReceiptScreen />
+          </Phone>
+        </div>
       </div>
-      {/* Mobile: the top of the phone, with the card stacked below. */}
+      {/* Mobile: the top of one phone. */}
       <div className="grid justify-items-center lg:hidden">
         <Phone crop="top" size="lg" summary={receiptSummary}>
           <ReceiptScreen />
         </Phone>
-        <SmsCard className={`${card} relative -mt-8 w-full max-w-80`} />
       </div>
     </div>
   );
