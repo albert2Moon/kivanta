@@ -24,8 +24,9 @@ use crate::{
     error::ApiError,
     openapi,
     routes::{
-        admin, auth, billing, business_payments, control, credentials, health, invitations, me,
-        notifications, onboarding, organizations, payments, payouts, projects, verification,
+        admin, auth, billing, business_payments, contact, control, credentials, health,
+        invitations, me, notifications, onboarding, organizations, payments, payouts, projects,
+        verification,
     },
     state::AppState,
 };
@@ -201,6 +202,7 @@ pub fn build_router(state: AppState) -> Router {
             get(business_payments::transactions_csv),
         )
         .route("/public/pricing", get(billing::public_pricing))
+        .route("/public/contact", post(contact::submit))
         .route(
             "/public/payment-links/{slug}",
             get(business_payments::public_link),
@@ -334,6 +336,11 @@ pub fn build_router(state: AppState) -> Router {
             post(admin::project_live_access),
         )
         .route("/admin/staff", get(admin::staff).post(admin::grant_staff))
+        .route("/admin/contact-requests", get(contact::list))
+        .route(
+            "/admin/contact-requests/{request_id}/handled",
+            post(contact::mark_handled),
+        )
         .route("/admin/staff/{user_id}/{role}", delete(admin::revoke_staff))
         .route(
             "/admin/staff/{user_id}/alert-phone",

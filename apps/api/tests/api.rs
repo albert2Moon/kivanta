@@ -9400,3 +9400,120 @@ async fn downgrade_hides_history_for_thirty_days(pool: PgPool) {
     let (_, body) = call(&app, Method::GET, &billing, Some(&owner), None).await;
     assert!(body["data"]["hidden_history"].is_null(), "{body}");
 }
+
+#[sqlx::test(migrator = "kivanta_database::MIGRATOR")]
+async fn contact_form_reaches_staff(pool: PgPool) {
+    let app = app(pool.clone());
+    let message = json!({
+        "name": "Sarah Namubiru",
+        "email": "Sarah@Example.com",
+        "phone": "0772 418 093",
+        "business": "Kisenyi Shoes",
+        "topic": "pricing",
+        "message": "Can I pay for Growth yearly with Airtel?",
+    });
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        "/v1/public/contact",
+        None,
+        Some(message),
+    )
+    .await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+
+    // Stored, and staff are alerted by email only.
+    let alert: serde_json::Value = sqlx::query_scalar(
+        "SELECT payload FROM outbox_events WHERE topic = 'control.alert.raised'",
+    )
+    .fetch_one(&pool)
+    .await
+    .expect("alert queued");
+    assert_eq!(alert["kind"], "contact_request");
+    assert!(
+        alert["detail"]
+            .as_str()
+            .expect("detail")
+            .contains("Can I pay for Growth")
+    );
+
+    // Bots that fill the hidden field get the same answer, but nothing is stored.
+    let bot = json!({"name": "x", "email": "bot@example.com", "topic": "other",
+        "message": "buy cheap followers now", "website": "http://spam.example"});
+    let (status, _) = call(&app, Method::POST, "/v1/public/contact", None, Some(bot)).await;
+    assert_eq!(status, StatusCode::ACCEPTED);
+
+    let invalid = json!({"name": "", "email": "nope", "topic": "pricing", "message": "short"});
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        "/v1/public/contact",
+        None,
+        Some(invalid),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let fields: Vec<&str> = body["error"]["details"]
+        .as_array()
+        .expect("details")
+        .iter()
+        .map(|d| d["field"].as_str().expect("field"))
+        .collect();
+    assert_eq!(fields, ["name", "email", "message"]);
+
+    // Only staff can read the inbox.
+    let customer = register(&app, "customer@example.com").await;
+    let (status, _) = call(
+        &app,
+        Method::GET,
+        "/v1/admin/contact-requests",
+        Some(&customer),
+        None,
+    )
+    .await;
+    assert!(
+        status == StatusCode::FORBIDDEN || status == StatusCode::NOT_FOUND,
+        "{status}"
+    );
+
+    let admin = staff(&app, &pool, "admin@example.com", "platform_super_admin").await;
+    let (status, body) = call(
+        &app,
+        Method::GET,
+        "/v1/admin/contact-requests",
+        Some(&admin),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let list = body["data"].as_array().expect("list");
+    assert_eq!(list.len(), 1, "the bot message was dropped");
+    assert_eq!(list[0]["email"], "sarah@example.com");
+    let id = list[0]["id"].as_str().expect("id").to_owned();
+
+    let path = format!("/v1/admin/contact-requests/{id}/handled");
+    let (status, _) = call(&app, Method::POST, &path, Some(&admin), None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (_, body) = call(
+        &app,
+        Method::GET,
+        "/v1/admin/contact-requests",
+        Some(&admin),
+        None,
+    )
+    .await;
+    assert_eq!(
+        body["data"],
+        json!([]),
+        "handled messages leave the open list"
+    );
+    let (_, body) = call(
+        &app,
+        Method::GET,
+        "/v1/admin/contact-requests?all=true",
+        Some(&admin),
+        None,
+    )
+    .await;
+    assert!(body["data"][0]["handled_at"].is_string());
+}

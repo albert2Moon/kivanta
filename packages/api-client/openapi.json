@@ -276,6 +276,113 @@
         ]
       }
     },
+    "/v1/admin/contact-requests": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Contact form messages, newest first (open ones unless `all`).",
+        "operationId": "admin_contact_requests",
+        "parameters": [
+          {
+            "name": "all",
+            "in": "query",
+            "description": "Include messages already handled.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_Vec_ContactRequest"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/v1/admin/contact-requests/{request_id}/handled": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Mark a message handled once someone has replied.",
+        "operationId": "admin_contact_request_handled",
+        "parameters": [
+          {
+            "name": "request_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/v1/admin/credit-bundles": {
       "post": {
         "tags": [
@@ -9663,6 +9770,50 @@
         }
       }
     },
+    "/v1/public/contact": {
+      "post": {
+        "tags": [
+          "public"
+        ],
+        "summary": "Send a message to the Kivanta team. No sign-in. Limited per address.",
+        "operationId": "public_contact",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ContactInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": ""
+          },
+          "422": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/public/payment-links/{slug}": {
       "get": {
         "tags": [
@@ -10779,6 +10930,111 @@
             "type": "boolean"
           }
         }
+      },
+      "ContactInput": {
+        "type": "object",
+        "required": [
+          "name",
+          "email",
+          "topic",
+          "message"
+        ],
+        "properties": {
+          "business": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "email": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "phone": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "topic": {
+            "$ref": "#/components/schemas/ContactTopic"
+          },
+          "website": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Left empty by people; bots fill it. A filled value is accepted and dropped."
+          }
+        }
+      },
+      "ContactRequest": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "email",
+          "topic",
+          "message",
+          "created_at"
+        ],
+        "properties": {
+          "business": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "email": {
+            "type": "string"
+          },
+          "handled_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "message": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "phone": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "topic": {
+            "$ref": "#/components/schemas/ContactTopic"
+          }
+        }
+      },
+      "ContactTopic": {
+        "type": "string",
+        "enum": [
+          "getting_started",
+          "pricing",
+          "developers",
+          "partnerships",
+          "support",
+          "other"
+        ]
       },
       "ControlBillingInvoice": {
         "allOf": [
@@ -15134,6 +15390,70 @@
                 },
                 "status": {
                   "$ref": "#/components/schemas/BranchStatus"
+                }
+              }
+            }
+          }
+        }
+      },
+      "Data_Vec_ContactRequest": {
+        "type": "object",
+        "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "name",
+                "email",
+                "topic",
+                "message",
+                "created_at"
+              ],
+              "properties": {
+                "business": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "created_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "email": {
+                  "type": "string"
+                },
+                "handled_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                },
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "message": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "phone": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "topic": {
+                  "$ref": "#/components/schemas/ContactTopic"
                 }
               }
             }

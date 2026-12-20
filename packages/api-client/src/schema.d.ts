@@ -87,6 +87,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/contact-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Contact form messages, newest first (open ones unless `all`). */
+        get: operations["admin_contact_requests"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/contact-requests/{request_id}/handled": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Mark a message handled once someone has replied. */
+        post: operations["admin_contact_request_handled"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/credit-bundles": {
         parameters: {
             query?: never;
@@ -2415,6 +2449,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/public/contact": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Send a message to the Kivanta team. No sign-in. Limited per address. */
+        post: operations["public_contact"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/public/payment-links/{slug}": {
         parameters: {
             query?: never;
@@ -2794,6 +2845,32 @@ export interface components {
             message: string;
             ok: boolean;
         };
+        ContactInput: {
+            business?: string | null;
+            email: string;
+            message: string;
+            name: string;
+            phone?: string | null;
+            topic: components["schemas"]["ContactTopic"];
+            /** @description Left empty by people; bots fill it. A filled value is accepted and dropped. */
+            website?: string | null;
+        };
+        ContactRequest: {
+            business?: string | null;
+            /** Format: date-time */
+            created_at: string;
+            email: string;
+            /** Format: date-time */
+            handled_at?: string | null;
+            /** Format: uuid */
+            id: string;
+            message: string;
+            name: string;
+            phone?: string | null;
+            topic: components["schemas"]["ContactTopic"];
+        };
+        /** @enum {string} */
+        ContactTopic: "getting_started" | "pricing" | "developers" | "partnerships" | "support" | "other";
         ControlBillingInvoice: components["schemas"]["BillingInvoice"] & {
             organization_name: string;
         };
@@ -4207,6 +4284,23 @@ export interface components {
                 name: string;
                 phone?: string | null;
                 status: components["schemas"]["BranchStatus"];
+            }[];
+        };
+        /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
+        Data_Vec_ContactRequest: {
+            data: {
+                business?: string | null;
+                /** Format: date-time */
+                created_at: string;
+                email: string;
+                /** Format: date-time */
+                handled_at?: string | null;
+                /** Format: uuid */
+                id: string;
+                message: string;
+                name: string;
+                phone?: string | null;
+                topic: components["schemas"]["ContactTopic"];
             }[];
         };
         /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
@@ -6665,6 +6759,79 @@ export interface operations {
                 };
             };
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_contact_requests: {
+        parameters: {
+            query?: {
+                /** @description Include messages already handled. */
+                all?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_Vec_ContactRequest"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_contact_request_handled: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -12404,6 +12571,43 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    public_contact: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ContactInput"];
+            };
+        };
+        responses: {
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
             };
         };
     };

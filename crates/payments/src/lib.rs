@@ -14,6 +14,7 @@
 pub mod alerts;
 pub mod billing;
 pub mod business;
+pub mod contact;
 pub mod control;
 pub mod credits;
 pub mod deliveries;

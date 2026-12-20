@@ -491,8 +491,11 @@ impl Handler for SendStaffAlert {
         }
         tracing::warn!(kind = %alert.kind, recipients = staff.len(), "staff alert emailed");
         // Live alerts also go by SMS, through Kivanta's live Africa's Talking
-        // account (not any organisation's credits). Test-mode alerts are email only.
-        if alert.environment == kivanta_projects::Environment::Live {
+        // account (not any organisation's credits). Test-mode alerts and contact
+        // form messages are email only.
+        if alert.environment == kivanta_projects::Environment::Live
+            && alert.kind != kivanta_payments::contact::ALERT_KIND
+        {
             let phones: Vec<&str> = staff
                 .iter()
                 .filter_map(|s| s.alert_phone.as_deref())
