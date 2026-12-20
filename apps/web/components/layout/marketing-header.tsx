@@ -4,7 +4,7 @@ import { Menu } from "lucide-react";
 import type { Route } from "next";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { Logo } from "@/components/brand/logo";
 import { ThemeToggle } from "@/components/layout/theme-toggle";
@@ -17,6 +17,8 @@ import {
   navigationMenuTriggerStyle,
 } from "@/components/ui/navigation-menu";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
+import { browserApi } from "@/lib/api/browser";
+import { homePathFor } from "@/lib/home-path";
 
 const links: { href: Route; label: string }[] = [
   { href: "/payments", label: "Payments" },
@@ -34,8 +36,27 @@ function homeLabel(home: Exclude<Home, null>) {
   return "Open dashboard";
 }
 
-export function MarketingHeader({ home }: { home: Home }) {
+/** Signed-in visitors get a way back to their workspace; checked in the browser so pages stay static. */
+function useHome(): Home {
+  const [home, setHome] = useState<Home>(null);
+  useEffect(() => {
+    let live = true;
+    browserApi
+      .GET("/v1/me")
+      .then(({ data }) => {
+        if (live && data) setHome(homePathFor(data.data));
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, []);
+  return home;
+}
+
+export function MarketingHeader() {
   const pathname = usePathname();
+  const home = useHome();
   const [open, setOpen] = useState(false);
   return (
     <header className="sticky top-0 z-30 border-b border-border bg-background">

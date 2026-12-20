@@ -1,11 +1,11 @@
 import { MarketingFooter } from "@/components/layout/marketing-footer";
 import { MarketingHeader } from "@/components/layout/marketing-header";
-import { getOptionalSession, homePathFor } from "@/lib/api/server";
 
-export default async function MarketingLayout({ children }: { children: React.ReactNode }) {
-  // Signed-in visitors get a way back to their workspace instead of the sign-in form.
-  const session = await getOptionalSession();
-  const home = session ? homePathFor(session) : null;
+/**
+ * Static: nothing here reads cookies, so marketing pages are prerendered and
+ * cached. The header finds out in the browser whether the visitor is signed in.
+ */
+export default function MarketingLayout({ children }: { children: React.ReactNode }) {
   return (
     <div className="flex min-h-dvh flex-col">
       <a
@@ -14,7 +14,7 @@ export default async function MarketingLayout({ children }: { children: React.Re
       >
         Skip to content
       </a>
-      <MarketingHeader home={home} />
+      <MarketingHeader />
       <main id="main" className="flex-1">
         {children}
       </main>
