@@ -122,11 +122,11 @@ function Networks() {
       >
         <span className="text-ui text-muted-foreground">Your customers pay with</span>
         <ul className="flex flex-wrap gap-x-6 gap-y-2">
-          <li className="flex items-center gap-2 text-ui font-medium">
-            <ProviderTile network="mtn" className="size-8" /> MTN Mobile Money
+          <li className="flex items-center gap-3 text-ui font-medium">
+            <ProviderTile network="mtn" className="size-12" /> MTN Mobile Money
           </li>
-          <li className="flex items-center gap-2 text-ui font-medium">
-            <ProviderTile network="airtel" className="size-8" /> Airtel Money
+          <li className="flex items-center gap-3 text-ui font-medium">
+            <ProviderTile network="airtel" className="size-12" /> Airtel Money
           </li>
         </ul>
       </div>

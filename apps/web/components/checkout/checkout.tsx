@@ -20,7 +20,8 @@ const networkShort: Record<Network, string> = { mtn: "MTN MoMo", airtel: "Airtel
 
 /**
  * The network in a small tile: the official logo when its file is installed
- * (shown as supplied, never recoloured, on white), otherwise the plain name.
+ * (square, full-bleed, shown as supplied and never recoloured), otherwise the
+ * plain name.
  * Decorative: the network's name is always written next to it.
  */
 export function ProviderTile({ network, className }: { network: Network; className?: string }) {
@@ -29,14 +30,14 @@ export function ProviderTile({ network, className }: { network: Network; classNa
     <span
       aria-hidden
       className={cn(
-        "inline-flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-md border border-border text-caption font-medium leading-none",
-        logo ? "bg-white p-1" : "bg-muted",
+        "inline-flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-md text-caption font-medium leading-none",
+        logo ? null : "border border-border bg-muted",
         className,
       )}
     >
       {logo ? (
         // eslint-disable-next-line @next/next/no-img-element -- tiny static brand asset
-        <img src={logo} alt="" className="size-full object-contain" />
+        <img src={logo} alt="" className="size-full object-cover" />
       ) : network === "mtn" ? (
         "MTN"
       ) : (
