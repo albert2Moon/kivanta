@@ -19,6 +19,8 @@ pub struct AppState {
     pub providers: Arc<ProviderRegistry>,
     /// Seals secrets before they are stored (webhook secrets, provider credentials).
     pub secrets: Arc<kivanta_webhooks::SecretsKey>,
+    /// API key requests per organisation, sized by its plan.
+    pub api_limiter: Arc<crate::rate_limit::PlanRateLimiter>,
 }
 
 impl AppState {
@@ -36,6 +38,7 @@ impl AppState {
             store,
             providers: Arc::new(ProviderRegistry::fixed(Providers::default())),
             secrets,
+            api_limiter: Arc::default(),
         }
     }
 

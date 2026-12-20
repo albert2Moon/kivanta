@@ -31,7 +31,7 @@ pub async fn run(
                     },
                     Err(err) => tracing::error!(error = ?err, "email token purge failed"),
                 }
-                match kivanta_projects::request_logs::purge_expired(&pool).await {
+                match kivanta_payments::plan_limits::purge_request_logs(&pool).await {
                     Ok(0) => {}
                     Ok(n) => tracing::info!(deleted = n, "purged old request logs"),
                     Err(err) => tracing::error!(error = ?err, "request log purge failed"),

@@ -130,6 +130,24 @@ impl FromRequestParts<AppState> for ApiKeyAuth {
         let principal = api_keys::authenticate(&state.db, token)
             .await?
             .ok_or(Error::Unauthenticated)?;
+        // Per organisation, by plan (`api_rate_per_minute`).
+        let org = principal.organization_id;
+        let limit = match state.api_limiter.cached_limit(org) {
+            Some(limit) => limit,
+            None => {
+                let mut conn = state.db.acquire().await.map_err(Error::from)?;
+                let plan = kivanta_payments::plan_limits::effective(&mut conn, org).await?;
+                let limit = plan
+                    .limit(kivanta_payments::plan_limits::Limit::ApiRatePerMinute)
+                    .map(|l| u32::try_from(l).unwrap_or(u32::MAX));
+                state.api_limiter.remember_limit(org, limit);
+                limit
+            }
+        };
+        state
+            .api_limiter
+            .check(org, limit)
+            .map_err(|retry_after_secs| Error::RateLimited { retry_after_secs })?;
         if let Some(slot) = parts.extensions.get::<ApiKeySlot>() {
             let _ = slot.0.set(principal.clone());
         }

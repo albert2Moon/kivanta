@@ -595,6 +595,74 @@ pub async fn ensure_window(
     ))
 }
 
+/// Days of request logs shown for an organisation: its plan's. `None` (no
+/// limit) falls back to the longest any plan keeps.
+pub async fn retention_days(pool: &sqlx::PgPool, organization_id: Uuid) -> Result<i64> {
+    let mut conn = pool.acquire().await?;
+    let plan = effective(&mut conn, organization_id).await?;
+    Ok(plan
+        .limit(Limit::RequestLogRetentionDays)
+        .unwrap_or_else(longest_retention))
+}
+
+fn retentions() -> impl Iterator<Item = i64> {
+    config()
+        .plans
+        .iter()
+        .filter_map(|p| resolved(&p.code))
+        .filter_map(|(l, _)| {
+            l.get(Limit::RequestLogRetentionDays.key())
+                .copied()
+                .flatten()
+        })
+}
+
+/// Longest retention of any plan.
+pub fn longest_retention() -> i64 {
+    retentions().max().unwrap_or(30)
+}
+
+/// Worker job: deletes request logs past each organisation's retention. For
+/// 30 days after a plan change the longer of the old and new retention applies
+/// (older logs are hidden, not purged, in that time).
+pub async fn purge_request_logs(pool: &sqlx::PgPool) -> Result<u64> {
+    let shortest = retentions().min().unwrap_or(30);
+    let orgs: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT DISTINCT organization_id FROM api_request_logs
+          WHERE created_at < now() - make_interval(days => $1::int)",
+    )
+    .bind(i32::try_from(shortest).unwrap_or(30))
+    .fetch_all(pool)
+    .await?;
+    let mut deleted = 0;
+    for org in orgs {
+        let mut days = retention_days(pool, org).await?;
+        let recent: Vec<String> = sqlx::query_scalar(
+            "SELECT from_plan FROM plan_changes
+              WHERE organization_id = $1 AND changed_at > now() - interval '30 days'",
+        )
+        .bind(org)
+        .fetch_all(pool)
+        .await?;
+        for from in recent {
+            let old = combine(&from, None, &[], None)
+                .limit(Limit::RequestLogRetentionDays)
+                .unwrap_or_else(longest_retention);
+            days = days.max(old);
+        }
+        deleted += sqlx::query(
+            "DELETE FROM api_request_logs
+              WHERE organization_id = $1 AND created_at < now() - make_interval(days => $2::int)",
+        )
+        .bind(org)
+        .bind(i32::try_from(days).unwrap_or(i32::MAX))
+        .execute(pool)
+        .await?
+        .rows_affected();
+    }
+    Ok(deleted)
+}
+
 /// Usage against each counted limit, for the Billing page.
 #[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
 pub struct Usage {

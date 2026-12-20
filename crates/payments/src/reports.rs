@@ -7,7 +7,7 @@ use kivanta_projects::Environment;
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 
-use crate::{PaymentStatus, business::business_environment};
+use crate::{PaymentStatus, business::business_environment, plan_limits::Limit};
 
 const MAX_DAYS: i64 = 366;
 
@@ -56,6 +56,23 @@ async fn environment(pool: &PgPool, access: &MembershipAccess) -> Result<Environ
         .unwrap_or(Environment::Sandbox))
 }
 
+/// Refuses a range reaching further back than the plan allows.
+async fn window(
+    pool: &PgPool,
+    access: &MembershipAccess,
+    range: &ReportRange,
+    limit: Limit,
+) -> Result<()> {
+    crate::plan_limits::ensure_window(
+        &mut *pool.acquire().await?,
+        access.organization_id,
+        limit,
+        range.from,
+        crate::billing::kampala_today(),
+    )
+    .await
+}
+
 pub async fn daily(
     pool: &PgPool,
     access: &MembershipAccess,
@@ -63,6 +80,7 @@ pub async fn daily(
 ) -> Result<DailyReport> {
     access.require(Permission::TransactionsRead)?;
     range.validate()?;
+    window(pool, access, range, Limit::ReportHistoryDays).await?;
     let environment = environment(pool, access).await?;
     let days = sqlx::query_as::<_, DailyTotal>(
         "WITH days AS (SELECT generate_series($3::date, $4::date, interval '1 day')::date AS date),
@@ -121,6 +139,7 @@ pub async fn transactions_csv(
 ) -> Result<String> {
     access.require(Permission::TransactionsRead)?;
     range.validate()?;
+    window(pool, access, range, Limit::CsvExportDays).await?;
     let environment = environment(pool, access).await?;
     let rows = sqlx::query_as::<_, CsvRow>(
         "SELECT p.created_at, p.id, p.description, p.payer_msisdn, p.amount_minor, p.status,

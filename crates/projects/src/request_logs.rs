@@ -10,8 +10,6 @@ use uuid::Uuid;
 
 use crate::{Environment, api_keys::ApiKeyPrincipal};
 
-pub const RETENTION_DAYS: i64 = 30;
-
 pub struct NewRequestLog<'a> {
     pub principal: &'a ApiKeyPrincipal,
     pub method: &'a str,
@@ -72,11 +70,13 @@ pub struct RequestLog {
     pub created_at: DateTime<Utc>,
 }
 
-/// A project's logs. The caller must have checked access to the project.
+/// A project's logs within the last `retention_days` (the plan's; older ones
+/// are hidden). The caller must have checked access to the project.
 pub async fn list(
     pool: &PgPool,
     project_id: Uuid,
     filter: &RequestLogFilter,
+    retention_days: i64,
 ) -> Result<Vec<RequestLog>> {
     let (min, max) = match filter.outcome.as_deref() {
         Some("success") => (200, 299),
@@ -95,6 +95,7 @@ pub async fn list(
             AND ($5::uuid IS NULL OR l.credential_id = $5)
             AND ($6::text IS NULL OR l.request_id = $6)
             AND ($7::timestamptz IS NULL OR l.created_at < $7)
+            AND l.created_at >= now() - make_interval(days => $9::int)
           ORDER BY l.created_at DESC LIMIT $8",
     )
     .bind(project_id)
@@ -105,16 +106,7 @@ pub async fn list(
     .bind(filter.request_id.as_deref().map(str::trim).filter(|s| !s.is_empty()))
     .bind(filter.before)
     .bind(filter.limit.unwrap_or(100).clamp(1, 200))
+    .bind(i32::try_from(retention_days).unwrap_or(i32::MAX))
     .fetch_all(pool)
     .await?)
-}
-
-pub async fn purge_expired(pool: &PgPool) -> Result<u64> {
-    Ok(sqlx::query(
-        "DELETE FROM api_request_logs WHERE created_at < now() - make_interval(days => $1::int)",
-    )
-    .bind(RETENTION_DAYS)
-    .execute(pool)
-    .await?
-    .rows_affected())
 }

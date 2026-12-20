@@ -220,9 +220,10 @@ pub async fn request_logs(
         kivanta_projects::request_logs::RequestLogFilter,
     >,
 ) -> ApiResult<Json<Data<Vec<kivanta_projects::request_logs::RequestLog>>>> {
-    project_access(&state, &current, project_id, Permission::ProjectsRead).await?;
+    let access = project_access(&state, &current, project_id, Permission::ProjectsRead).await?;
+    let days = plan_limits::retention_days(&state.db, access.organization_id).await?;
     Ok(Data::new(
-        kivanta_projects::request_logs::list(&state.db, project_id, &filter).await?,
+        kivanta_projects::request_logs::list(&state.db, project_id, &filter, days).await?,
     ))
 }
 

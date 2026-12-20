@@ -6568,6 +6568,20 @@ async fn invoice_reminders_go_once_and_on_request(pool: PgPool) {
         0,
         "not before 09:00"
     );
+    // Automatic reminders are not part of the free plan; growth has them.
+    assert_eq!(
+        kivanta_payments::invoice_reminders::run_due(&pool, at(10), url)
+            .await
+            .expect("run"),
+        0,
+        "starter: no automatic reminders"
+    );
+    let claimed: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM invoice_reminders")
+        .fetch_one(&pool)
+        .await
+        .expect("count");
+    assert_eq!(claimed, 0, "skipped, not recorded");
+    subscribe(&pool, &org, "growth").await;
 
     // One credit only: the first reminder goes, the next is recorded as skipped.
     sqlx::query("INSERT INTO credit_accounts (organization_id, environment, kind, balance) VALUES ($1, 'sandbox', 'sms', 1)")
@@ -8426,4 +8440,118 @@ async fn plan_limits_on_create(pool: PgPool) {
     assert_eq!(status, StatusCode::CREATED, "{body}");
     let (status, body) = call(&app, Method::POST, &hooks, Some(&dev), Some(hook)).await;
     assert_eq!(plan_limit(status, &body)["limit"], "webhook_endpoints");
+}
+
+#[sqlx::test(migrator = "kivanta_database::MIGRATOR")]
+async fn plan_windows_retention_and_rate(pool: PgPool) {
+    let app = app(pool.clone());
+    let (owner, org) = business(&app, "shop@example.com", "Shop").await;
+    let today = kivanta_payments::billing::kampala_today();
+    let range = |path: &str, back: i64| {
+        format!(
+            "/v1/organizations/{org}/reports/{path}?from={}&to={today}",
+            today - chrono::Duration::days(back - 1)
+        )
+    };
+    // Starter: 90 days of report history, 30 days in a CSV export.
+    for (path, ok, over, key) in [
+        ("daily", 90, 91, "report_history_days"),
+        ("transactions.csv", 30, 31, "csv_export_days"),
+    ] {
+        let (status, body) = call(&app, Method::GET, &range(path, ok), Some(&owner), None).await;
+        assert_eq!(status, StatusCode::OK, "{path} at the limit: {body}");
+        let (status, body) = call(&app, Method::GET, &range(path, over), Some(&owner), None).await;
+        let limit = plan_limit(status, &body);
+        assert_eq!(limit["limit"], key);
+        assert_eq!(limit["upgrade_to"], "Growth");
+    }
+    subscribe(&pool, &org, "scale").await;
+    let (status, body) = call(
+        &app,
+        Method::GET,
+        &range("transactions.csv", 300),
+        Some(&owner),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "scale: no window: {body}");
+
+    // Request logs: starter shows 7 days; the purge keeps a downgraded
+    // organisation's old retention for 30 days.
+    let (dev, dev_org, project) = developer(&app, "dev@example.com", "Acme").await;
+    let (_, body) = call(
+        &app,
+        Method::POST,
+        &format!("/v1/projects/{project}/api-keys"),
+        Some(&dev),
+        Some(json!({ "name": "Server", "environment": "sandbox" })),
+    )
+    .await;
+    let secret = body["data"]["secret"].as_str().expect("secret").to_owned();
+    let (status, _) = call(
+        &app,
+        Method::GET,
+        "/v1/credentials/introspect",
+        Some(&secret),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    sqlx::query("UPDATE api_request_logs SET created_at = now() - interval '10 days'")
+        .execute(&pool)
+        .await
+        .expect("age");
+    let logs = format!("/v1/projects/{project}/request-logs");
+    let (_, body) = call(&app, Method::GET, &logs, Some(&dev), None).await;
+    assert_eq!(
+        body["data"].as_array().expect("logs").len(),
+        0,
+        "hidden on starter"
+    );
+    sqlx::query(
+        "INSERT INTO plan_changes (id, organization_id, from_plan, to_plan)
+         VALUES (gen_random_uuid(), $1::uuid, 'growth', 'starter')",
+    )
+    .bind(&dev_org)
+    .execute(&pool)
+    .await
+    .expect("change");
+    let count = || async {
+        sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM api_request_logs")
+            .fetch_one(&pool)
+            .await
+            .expect("count")
+    };
+    kivanta_payments::plan_limits::purge_request_logs(&pool)
+        .await
+        .expect("purge");
+    assert_eq!(
+        count().await,
+        1,
+        "growth's 30 days still apply after the downgrade"
+    );
+    sqlx::query("UPDATE plan_changes SET changed_at = now() - interval '31 days'")
+        .execute(&pool)
+        .await
+        .expect("age");
+    kivanta_payments::plan_limits::purge_request_logs(&pool)
+        .await
+        .expect("purge");
+    assert_eq!(count().await, 0, "then starter's 7 days");
+
+    // API rate per organisation: starter 60 a minute (one used above).
+    let mut last = StatusCode::OK;
+    for _ in 0..60 {
+        last = call(
+            &app,
+            Method::GET,
+            "/v1/credentials/introspect",
+            Some(&secret),
+            None,
+        )
+        .await
+        .0;
+    }
+    assert_eq!(last, StatusCode::TOO_MANY_REQUESTS);
 }

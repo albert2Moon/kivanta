@@ -220,6 +220,16 @@ pub async fn run_due(pool: &PgPool, now: DateTime<Utc>, base_url: &str) -> Resul
     let mut sent = 0;
     for t in due {
         let Some(due_date) = t.due_date else { continue };
+        // Automatic reminders are a plan feature; manual ones are on every plan.
+        if !crate::plan_limits::has_feature(
+            &mut *pool.acquire().await?,
+            t.organization_id,
+            crate::plan_limits::Feature::AutoInvoiceReminders,
+        )
+        .await?
+        {
+            continue;
+        }
         let kind = if due_date > today {
             ReminderKind::BeforeDue
         } else if due_date == today {
