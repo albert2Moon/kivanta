@@ -540,10 +540,14 @@ fn cors(origins: &[String]) -> CorsLayer {
 }
 
 async fn openapi_json() -> impl IntoResponse {
-    ([(CONTENT_TYPE, "application/json")], openapi::spec_json())
+    (
+        [(CONTENT_TYPE, "application/json")],
+        openapi::public_spec_json(),
+    )
 }
 
-/// Interactive API reference (Scalar, loaded from a pinned CDN version).
+/// Interactive API reference for developers (Scalar, loaded from a pinned CDN
+/// version). Shows the public specification only.
 async fn docs() -> Html<&'static str> {
     Html(
         r#"<!doctype html>

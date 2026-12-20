@@ -153,7 +153,15 @@ async fn health_and_readiness(pool: PgPool) {
     assert_eq!(body["checks"]["migrations"], "ok");
     let (status, body) = call(&app, Method::GET, "/v1/openapi.json", None, None).await;
     assert_eq!(status, StatusCode::OK);
-    assert!(body["paths"]["/v1/me"].is_object());
+    assert!(body["paths"]["/v1/payments"].is_object());
+    assert!(
+        body["paths"]["/v1/me"].is_null(),
+        "dashboard routes stay private"
+    );
+    assert!(
+        !body["paths"].to_string().contains("/v1/admin"),
+        "staff routes stay private"
+    );
     let (status, body) = call(&app, Method::GET, "/v1/does-not-exist", None, None).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
     assert_eq!(body["error"]["code"], "not_found");

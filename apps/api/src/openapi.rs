@@ -236,10 +236,111 @@ impl Modify for SecuritySchemes {
     }
 }
 
+/// The full specification: every route, including dashboard and staff-only
+/// ones. Internal: used to generate the web app's typed client
+/// (`kivanta-api openapi`), never served.
 pub fn spec_json() -> String {
     ApiDoc::openapi()
         .to_pretty_json()
         .unwrap_or_else(|_| "{}".to_owned())
+}
+
+/// The routes developers call with a project secret key. Only these are
+/// published; everything else (dashboard, staff, provider callbacks,
+/// checkout) stays out of the public reference.
+pub const PUBLIC_PATHS: &[&str] = &[
+    "/v1/credentials/introspect",
+    "/v1/payments",
+    "/v1/payments/{payment_id}",
+    "/v1/messages",
+    "/v1/messages/{message_id}",
+];
+
+/// The developer-facing specification served at `/v1/openapi.json` and `/docs`.
+pub fn public_spec_json() -> String {
+    serde_json::to_string_pretty(&public_spec()).unwrap_or_else(|_| "{}".to_owned())
+}
+
+fn public_spec() -> serde_json::Value {
+    use serde_json::{Map, Value};
+
+    let mut spec: Value = serde_json::to_value(ApiDoc::openapi()).unwrap_or(Value::Null);
+
+    // Keep only the allowlisted paths.
+    if let Some(paths) = spec.get_mut("paths").and_then(Value::as_object_mut) {
+        paths.retain(|path, _| PUBLIC_PATHS.contains(&path.as_str()));
+    }
+
+    // Keep only the schemas those paths reach, following references transitively.
+    fn collect_refs(value: &Value, out: &mut Vec<String>) {
+        match value {
+            Value::Object(map) => {
+                if let Some(Value::String(r)) = map.get("$ref")
+                    && let Some(name) = r.strip_prefix("#/components/schemas/")
+                {
+                    out.push(name.to_owned());
+                }
+                map.values().for_each(|v| collect_refs(v, out));
+            }
+            Value::Array(items) => items.iter().for_each(|v| collect_refs(v, out)),
+            _ => {}
+        }
+    }
+    let all_schemas = spec["components"]["schemas"]
+        .as_object()
+        .cloned()
+        .unwrap_or_default();
+    let mut pending = Vec::new();
+    collect_refs(&spec["paths"], &mut pending);
+    let mut kept = Map::new();
+    while let Some(name) = pending.pop() {
+        if kept.contains_key(&name) {
+            continue;
+        }
+        if let Some(schema) = all_schemas.get(&name) {
+            collect_refs(schema, &mut pending);
+            kept.insert(name, schema.clone());
+        }
+    }
+    spec["components"]["schemas"] = Value::Object(kept);
+
+    // Developers authenticate with secret keys only.
+    if let Some(schemes) = spec["components"]["securitySchemes"].as_object_mut() {
+        schemes.retain(|name, _| name == "api_key");
+    }
+
+    // Keep only tags still used by an operation.
+    let mut used_tags = Vec::new();
+    for item in spec["paths"]
+        .as_object()
+        .into_iter()
+        .flat_map(|p| p.values())
+    {
+        for op in item.as_object().into_iter().flat_map(|o| o.values()) {
+            for tag in op["tags"].as_array().into_iter().flatten() {
+                if let Some(t) = tag.as_str() {
+                    used_tags.push(t.to_owned());
+                }
+            }
+        }
+    }
+    if let Some(tags) = spec.get_mut("tags").and_then(Value::as_array_mut) {
+        tags.retain(|t| {
+            t["name"]
+                .as_str()
+                .is_some_and(|n| used_tags.iter().any(|u| u == n))
+        });
+    }
+
+    spec["info"]["description"] = Value::String(
+        "Accept MTN Mobile Money and Airtel Money and send SMS and email from your server. \
+         Authenticate with a project secret key (`kv_test_...` for test mode, `kv_live_...` for \
+         live). All successful responses are wrapped in `{ \"data\": ... }`; errors use \
+         `{ \"error\": { \"code\", \"message\", \"details\" } }`. Every response carries an \
+         `x-request-id` header."
+            .to_owned(),
+    );
+    spec
 }
 
 #[cfg(test)]
@@ -250,6 +351,56 @@ mod tests {
 
     fn spec() -> serde_json::Value {
         serde_json::from_str(&spec_json()).expect("valid JSON")
+    }
+
+    #[test]
+    fn public_spec_only_lists_developer_routes() {
+        let public: serde_json::Value =
+            serde_json::from_str(&public_spec_json()).expect("valid JSON");
+        let paths: Vec<&String> = public["paths"].as_object().expect("paths").keys().collect();
+        assert_eq!(
+            paths.len(),
+            PUBLIC_PATHS.len(),
+            "every public path exists: {paths:?}"
+        );
+        for path in paths {
+            assert!(
+                PUBLIC_PATHS.contains(&path.as_str()),
+                "{path} must not be public"
+            );
+            assert!(!path.contains("admin"), "{path}");
+        }
+        let schemes = public["components"]["securitySchemes"]
+            .as_object()
+            .expect("schemes");
+        assert_eq!(schemes.keys().collect::<Vec<_>>(), vec!["api_key"]);
+        // Every operation is authenticated with a secret key.
+        for item in public["paths"].as_object().expect("paths").values() {
+            for op in item.as_object().expect("path item").values() {
+                assert!(op["security"].to_string().contains("api_key"), "{op}");
+            }
+        }
+        // No dangling references after pruning.
+        let text = public.to_string();
+        for (name, _) in public["components"]["schemas"]
+            .as_object()
+            .expect("schemas")
+        {
+            assert!(
+                text.contains(&format!("#/components/schemas/{name}")),
+                "unused {name}"
+            );
+        }
+        let schemas = public["components"]["schemas"]
+            .as_object()
+            .expect("schemas");
+        let mut start = 0;
+        while let Some(i) = text[start..].find("#/components/schemas/") {
+            let rest = &text[start + i + 21..];
+            let name: String = rest.chars().take_while(|c| *c != '"').collect();
+            assert!(schemas.contains_key(&name), "dangling {name}");
+            start += i + 21;
+        }
     }
 
     #[test]
