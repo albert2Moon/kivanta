@@ -2,7 +2,6 @@
 
 import { ApiRequestError } from "@kivanta/api-client";
 import { MutationCache, QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { ThemeProvider } from "next-themes";
 import { useState } from "react";
 
 import { notifyPlanLimit } from "@/components/kivanta/plan-limit";
@@ -25,16 +24,15 @@ function makeQueryClient() {
   });
 }
 
+/** Data, tooltips and toasts for the signed-in app; marketing pages don't load them. */
 export function Providers({ children }: { children: React.ReactNode }) {
   const [queryClient] = useState(makeQueryClient);
   return (
-    <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
-      <QueryClientProvider client={queryClient}>
-        <TooltipProvider>
-          {children}
-          <Toaster position="bottom-right" closeButton />
-        </TooltipProvider>
-      </QueryClientProvider>
-    </ThemeProvider>
+    <QueryClientProvider client={queryClient}>
+      <TooltipProvider>
+        {children}
+        <Toaster position="bottom-right" closeButton />
+      </TooltipProvider>
+    </QueryClientProvider>
   );
 }

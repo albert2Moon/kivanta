@@ -1,3 +1,4 @@
+import { Providers } from "@/components/providers/providers";
 import { unwrap } from "@kivanta/api-client";
 import { notFound, redirect } from "next/navigation";
 
@@ -27,17 +28,19 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   }).format(new Date());
 
   return (
-    <DashboardShell
-      section="admin"
-      breadcrumbRoot="Control"
-      permissions={session.platform.permissions}
-      user={session.user}
-      badges={waiting > 0 ? { "/admin/verification": waiting } : undefined}
-      headerAside={
-        <span className="amount text-ui text-muted-foreground">Updated {updated} EAT</span>
-      }
-    >
-      {children}
-    </DashboardShell>
+    <Providers>
+      <DashboardShell
+        section="admin"
+        breadcrumbRoot="Control"
+        permissions={session.platform.permissions}
+        user={session.user}
+        badges={waiting > 0 ? { "/admin/verification": waiting } : undefined}
+        headerAside={
+          <span className="amount text-ui text-muted-foreground">Updated {updated} EAT</span>
+        }
+      >
+        {children}
+      </DashboardShell>
+    </Providers>
   );
 }
