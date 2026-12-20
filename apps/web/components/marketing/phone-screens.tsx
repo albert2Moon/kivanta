@@ -259,4 +259,3 @@ export function InvoiceScreen() {
 }
 export const invoiceSummary =
   "Example invoice: Mama Nalongo's Shop bills UGX 80,000 for school shoes and a bag, with a button to pay by mobile money.";
-

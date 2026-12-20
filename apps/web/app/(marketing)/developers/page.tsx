@@ -25,9 +25,9 @@ export default function DevelopersPage() {
             One API for MTN and Airtel mobile money
           </h1>
           <p className="mt-4 max-w-prose text-body text-muted-foreground">
-            Organisations, projects, sandbox and live environments, hashed secret keys and an
-            OpenAPI specification are available now. Collections and webhooks are in development and
-            will appear in the same API.
+            Request MTN Mobile Money payments, get signed webhooks and send SMS and email from your
+            server. Everything works in test mode today; live payments open once MTN and Airtel
+            certification is complete.
           </p>
           <div className="mt-8 flex flex-wrap gap-3">
             <CtaLink href="/auth/register">Create a developer account</CtaLink>
@@ -66,24 +66,24 @@ export default function DevelopersPage() {
             },
             {
               icon: Smartphone,
-              title: "Collections API",
+              title: "Payments API",
               description:
-                "Normalised mobile money collections with idempotency keys and provider-verified outcomes.",
-              status: "planned",
+                "Request mobile money payments with idempotency keys. A payment only succeeds once the network confirms it.",
+              status: "early-access",
             },
             {
               icon: Webhook,
               title: "Signed webhooks",
               description:
-                "Kivanta-Signature: t=…,v1=HMAC-SHA256 over the raw body, with replay protection and retries.",
-              status: "planned",
+                "Every outcome is sent to your server, signed with HMAC-SHA256 and retried for up to two days.",
+              status: "early-access",
             },
             {
               icon: ScrollText,
               title: "Request logs and usage",
               description:
                 "Every API call made with your keys, secrets redacted, with usage per project.",
-              status: "planned",
+              status: "early-access",
             },
           ]}
         />

@@ -72,6 +72,7 @@ Scope confirmed with the owner on 2026-12-18.
 - API keys: "Test" and "Live" labels, key prefixes explained, and step-by-step rotation guidance.
 - Quick start page: authenticate with a test key and call `/v1/credentials/introspect`.
 - Still **Coming soon** (needs payments): Webhooks, Transactions, Request logs, Notifications, Credits, Usage, Billing.
+- **Public developer docs (2026-12-20).** `/v1/openapi.json` and `/docs` publish only the secret-key routes (`openapi::PUBLIC_PATHS`); the full spec comes from `kivanta-api openapi` for the web client and is never served. `/documentation` covers quick start, authentication, payments and statuses, webhooks with verification code (Node, Python, PHP), test mode, SMS and email, errors and rate limits.
 
 ### Stage 4: small gaps and production readiness
 
