@@ -11,6 +11,7 @@ import {
   Landmark,
   Scale,
   Gauge,
+  Inbox,
   House,
   KeyRound,
   LayoutDashboard,
@@ -348,6 +349,14 @@ export const navigation: Record<NavSection, NavItem[]> = {
       status: "available",
       permission: "platform.users.read",
       summary: "All platform users.",
+    },
+    {
+      href: "/admin/contact-requests",
+      label: "Contact messages",
+      icon: Inbox,
+      status: "available",
+      permission: "platform.users.read",
+      summary: "Messages from the website's contact form.",
     },
     {
       href: "/admin/staff",

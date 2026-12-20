@@ -1,4 +1,5 @@
-import { ClosingCta, CodeBlock, PageHero, Prose } from "@/components/marketing/blocks";
+import { ClosingCta, CodeBlock, PageHero, container } from "@/components/marketing/blocks";
+import { type DocSection, DocsSections } from "@/components/marketing/docs-sections";
 import { pageMetadata } from "@/lib/metadata";
 import { publicEnv } from "@/lib/public-env";
 import { site } from "@/lib/site";
@@ -9,20 +10,6 @@ export const metadata = pageMetadata({
     "Connect your app to Kivanta: request MTN Mobile Money payments, receive signed webhooks and send SMS and email from your server.",
   path: "/documentation",
 });
-
-const sections = [
-  ["quick-start", "Quick start"],
-  ["authentication", "Authentication"],
-  ["payments", "Request a payment"],
-  ["lifecycle", "Payment statuses"],
-  ["webhooks", "Webhooks"],
-  ["verify", "Verify a webhook"],
-  ["test-mode", "Test mode and going live"],
-  ["messages", "SMS and email"],
-  ["errors", "Errors"],
-  ["rate-limits", "Rate limits"],
-  ["conventions", "Conventions"],
-] as const;
 
 const verifyNode = `import crypto from "node:crypto";
 
@@ -96,42 +83,29 @@ $event = json_decode($raw, true);
 http_response_code(200);`;
 
 export default function DocumentationPage() {
-  return (
-    <>
-      <PageHero
-        title="Connect your app to Kivanta"
-        description="Request mobile money payments from your server, get told the outcome by a signed webhook, and send SMS and email to your customers."
-      />
-      <Prose className="[&_h3]:mt-6 [&_h3]:text-subheading">
-        <nav aria-label="On this page" className="rounded-xl border border-border bg-card p-5">
-          <p className="!mt-0 font-medium text-foreground">On this page</p>
-          <ul className="!list-none !pl-0">
-            {sections.map(([id, label]) => (
-              <li key={id}>
-                <a href={`#${id}`}>{label}</a>
-              </li>
-            ))}
-          </ul>
-        </nav>
-
-        <h2 id="quick-start">Quick start</h2>
-        <ol className="mt-3 list-decimal pl-5 text-muted-foreground [&_li]:mt-1.5">
-          <li>
-            <a href="/auth/register">Create a developer account</a>, then a project.
-          </li>
-          <li>
-            Create a test key in <strong>API keys</strong>. It starts with <code>kv_test_</code> and
-            is shown once, so store it in your server&apos;s environment.
-          </li>
-          <li>Check the key:</li>
-        </ol>
-        <CodeBlock className="mt-3">{`curl $KIVANTA_API_URL/v1/credentials/introspect \\
+  const sections: DocSection[] = [
+    {
+      id: "quick-start",
+      label: "Quick start",
+      content: (
+        <>
+          <ol className="mt-3 list-decimal pl-5 text-muted-foreground [&_li]:mt-1.5">
+            <li>
+              <a href="/auth/register">Create a developer account</a>, then a project.
+            </li>
+            <li>
+              Create a test key in <strong>API keys</strong>. It starts with <code>kv_test_</code>{" "}
+              and is shown once, so store it in your server&apos;s environment.
+            </li>
+            <li>Check the key:</li>
+          </ol>
+          <CodeBlock className="mt-3">{`curl $KIVANTA_API_URL/v1/credentials/introspect \\
   -H "Authorization: Bearer $KIVANTA_SECRET_KEY"`}</CodeBlock>
-        <p>
-          Set <code>KIVANTA_API_URL</code> to the API address from your dashboard&apos;s Quick
-          start. A valid key returns its project and environment:
-        </p>
-        <CodeBlock className="mt-3">{`{
+          <p>
+            Set <code>KIVANTA_API_URL</code> to the API address from your dashboard&apos;s Quick
+            start. A valid key returns its project and environment:
+          </p>
+          <CodeBlock className="mt-3">{`{
   "data": {
     "credential_id": "0193...",
     "project_id": "0193...",
@@ -139,45 +113,57 @@ export default function DocumentationPage() {
     "scopes": []
   }
 }`}</CodeBlock>
-        <ol start={4} className="mt-3 list-decimal pl-5 text-muted-foreground [&_li]:mt-1.5">
-          <li>
-            <a href="#payments">Request a test payment</a>.
-          </li>
-          <li>
-            Add a webhook endpoint in <strong>Webhooks</strong> and{" "}
-            <a href="#verify">verify its signature</a>.
-          </li>
-          <li>
-            When your app works in test mode, <a href="#test-mode">go live</a>.
-          </li>
-        </ol>
-
-        <h2 id="authentication">Authentication</h2>
-        <ul>
-          <li>
-            Send your project secret key as a bearer token:{" "}
-            <code>Authorization: Bearer kv_test_...</code>.
-          </li>
-          <li>
-            <code>kv_test_</code> keys work in test mode; <code>kv_live_</code> keys move real money
-            and are only issued to verified organisations.
-          </li>
-          <li>
-            Secret keys belong on your server. Never put them in a website, a mobile app or a public
-            repository. If a key leaks, revoke it in the dashboard and create a new one.
-          </li>
-          <li>
-            Payments and messages are separated by project and environment: a key only sees what was
-            created with keys of the same project and environment.
-          </li>
-        </ul>
-
-        <h2 id="payments">Request a payment</h2>
-        <p>
-          Send the amount, the customer&apos;s number and a short description. The customer gets an
-          approval prompt on their phone and approves with their PIN.
-        </p>
-        <CodeBlock className="mt-3">{`curl -X POST $KIVANTA_API_URL/v1/payments \\
+          <ol start={4} className="mt-3 list-decimal pl-5 text-muted-foreground [&_li]:mt-1.5">
+            <li>
+              <a href="#payments">Request a test payment</a>.
+            </li>
+            <li>
+              Add a webhook endpoint in <strong>Webhooks</strong> and{" "}
+              <a href="#verify">verify its signature</a>.
+            </li>
+            <li>
+              When your app works in test mode, <a href="#test-mode">go live</a>.
+            </li>
+          </ol>
+        </>
+      ),
+    },
+    {
+      id: "authentication",
+      label: "Authentication",
+      content: (
+        <>
+          <ul>
+            <li>
+              Send your project secret key as a bearer token:{" "}
+              <code>Authorization: Bearer kv_test_...</code>.
+            </li>
+            <li>
+              <code>kv_test_</code> keys work in test mode; <code>kv_live_</code> keys move real
+              money and are only issued to verified organisations.
+            </li>
+            <li>
+              Secret keys belong on your server. Never put them in a website, a mobile app or a
+              public repository. If a key leaks, revoke it in the dashboard and create a new one.
+            </li>
+            <li>
+              Payments and messages are separated by project and environment: a key only sees what
+              was created with keys of the same project and environment.
+            </li>
+          </ul>
+        </>
+      ),
+    },
+    {
+      id: "payments",
+      label: "Request a payment",
+      content: (
+        <>
+          <p>
+            Send the amount, the customer&apos;s number and a short description. The customer gets
+            an approval prompt on their phone and approves with their PIN.
+          </p>
+          <CodeBlock className="mt-3">{`curl -X POST $KIVANTA_API_URL/v1/payments \\
   -H "Authorization: Bearer $KIVANTA_SECRET_KEY" \\
   -H "Idempotency-Key: order-1042" \\
   -H "Content-Type: application/json" \\
@@ -187,27 +173,27 @@ export default function DocumentationPage() {
     "phone": "+256772418093",
     "description": "Order 1042: school shoes"
   }'`}</CodeBlock>
-        <ul>
-          <li>
-            <code>amount_minor</code>: a whole number. UGX has no minor unit, so <code>45000</code>{" "}
-            is UGX 45,000. Up to UGX 10,000,000 per payment.
-          </li>
-          <li>
-            <code>phone</code>: the payer&apos;s number, as <code>0772418093</code> or{" "}
-            <code>+256772418093</code>.
-          </li>
-          <li>
-            <code>provider</code> (optional): <code>mtn_momo_ug</code> or{" "}
-            <code>airtel_money_ug</code>. Left out, it follows the number&apos;s network.
-          </li>
-          <li>
-            <code>Idempotency-Key</code> (required): a value unique to this payment, such as your
-            order ID. If a request times out, retry with the same key and body: you get the original
-            payment back instead of charging twice. Use a new key for each new payment.
-          </li>
-        </ul>
-        <p>The response is the payment, never already successful:</p>
-        <CodeBlock className="mt-3">{`{
+          <ul>
+            <li>
+              <code>amount_minor</code>: a whole number. UGX has no minor unit, so{" "}
+              <code>45000</code> is UGX 45,000. Up to UGX 10,000,000 per payment.
+            </li>
+            <li>
+              <code>phone</code>: the payer&apos;s number, as <code>0772418093</code> or{" "}
+              <code>+256772418093</code>.
+            </li>
+            <li>
+              <code>provider</code> (optional): <code>mtn_momo_ug</code> or{" "}
+              <code>airtel_money_ug</code>. Left out, it follows the number&apos;s network.
+            </li>
+            <li>
+              <code>Idempotency-Key</code> (required): a value unique to this payment, such as your
+              order ID. If a request times out, retry with the same key and body: you get the
+              original payment back instead of charging twice. Use a new key for each new payment.
+            </li>
+          </ul>
+          <p>The response is the payment, never already successful:</p>
+          <CodeBlock className="mt-3">{`{
   "data": {
     "id": "0193...",
     "status": "pending",
@@ -223,51 +209,64 @@ export default function DocumentationPage() {
     "created_at": "2026-12-20T10:00:00Z"
   }
 }`}</CodeBlock>
-        <p>
-          Store the <code>id</code> with your order. Look a payment up with{" "}
-          <code>GET /v1/payments/{"{id}"}</code>, or list recent ones with{" "}
-          <code>GET /v1/payments</code>. Numbers are masked in responses.
-        </p>
-
-        <h2 id="lifecycle">Payment statuses</h2>
-        <ul>
-          <li>
-            <code>pending</code>: waiting for the customer to approve. The prompt lasts 10 minutes.
-          </li>
-          <li>
-            <code>succeeded</code>: the network confirmed the payment and Kivanta verified it.{" "}
-            <strong>Only this status means you were paid.</strong> Fulfil the order now.
-          </li>
-          <li>
-            <code>failed</code>: declined, wrong PIN or not enough balance. See{" "}
-            <code>failure_reason</code>.
-          </li>
-          <li>
-            <code>expired</code>: not approved in time. If the network confirms late, within 24
-            hours, it becomes <code>succeeded</code> and you get a webhook.
-          </li>
-          <li>
-            <code>cancelled</code>: stopped before it completed.
-          </li>
-        </ul>
-        <p>
-          Kivanta never marks a payment successful from a provider callback alone; it always checks
-          the outcome with the network first. Use webhooks to hear about outcomes, and{" "}
-          <code>GET /v1/payments/{"{id}"}</code> as a backup.
-        </p>
-
-        <h2 id="webhooks">Webhooks</h2>
-        <p>
-          Add an HTTPS endpoint per project and environment in <strong>Webhooks</strong>. Kivanta
-          sends a <code>POST</code> when a payment reaches an outcome:
-        </p>
-        <ul>
-          <li>
-            <code>payment.succeeded</code>, <code>payment.failed</code>,{" "}
-            <code>payment.expired</code>, <code>payment.cancelled</code>
-          </li>
-        </ul>
-        <CodeBlock className="mt-3">{`POST /kivanta/webhooks
+          <p>
+            Store the <code>id</code> with your order. Look a payment up with{" "}
+            <code>GET /v1/payments/{"{id}"}</code>, or list recent ones with{" "}
+            <code>GET /v1/payments</code>. Numbers are masked in responses.
+          </p>
+        </>
+      ),
+    },
+    {
+      id: "lifecycle",
+      label: "Payment statuses",
+      content: (
+        <>
+          <ul>
+            <li>
+              <code>pending</code>: waiting for the customer to approve. The prompt lasts 10
+              minutes.
+            </li>
+            <li>
+              <code>succeeded</code>: the network confirmed the payment and Kivanta verified it.{" "}
+              <strong>Only this status means you were paid.</strong> Fulfil the order now.
+            </li>
+            <li>
+              <code>failed</code>: declined, wrong PIN or not enough balance. See{" "}
+              <code>failure_reason</code>.
+            </li>
+            <li>
+              <code>expired</code>: not approved in time. If the network confirms late, within 24
+              hours, it becomes <code>succeeded</code> and you get a webhook.
+            </li>
+            <li>
+              <code>cancelled</code>: stopped before it completed.
+            </li>
+          </ul>
+          <p>
+            Kivanta never marks a payment successful from a provider callback alone; it always
+            checks the outcome with the network first. Use webhooks to hear about outcomes, and{" "}
+            <code>GET /v1/payments/{"{id}"}</code> as a backup.
+          </p>
+        </>
+      ),
+    },
+    {
+      id: "webhooks",
+      label: "Webhooks",
+      content: (
+        <>
+          <p>
+            Add an HTTPS endpoint per project and environment in <strong>Webhooks</strong>. Kivanta
+            sends a <code>POST</code> when a payment reaches an outcome:
+          </p>
+          <ul>
+            <li>
+              <code>payment.succeeded</code>, <code>payment.failed</code>,{" "}
+              <code>payment.expired</code>, <code>payment.cancelled</code>
+            </li>
+          </ul>
+          <CodeBlock className="mt-3">{`POST /kivanta/webhooks
 Content-Type: application/json
 Kivanta-Signature: t=1766224800,v1=5f2b...
 
@@ -277,62 +276,80 @@ Kivanta-Signature: t=1766224800,v1=5f2b...
   "created_at": "2026-12-20T10:00:41Z",
   "data": { ...the payment, as returned by GET /v1/payments/{id} }
 }`}</CodeBlock>
-        <ul>
-          <li>Answer with any 2xx within 10 seconds. Do slow work after answering.</li>
-          <li>
-            Failed deliveries are retried after 1 minute, 5 minutes, 30 minutes, 2 hours, 6 hours,
-            12 hours and 24 hours, then marked failed. Every attempt is in your delivery log.
-          </li>
-          <li>
-            The same event can arrive more than once. Use the event <code>id</code> to ignore
-            repeats, and check the payment&apos;s <code>status</code> before fulfilling.
-          </li>
-          <li>Endpoints on private or local network addresses are refused.</li>
-        </ul>
-
-        <h2 id="verify">Verify a webhook</h2>
-        <p>
-          Every request carries{" "}
-          <code>Kivanta-Signature: t=&lt;unix seconds&gt;,v1=&lt;hex&gt;</code>. The signature is an
-          HMAC-SHA256 of <code>&lt;t&gt;.&lt;raw body&gt;</code>, keyed with your endpoint&apos;s
-          signing secret (the whole <code>whsec_...</code> value).
-        </p>
-        <ul>
-          <li>Compute it over the raw body, before parsing JSON.</li>
-          <li>Compare with a constant-time comparison.</li>
-          <li>Reject timestamps more than five minutes from now.</li>
-          <li>
-            While you rotate a secret, the header carries one <code>v1</code> per active secret.
-            Accept the request if any of them matches.
-          </li>
-        </ul>
-        <h3>Node.js</h3>
-        <CodeBlock className="mt-3">{verifyNode}</CodeBlock>
-        <h3>Python</h3>
-        <CodeBlock className="mt-3">{verifyPython}</CodeBlock>
-        <h3>PHP</h3>
-        <CodeBlock className="mt-3">{verifyPhp}</CodeBlock>
-
-        <h2 id="test-mode">Test mode and going live</h2>
-        <ul>
-          <li>
-            Test keys send payments to the MTN Mobile Money sandbox. No real money moves and no real
-            phone is prompted.
-          </li>
-          <li>Airtel Money test mode is not available yet.</li>
-          <li>
-            Test and live data never mix: test payments, messages and webhooks only appear with test
-            keys.
-          </li>
-          <li>
-            To go live, verify your organisation in the dashboard, create a <code>kv_live_</code>{" "}
-            key and a live webhook endpoint, and swap the key on your server. Live payments open
-            once MTN and Airtel certification is complete.
-          </li>
-        </ul>
-
-        <h2 id="messages">SMS and email</h2>
-        <CodeBlock className="mt-3">{`curl -X POST $KIVANTA_API_URL/v1/messages \\
+          <ul>
+            <li>Answer with any 2xx within 10 seconds. Do slow work after answering.</li>
+            <li>
+              Failed deliveries are retried after 1 minute, 5 minutes, 30 minutes, 2 hours, 6 hours,
+              12 hours and 24 hours, then marked failed. Every attempt is in your delivery log.
+            </li>
+            <li>
+              The same event can arrive more than once. Use the event <code>id</code> to ignore
+              repeats, and check the payment&apos;s <code>status</code> before fulfilling.
+            </li>
+            <li>Endpoints on private or local network addresses are refused.</li>
+          </ul>
+        </>
+      ),
+    },
+    {
+      id: "verify",
+      label: "Verify a webhook",
+      content: (
+        <>
+          <p>
+            Every request carries{" "}
+            <code>Kivanta-Signature: t=&lt;unix seconds&gt;,v1=&lt;hex&gt;</code>. The signature is
+            an HMAC-SHA256 of <code>&lt;t&gt;.&lt;raw body&gt;</code>, keyed with your
+            endpoint&apos;s signing secret (the whole <code>whsec_...</code> value).
+          </p>
+          <ul>
+            <li>Compute it over the raw body, before parsing JSON.</li>
+            <li>Compare with a constant-time comparison.</li>
+            <li>Reject timestamps more than five minutes from now.</li>
+            <li>
+              While you rotate a secret, the header carries one <code>v1</code> per active secret.
+              Accept the request if any of them matches.
+            </li>
+          </ul>
+          <h3>Node.js</h3>
+          <CodeBlock className="mt-3">{verifyNode}</CodeBlock>
+          <h3>Python</h3>
+          <CodeBlock className="mt-3">{verifyPython}</CodeBlock>
+          <h3>PHP</h3>
+          <CodeBlock className="mt-3">{verifyPhp}</CodeBlock>
+        </>
+      ),
+    },
+    {
+      id: "test-mode",
+      label: "Test mode and going live",
+      content: (
+        <>
+          <ul>
+            <li>
+              Test keys send payments to the MTN Mobile Money sandbox. No real money moves and no
+              real phone is prompted.
+            </li>
+            <li>Airtel Money test mode is not available yet.</li>
+            <li>
+              Test and live data never mix: test payments, messages and webhooks only appear with
+              test keys.
+            </li>
+            <li>
+              To go live, verify your organisation in the dashboard, create a <code>kv_live_</code>{" "}
+              key and a live webhook endpoint, and swap the key on your server. Live payments open
+              once MTN and Airtel certification is complete.
+            </li>
+          </ul>
+        </>
+      ),
+    },
+    {
+      id: "messages",
+      label: "SMS and email",
+      content: (
+        <>
+          <CodeBlock className="mt-3">{`curl -X POST $KIVANTA_API_URL/v1/messages \\
   -H "Authorization: Bearer $KIVANTA_SECRET_KEY" \\
   -H "Content-Type: application/json" \\
   -d '{
@@ -340,134 +357,166 @@ Kivanta-Signature: t=1766224800,v1=5f2b...
     "to": "+256772418093",
     "body": "Your order 1042 is ready for collection."
   }'`}</CodeBlock>
-        <ul>
-          <li>
-            <code>channel</code> is <code>sms</code> or <code>email</code>; emails also take a{" "}
-            <code>subject</code>.
-          </li>
-          <li>
-            Messages use your organisation&apos;s SMS or email credits. A test key uses test credits
-            and the provider&apos;s sandbox.
-          </li>
-          <li>
-            The response is <code>queued</code>. Check delivery with{" "}
-            <code>GET /v1/messages/{"{id}"}</code>: <code>queued</code>, <code>sent</code>,{" "}
-            <code>delivered</code> or <code>failed</code>.
-          </li>
-        </ul>
-
-        <h2 id="errors">Errors</h2>
-        <p>Errors use one shape, with a stable code to branch on:</p>
-        <CodeBlock className="mt-3">{`{
+          <ul>
+            <li>
+              <code>channel</code> is <code>sms</code> or <code>email</code>; emails also take a{" "}
+              <code>subject</code>.
+            </li>
+            <li>
+              Messages use your organisation&apos;s SMS or email credits. A test key uses test
+              credits and the provider&apos;s sandbox.
+            </li>
+            <li>
+              The response is <code>queued</code>. Check delivery with{" "}
+              <code>GET /v1/messages/{"{id}"}</code>: <code>queued</code>, <code>sent</code>,{" "}
+              <code>delivered</code> or <code>failed</code>.
+            </li>
+          </ul>
+        </>
+      ),
+    },
+    {
+      id: "errors",
+      label: "Errors",
+      content: (
+        <>
+          <p>Errors use one shape, with a stable code to branch on:</p>
+          <CodeBlock className="mt-3">{`{
   "error": {
     "code": "validation_failed",
     "message": "validation failed",
     "details": [{ "field": "phone", "message": "must be a Ugandan mobile number" }]
   }
 }`}</CodeBlock>
-        <div className="mt-3 overflow-x-auto">
-          <table className="w-full text-ui">
-            <thead>
-              <tr className="border-b border-border text-left">
-                <th className="py-2 pr-4 font-medium">Status</th>
-                <th className="py-2 pr-4 font-medium">Code</th>
-                <th className="py-2 font-medium">What to do</th>
-              </tr>
-            </thead>
-            <tbody className="text-muted-foreground [&_td]:py-2 [&_td]:pr-4 [&_tr]:border-b [&_tr]:border-border">
-              <tr>
-                <td>401</td>
-                <td>
-                  <code>unauthenticated</code>
-                </td>
-                <td>Missing, wrong or revoked key.</td>
-              </tr>
-              <tr>
-                <td>403</td>
-                <td>
-                  <code>forbidden</code>
-                </td>
-                <td>The key can&apos;t do this, for example a live action before verification.</td>
-              </tr>
-              <tr>
-                <td>403</td>
-                <td>
-                  <code>plan_limit_reached</code>
-                </td>
-                <td>
-                  A plan limit was reached; <code>plan_limit</code> says which.
-                </td>
-              </tr>
-              <tr>
-                <td>404</td>
-                <td>
-                  <code>not_found</code>
-                </td>
-                <td>No such payment or message for this key.</td>
-              </tr>
-              <tr>
-                <td>409</td>
-                <td>
-                  <code>conflict</code>, <code>precondition_failed</code>
-                </td>
-                <td>The request clashes with the current state; the message says why.</td>
-              </tr>
-              <tr>
-                <td>422</td>
-                <td>
-                  <code>validation_failed</code>
-                </td>
-                <td>
-                  Fix the fields listed in <code>details</code>.
-                </td>
-              </tr>
-              <tr>
-                <td>429</td>
-                <td>
-                  <code>rate_limited</code>
-                </td>
-                <td>
-                  Wait the seconds in <code>Retry-After</code>, then retry.
-                </td>
-              </tr>
-              <tr>
-                <td>5xx</td>
-                <td>
-                  <code>internal_error</code>
-                </td>
-                <td>
-                  Retry with the same <code>Idempotency-Key</code>.
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-
-        <h2 id="rate-limits">Rate limits</h2>
-        <p>
-          Requests are limited per organisation per minute, by plan (see{" "}
-          <a href="/pricing">Pricing</a>, under API limits). Over the limit you get{" "}
-          <code>429 rate_limited</code> with a <code>Retry-After</code> header in seconds.
-        </p>
-
-        <h2 id="conventions">Conventions</h2>
-        <ul>
-          <li>
-            Base path <code>/v1</code>. Request and response bodies are JSON.
-          </li>
-          <li>Timestamps are ISO 8601 in UTC. Amounts are whole numbers in minor units.</li>
-          <li>
-            Every response has an <code>x-request-id</code> header. Include it when you contact
-            support.
-          </li>
-          <li>
-            Full field reference: <a href={publicEnv.apiDocsUrl}>API reference</a>.
-          </li>
-          <li>
-            Stuck? Email <a href={`mailto:${site.supportEmail}`}>{site.supportEmail}</a>.
-          </li>
-        </ul>
-      </Prose>
+          <div className="mt-3 overflow-x-auto">
+            <table className="w-full text-ui">
+              <thead>
+                <tr className="border-b border-border text-left">
+                  <th className="py-2 pr-4 font-medium">Status</th>
+                  <th className="py-2 pr-4 font-medium">Code</th>
+                  <th className="py-2 font-medium">What to do</th>
+                </tr>
+              </thead>
+              <tbody className="text-muted-foreground [&_td]:py-2 [&_td]:pr-4 [&_tr]:border-b [&_tr]:border-border">
+                <tr>
+                  <td>401</td>
+                  <td>
+                    <code>unauthenticated</code>
+                  </td>
+                  <td>Missing, wrong or revoked key.</td>
+                </tr>
+                <tr>
+                  <td>403</td>
+                  <td>
+                    <code>forbidden</code>
+                  </td>
+                  <td>
+                    The key can&apos;t do this, for example a live action before verification.
+                  </td>
+                </tr>
+                <tr>
+                  <td>403</td>
+                  <td>
+                    <code>plan_limit_reached</code>
+                  </td>
+                  <td>
+                    A plan limit was reached; <code>plan_limit</code> says which.
+                  </td>
+                </tr>
+                <tr>
+                  <td>404</td>
+                  <td>
+                    <code>not_found</code>
+                  </td>
+                  <td>No such payment or message for this key.</td>
+                </tr>
+                <tr>
+                  <td>409</td>
+                  <td>
+                    <code>conflict</code>, <code>precondition_failed</code>
+                  </td>
+                  <td>The request clashes with the current state; the message says why.</td>
+                </tr>
+                <tr>
+                  <td>422</td>
+                  <td>
+                    <code>validation_failed</code>
+                  </td>
+                  <td>
+                    Fix the fields listed in <code>details</code>.
+                  </td>
+                </tr>
+                <tr>
+                  <td>429</td>
+                  <td>
+                    <code>rate_limited</code>
+                  </td>
+                  <td>
+                    Wait the seconds in <code>Retry-After</code>, then retry.
+                  </td>
+                </tr>
+                <tr>
+                  <td>5xx</td>
+                  <td>
+                    <code>internal_error</code>
+                  </td>
+                  <td>
+                    Retry with the same <code>Idempotency-Key</code>.
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </>
+      ),
+    },
+    {
+      id: "rate-limits",
+      label: "Rate limits",
+      content: (
+        <>
+          <p>
+            Requests are limited per organisation per minute, by plan (see{" "}
+            <a href="/pricing">Pricing</a>, under API limits). Over the limit you get{" "}
+            <code>429 rate_limited</code> with a <code>Retry-After</code> header in seconds.
+          </p>
+        </>
+      ),
+    },
+    {
+      id: "conventions",
+      label: "Conventions",
+      content: (
+        <>
+          <ul>
+            <li>
+              Base path <code>/v1</code>. Request and response bodies are JSON.
+            </li>
+            <li>Timestamps are ISO 8601 in UTC. Amounts are whole numbers in minor units.</li>
+            <li>
+              Every response has an <code>x-request-id</code> header. Include it when you contact
+              support.
+            </li>
+            <li>
+              Full field reference: <a href={publicEnv.apiDocsUrl}>API reference</a>.
+            </li>
+            <li>
+              Stuck? Email <a href={`mailto:${site.supportEmail}`}>{site.supportEmail}</a>.
+            </li>
+          </ul>
+        </>
+      ),
+    },
+  ];
+  return (
+    <>
+      <PageHero
+        title="Connect your app to Kivanta"
+        description="Request mobile money payments from your server, get told the outcome by a signed webhook, and send SMS and email to your customers."
+      />
+      <div className={`${container} pb-20`}>
+        <DocsSections sections={sections} />
+      </div>
       <ClosingCta
         title="Build with Kivanta"
         description="Create a developer account to get test keys today. Live payments open once MTN and Airtel certification is complete."
