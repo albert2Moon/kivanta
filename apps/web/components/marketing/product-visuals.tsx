@@ -11,6 +11,7 @@ import {
   CheckoutWaiting,
   type CheckoutMerchant,
 } from "@/components/checkout/checkout";
+import { TransactionStatusBadge } from "@/components/kivanta/transaction-status-badge";
 import { cn } from "@/lib/utils";
 
 export const sampleMerchant: CheckoutMerchant = {
@@ -110,15 +111,12 @@ export function ImagePanel({
 export function HeroVisual() {
   return (
     <ImagePanel
-      label="Illustration: a customer paying UGX 45,000 by MTN mobile money, and the SMS the shop receives"
+      label="Illustration: a customer's phone showing a UGX 45,000 MTN payment as successful, and the SMS the shop receives"
       className="aspect-[4/5] w-full max-w-[460px] justify-self-center lg:justify-self-end"
     >
       <PhoneFrame scale={0.6}>
-        <PayScreen />
+        <SuccessScreen />
       </PhoneFrame>
-      <span className="absolute top-5 right-5 inline-flex items-center gap-2 rounded-md border border-border bg-card px-3 py-1.5 text-caption shadow-md">
-        <span className="size-[7px] rounded-full bg-success" aria-hidden /> Payment confirmed
-      </span>
       <div className="absolute right-5 bottom-5 w-56 rounded-lg border border-border bg-card p-3 shadow-md">
         <div className="flex items-center justify-between text-caption text-muted-foreground">
           <span className="inline-flex items-center gap-1.5">
@@ -126,7 +124,10 @@ export function HeroVisual() {
           </span>
           <span className="amount">13:21</span>
         </div>
-        <p className="mt-1.5 text-ui">You received UGX 45,000 from 0772 418 093 (MTN).</p>
+        <p className="mt-1.5 text-ui">
+          You received UGX 45,000 from 0772 418 093 for School shoes, size 34. Ref KV-48213.
+        </p>
+        <TransactionStatusBadge status="successful" className="mt-2" />
       </div>
     </ImagePanel>
   );

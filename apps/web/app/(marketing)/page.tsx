@@ -58,7 +58,7 @@ function Hero() {
           <Button
             size="lg"
             variant="outline"
-            className="h-10 px-5"
+            className="h-11 px-5"
             render={<a href="#how-it-works" />}
             nativeButton={false}
           >
@@ -234,7 +234,7 @@ function ForDevelopers() {
           <Button
             size="lg"
             variant="outline"
-            className="mt-6 h-10 px-5 text-foreground"
+            className="mt-6 h-11 px-5 text-foreground"
             render={<a href="/developers" />}
             nativeButton={false}
           >
@@ -254,7 +254,7 @@ function ForDevelopers() {
 
 function MoneyAndQuestions() {
   // ⚠️ Check this wording against the final settlement arrangement and legal advice before launch.
-  const faq = [
+  const faq: { q: string; a: React.ReactNode }[] = [
     {
       q: "Do I need a developer?",
       a: "No. Create an account, add your business details and start sending payment links from the dashboard.",
@@ -265,7 +265,16 @@ function MoneyAndQuestions() {
     },
     {
       q: "What does it cost?",
-      a: "Prices will be published before launch. Creating an account and setting up your business is free.",
+      a: (
+        <>
+          Free to start, with a small fee on each payment you receive. Paid plans lower the fee and
+          add more branches and team members.{" "}
+          <a className="text-primary underline-offset-4 hover:underline" href="/pricing">
+            See pricing
+          </a>
+          .
+        </>
+      ),
     },
     {
       q: "When can I start?",

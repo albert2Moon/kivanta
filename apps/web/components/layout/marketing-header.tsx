@@ -59,10 +59,10 @@ export function MarketingHeader({ home }: { home: Home }) {
           </NavigationMenu>
         </div>
         <div className="flex items-center gap-1">
-          <ThemeToggle />
+          <ThemeToggle className="size-11" />
           {home ? (
             <Button
-              className="hidden sm:inline-flex"
+              className="hidden h-11 px-4 sm:inline-flex"
               render={<Link href={home} />}
               nativeButton={false}
             >
@@ -72,14 +72,14 @@ export function MarketingHeader({ home }: { home: Home }) {
             <>
               <Button
                 variant="ghost"
-                className="hidden sm:inline-flex"
+                className="hidden h-11 px-4 sm:inline-flex"
                 render={<Link href="/auth/login" />}
                 nativeButton={false}
               >
                 Sign in
               </Button>
               <Button
-                className="hidden sm:inline-flex"
+                className="hidden h-11 px-4 sm:inline-flex"
                 render={<Link href="/auth/register" />}
                 nativeButton={false}
               >
@@ -90,7 +90,12 @@ export function MarketingHeader({ home }: { home: Home }) {
           <Sheet open={open} onOpenChange={setOpen}>
             <SheetTrigger
               render={
-                <Button variant="ghost" size="icon" className="lg:hidden" aria-label="Open menu" />
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="size-11 lg:hidden"
+                  aria-label="Open menu"
+                />
               }
             >
               <Menu />
@@ -105,7 +110,7 @@ export function MarketingHeader({ home }: { home: Home }) {
                     key={l.href}
                     href={l.href}
                     onClick={() => setOpen(false)}
-                    className="rounded-md px-3 py-2 text-ui hover:bg-muted"
+                    className="flex min-h-11 items-center rounded-md px-3 text-ui outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring"
                   >
                     {l.label}
                   </Link>
@@ -113,19 +118,24 @@ export function MarketingHeader({ home }: { home: Home }) {
               </nav>
               <div className="mt-4 grid gap-2 px-4">
                 {home ? (
-                  <Button render={<Link href={home} />} nativeButton={false}>
+                  <Button className="h-11" render={<Link href={home} />} nativeButton={false}>
                     {homeLabel(home)}
                   </Button>
                 ) : (
                   <>
                     <Button
                       variant="outline"
+                      className="h-11"
                       render={<Link href="/auth/login" />}
                       nativeButton={false}
                     >
                       Sign in
                     </Button>
-                    <Button render={<Link href="/auth/register" />} nativeButton={false}>
+                    <Button
+                      className="h-11"
+                      render={<Link href="/auth/register" />}
+                      nativeButton={false}
+                    >
                       Get early access
                     </Button>
                   </>

@@ -15,12 +15,12 @@ export function MarketingFooter() {
         <p className="text-ui text-muted-foreground">
           Kivanta, Kampala. Early access; payments are not live yet.
         </p>
-        <nav aria-label="Footer" className="flex flex-wrap gap-6">
+        <nav aria-label="Footer" className="flex flex-wrap gap-x-6">
           {links.map((l) => (
             <Link
               key={l.href}
               href={l.href}
-              className="text-ui text-muted-foreground hover:text-foreground"
+              className="inline-flex min-h-11 items-center rounded-md text-ui text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring"
             >
               {l.label}
             </Link>

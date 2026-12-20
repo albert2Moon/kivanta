@@ -114,7 +114,7 @@ export function CtaLink({
     <Button
       size="lg"
       variant={variant}
-      className="h-10 px-5"
+      className="h-11 px-5"
       render={<Link href={href} />}
       nativeButton={false}
     >
