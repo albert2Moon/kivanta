@@ -141,7 +141,10 @@ pub struct Payment {
     pub status: PaymentStatus,
     /// The provider's transaction id, once the provider has confirmed the payment.
     pub provider_reference: Option<String>,
+    /// What the network said, e.g. `not_enough_funds`.
     pub failure_reason: Option<String>,
+    /// A plain explanation of `failure_reason` to show the payer.
+    pub failure_message: Option<String>,
     pub expires_at: DateTime<Utc>,
     pub completed_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
@@ -175,6 +178,10 @@ pub struct PaymentRow {
 }
 
 impl PaymentRow {
+    fn failure_message(&self) -> Option<String> {
+        failure_message(self.status, self.failure_reason.as_deref())
+    }
+
     /// Amount in minor units.
     pub fn amount(&self) -> i64 {
         self.amount_minor
@@ -184,6 +191,32 @@ impl PaymentRow {
 pub const COLUMNS: &str = "id, organization_id, project_id, environment, source, branch_id, payment_link_id, request_hash, amount_minor, \
     payer_msisdn, description, provider, status, provider_reference, failure_reason, \
     dispatch_attempts, expires_at, completed_at, created_at, updated_at, fee_basis_points";
+
+/// A failed payment's explanation, read straight from its `failure_reason`
+/// column (only failed and expired payments have one).
+#[derive(Debug, Clone, Default, Serialize)]
+#[serde(transparent)]
+pub struct FailureMessage(pub Option<String>);
+
+impl From<Option<String>> for FailureMessage {
+    fn from(reason: Option<String>) -> Self {
+        Self(reason.map(|r| kivanta_providers::failure_message(&r).to_owned()))
+    }
+}
+
+/// A plain explanation for a failed or expired payment.
+pub fn failure_message(status: PaymentStatus, reason: Option<&str>) -> Option<String> {
+    match status {
+        PaymentStatus::Failed | PaymentStatus::Expired => Some(
+            kivanta_providers::failure_message(reason.unwrap_or(match status {
+                PaymentStatus::Expired => "expired",
+                _ => "failed",
+            }))
+            .to_owned(),
+        ),
+        _ => None,
+    }
+}
 
 fn mask(msisdn: &str) -> String {
     let tail = &msisdn[msisdn.len().saturating_sub(3)..];
@@ -206,6 +239,7 @@ impl PaymentRow {
             status: self.status,
             provider_reference: self.provider_reference.clone(),
             failure_reason: self.failure_reason.clone(),
+            failure_message: self.failure_message(),
             expires_at: self.expires_at,
             completed_at: self.completed_at,
             created_at: self.created_at,

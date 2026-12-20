@@ -10818,6 +10818,13 @@
             ],
             "format": "date-time"
           },
+          "payment_failure_message": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why the latest payment attempt failed, in plain words."
+          },
           "payment_id": {
             "type": [
               "string",
@@ -12240,6 +12247,13 @@
           "kind": {
             "$ref": "#/components/schemas/CreditKind"
           },
+          "payment_failure_message": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why the payment failed, in plain words."
+          },
           "payment_id": {
             "type": "string",
             "format": "uuid"
@@ -12705,6 +12719,13 @@
                   "null"
                 ],
                 "format": "date-time"
+              },
+              "payment_failure_message": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Why the latest payment attempt failed, in plain words."
               },
               "payment_id": {
                 "type": [
@@ -13299,6 +13320,13 @@
               },
               "kind": {
                 "$ref": "#/components/schemas/CreditKind"
+              },
+              "payment_failure_message": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Why the payment failed, in plain words."
               },
               "payment_id": {
                 "type": "string",
@@ -14474,11 +14502,19 @@
                 "type": "string",
                 "format": "date-time"
               },
+              "failure_message": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "A plain explanation of `failure_reason` to show the payer."
+              },
               "failure_reason": {
                 "type": [
                   "string",
                   "null"
-                ]
+                ],
+                "description": "What the network said, e.g. `not_enough_funds`."
               },
               "id": {
                 "type": "string",
@@ -15195,6 +15231,13 @@
             "properties": {
               "amount": {
                 "$ref": "#/components/schemas/Money"
+              },
+              "failure_message": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "A plain explanation to show the payer when the payment failed."
               },
               "failure_reason": {
                 "type": [
@@ -16195,6 +16238,13 @@
                 "kind": {
                   "$ref": "#/components/schemas/CreditKind"
                 },
+                "payment_failure_message": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Why the payment failed, in plain words."
+                },
                 "payment_id": {
                   "type": "string",
                   "format": "uuid"
@@ -16989,11 +17039,19 @@
                   "type": "string",
                   "format": "date-time"
                 },
+                "failure_message": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "A plain explanation of `failure_reason` to show the payer."
+                },
                 "failure_reason": {
                   "type": [
                     "string",
                     "null"
-                  ]
+                  ],
+                  "description": "What the network said, e.g. `not_enough_funds`."
                 },
                 "id": {
                   "type": "string",
@@ -20062,11 +20120,19 @@
             "type": "string",
             "format": "date-time"
           },
+          "failure_message": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A plain explanation of `failure_reason` to show the payer."
+          },
           "failure_reason": {
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "What the network said, e.g. `not_enough_funds`."
           },
           "id": {
             "type": "string",
@@ -21278,6 +21344,13 @@
         "properties": {
           "amount": {
             "$ref": "#/components/schemas/Money"
+          },
+          "failure_message": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A plain explanation to show the payer when the payment failed."
           },
           "failure_reason": {
             "type": [

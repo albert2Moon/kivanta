@@ -2803,6 +2803,8 @@ export interface components {
             overdue: boolean;
             /** Format: date-time */
             paid_at?: string | null;
+            /** @description Why the latest payment attempt failed, in plain words. */
+            payment_failure_message?: string | null;
             /**
              * Format: uuid
              * @description The latest payment attempt, if any.
@@ -3240,6 +3242,8 @@ export interface components {
             /** Format: uuid */
             id: string;
             kind: components["schemas"]["CreditKind"];
+            /** @description Why the payment failed, in plain words. */
+            payment_failure_message?: string | null;
             /** Format: uuid */
             payment_id: string;
             /** @description The payment's status: credits are added when it is `succeeded`. */
@@ -3426,6 +3430,8 @@ export interface components {
                 overdue: boolean;
                 /** Format: date-time */
                 paid_at?: string | null;
+                /** @description Why the latest payment attempt failed, in plain words. */
+                payment_failure_message?: string | null;
                 /**
                  * Format: uuid
                  * @description The latest payment attempt, if any.
@@ -3608,6 +3614,8 @@ export interface components {
                 /** Format: uuid */
                 id: string;
                 kind: components["schemas"]["CreditKind"];
+                /** @description Why the payment failed, in plain words. */
+                payment_failure_message?: string | null;
                 /** Format: uuid */
                 payment_id: string;
                 /** @description The payment's status: credits are added when it is `succeeded`. */
@@ -3980,6 +3988,9 @@ export interface components {
                 environment: components["schemas"]["Environment"];
                 /** Format: date-time */
                 expires_at: string;
+                /** @description A plain explanation of `failure_reason` to show the payer. */
+                failure_message?: string | null;
+                /** @description What the network said, e.g. `not_enough_funds`. */
                 failure_reason?: string | null;
                 /** Format: uuid */
                 id: string;
@@ -4230,6 +4241,8 @@ export interface components {
             /** @description The status a payer sees on the checkout page. */
             data: {
                 amount: components["schemas"]["Money"];
+                /** @description A plain explanation to show the payer when the payment failed. */
+                failure_message?: string | null;
                 failure_reason?: string | null;
                 /** Format: uuid */
                 id: string;
@@ -4534,6 +4547,8 @@ export interface components {
                 /** Format: uuid */
                 id: string;
                 kind: components["schemas"]["CreditKind"];
+                /** @description Why the payment failed, in plain words. */
+                payment_failure_message?: string | null;
                 /** Format: uuid */
                 payment_id: string;
                 /** @description The payment's status: credits are added when it is `succeeded`. */
@@ -4791,6 +4806,9 @@ export interface components {
                 environment: components["schemas"]["Environment"];
                 /** Format: date-time */
                 expires_at: string;
+                /** @description A plain explanation of `failure_reason` to show the payer. */
+                failure_message?: string | null;
+                /** @description What the network said, e.g. `not_enough_funds`. */
                 failure_reason?: string | null;
                 /** Format: uuid */
                 id: string;
@@ -5773,6 +5791,9 @@ export interface components {
             environment: components["schemas"]["Environment"];
             /** Format: date-time */
             expires_at: string;
+            /** @description A plain explanation of `failure_reason` to show the payer. */
+            failure_message?: string | null;
+            /** @description What the network said, e.g. `not_enough_funds`. */
             failure_reason?: string | null;
             /** Format: uuid */
             id: string;
@@ -6195,6 +6216,8 @@ export interface components {
         /** @description The status a payer sees on the checkout page. */
         PublicPayment: {
             amount: components["schemas"]["Money"];
+            /** @description A plain explanation to show the payer when the payment failed. */
+            failure_message?: string | null;
             failure_reason?: string | null;
             /** Format: uuid */
             id: string;

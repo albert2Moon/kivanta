@@ -178,7 +178,9 @@ function BuyDialog({ bundle, onClose }: { bundle: CreditBundle; onClose: () => v
               <Amount value={purchase.amount_minor} size="heading" />
               <TransactionStatusBadge status={badgeStatus(purchase.payment_status)} />
             </div>
-            <p className="text-ui text-muted-foreground">{outcomeText[purchase.payment_status]}</p>
+            <p className="text-ui text-muted-foreground">
+              {purchase.payment_failure_message ?? outcomeText[purchase.payment_status]}
+            </p>
             <DialogFooter>
               <Button variant="outline" onClick={onClose}>
                 Close

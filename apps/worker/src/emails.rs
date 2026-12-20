@@ -155,6 +155,8 @@ pub struct BillingReminder<'a> {
     /// e.g. "8 Jan 2027".
     pub due: &'a str,
     pub plan: &'a str,
+    /// The plan in force now (for upgrade emails).
+    pub current_plan: &'a str,
     pub hold_after_days: i64,
 }
 
@@ -175,7 +177,7 @@ pub fn billing_reminder(to: &Recipient<'_>, r: &BillingReminder<'_>, link: &str)
             format!(
                 "Your {plan} plan invoice {invoice} for {amount} is ready. It is due on {due}."
             ),
-            "Pay with MTN Mobile Money from the Billing page.".to_owned(),
+            "Pay with MTN Mobile Money or Airtel Money from the Billing page.".to_owned(),
         ),
         ReminderKind::DueSoon => (
             format!("Invoice {invoice} is due on {due}"),
@@ -196,6 +198,22 @@ pub fn billing_reminder(to: &Recipient<'_>, r: &BillingReminder<'_>, link: &str)
             ),
             "Test mode keeps working. Paying the invoice prevents the pause.".to_owned(),
         ),
+        ReminderKind::UpgradeReminder => (
+            format!("Your upgrade to {plan} is waiting for payment"),
+            format!(
+                "You chose {plan} for {org}, but it starts only once the upgrade is paid ({amount}). Pay by {due} or the upgrade lapses and you stay on {}.",
+                r.current_plan
+            ),
+            "Pay with MTN Mobile Money or Airtel Money. If you changed your mind, you can cancel the upgrade on the Billing page.".to_owned(),
+        ),
+        ReminderKind::UpgradeLapsed => (
+            format!("Your upgrade to {plan} wasn't completed"),
+            format!(
+                "The upgrade to {plan} for {org} wasn't paid by {due}, so it has lapsed. You're still on {} and nothing has changed.",
+                r.current_plan
+            ),
+            "You can choose the plan again any time from the Billing page.".to_owned(),
+        ),
         ReminderKind::Hold => (
             format!("Live payments for {org} are paused"),
             format!(
@@ -208,7 +226,14 @@ pub fn billing_reminder(to: &Recipient<'_>, r: &BillingReminder<'_>, link: &str)
     EmailMessage {
         to: to.email.to_owned(),
         subject,
-        text_body: format!("Hi {first},\n\n{body}\n\nPay it here:\n\n{link}\n\n{footer}\n"),
+        text_body: format!(
+            "Hi {first},\n\n{body}\n\n{}\n\n{link}\n\n{footer}\n",
+            if r.kind == ReminderKind::UpgradeLapsed {
+                "Open Billing:"
+            } else {
+                "Pay it here:"
+            }
+        ),
         html_body: Some(layout(
             &format!("Hi {},", escape(first)),
             &escape(&body),

@@ -134,3 +134,53 @@ pub trait MobileMoneyProvider: Send + Sync {
         Err(ProviderError::NotImplemented(self.id()))
     }
 }
+
+/// A plain explanation of why a payment failed, for the payer, the business
+/// and developers. `reason` is what the network said (MTN codes or Airtel
+/// messages, lowercased by the engine); unknown reasons get a general message.
+pub fn failure_message(reason: &str) -> &'static str {
+    let r = reason.to_lowercase();
+    let has = |words: &[&str]| words.iter().any(|w| r.contains(w));
+    if has(&["expired", "timeout", "timed out", "no_final_answer"]) {
+        "The prompt wasn't approved in time. Try again and approve it on the phone."
+    } else if has(&["low_balance_or_payee_limit"]) {
+        "The payer's balance or mobile money limits don't allow this payment."
+    } else if has(&["balance", "funds", "insufficient"]) {
+        "There isn't enough money on the mobile money account. Top up and try again."
+    } else if has(&["pin"]) {
+        "A wrong PIN was entered. Try again with the right PIN."
+    } else if has(&["rejected", "declined", "cancel", "refused"]) {
+        "The payment was declined on the phone."
+    } else if has(&[
+        "not_found",
+        "not found",
+        "not registered",
+        "invalid_msisdn",
+        "invalid msisdn",
+        "invalid number",
+    ]) {
+        "This number isn't registered for mobile money. Check the number and try again."
+    } else if has(&["limit"]) {
+        "A mobile money limit was reached. Try a smaller amount or contact the network."
+    } else {
+        "The network couldn't complete the payment. Try again in a few minutes."
+    }
+}
+
+#[cfg(test)]
+mod failure_tests {
+    use super::failure_message;
+
+    #[test]
+    fn known_reasons_are_explained() {
+        assert!(failure_message("expired").contains("in time"));
+        assert!(failure_message("not_enough_funds").contains("enough money"));
+        assert!(failure_message("approval_rejected").contains("declined"));
+        assert!(failure_message("payer_not_found").contains("registered"));
+        assert!(
+            failure_message("low_balance_or_payee_limit_reached_or_not_allowed").contains("limits")
+        );
+        assert!(failure_message("Incorrect PIN entered").contains("PIN"));
+        assert!(failure_message("internal_processing_error").contains("few minutes"));
+    }
+}

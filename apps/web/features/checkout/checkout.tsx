@@ -131,7 +131,7 @@ export function Checkout({ slug, link }: { slug: string; link: PublicLink }) {
             {current ? (
               <>
                 <TransactionStatusBadge status={badgeStatus(current.status)} />
-                <p className="text-ui">{message[current.status]}</p>
+                <p className="text-ui">{current.failure_message ?? message[current.status]}</p>
               </>
             ) : (
               <Spinner />

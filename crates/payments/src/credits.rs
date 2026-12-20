@@ -66,6 +66,10 @@ pub struct CreditPurchase {
     pub payment_id: Uuid,
     /// The payment's status: credits are added when it is `succeeded`.
     pub payment_status: PaymentStatus,
+    /// Why the payment failed, in plain words.
+    #[sqlx(try_from = "Option<String>")]
+    #[schema(value_type = Option<String>)]
+    pub payment_failure_message: crate::engine::FailureMessage,
     /// `awaiting_payment` or `credited`.
     pub status: String,
     pub credited_at: Option<DateTime<Utc>>,
@@ -73,7 +77,8 @@ pub struct CreditPurchase {
 }
 
 const PURCHASE_COLUMNS: &str = "c.id, c.environment, c.bundle_code, c.kind, c.credits, \
-    c.amount_minor, c.currency, c.payment_id, p.status AS payment_status, c.status, \
+    c.amount_minor, c.currency, c.payment_id, p.status AS payment_status, \
+    p.failure_reason AS payment_failure_message, c.status, \
     c.credited_at, c.created_at";
 
 pub async fn buy(

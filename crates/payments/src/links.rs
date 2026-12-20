@@ -319,6 +319,8 @@ pub struct PublicPayment {
     pub status: PaymentStatus,
     pub amount: Money,
     pub failure_reason: Option<String>,
+    /// A plain explanation to show the payer when the payment failed.
+    pub failure_message: Option<String>,
 }
 
 fn public_view(p: &engine::Payment) -> PublicPayment {
@@ -327,6 +329,7 @@ fn public_view(p: &engine::Payment) -> PublicPayment {
         status: p.status,
         amount: p.amount,
         failure_reason: p.failure_reason.clone(),
+        failure_message: p.failure_message.clone(),
     }
 }
 
@@ -392,6 +395,7 @@ pub async fn public_status(pool: &PgPool, slug: &str, payment_id: Uuid) -> Resul
         id,
         status,
         amount: Money::new(amount, Currency::Ugx),
+        failure_message: engine::failure_message(status, failure_reason.as_deref()),
         failure_reason,
     })
 }

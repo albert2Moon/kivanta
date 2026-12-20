@@ -114,6 +114,10 @@ pub struct BillingInvoice {
     /// The latest payment attempt, if any.
     pub payment_id: Option<Uuid>,
     pub payment_status: Option<PaymentStatus>,
+    /// Why the latest payment attempt failed, in plain words.
+    #[sqlx(try_from = "Option<String>")]
+    #[schema(value_type = Option<String>)]
+    pub payment_failure_message: crate::engine::FailureMessage,
     pub paid_at: Option<DateTime<Utc>>,
     pub void_reason: Option<String>,
     pub created_at: DateTime<Utc>,
@@ -123,10 +127,11 @@ const INVOICE_SELECT: &str = "SELECT i.id, i.organization_id, i.number, i.plan_c
         i.period_start, i.period_end, i.amount_minor, i.currency, i.due_date, i.status,
         i.kind, i.upgrade_to,
         (i.status = 'open' AND i.due_date < (now() AT TIME ZONE 'Africa/Kampala')::date) AS overdue,
-        lp.id AS payment_id, lp.status AS payment_status, i.paid_at, i.void_reason, i.created_at
+        lp.id AS payment_id, lp.status AS payment_status,
+        lp.failure_reason AS payment_failure_message, i.paid_at, i.void_reason, i.created_at
    FROM billing_invoices i
    LEFT JOIN LATERAL (
-        SELECT p.id, p.status FROM billing_invoice_payments bp JOIN payments p ON p.id = bp.payment_id
+        SELECT p.id, p.status, p.failure_reason FROM billing_invoice_payments bp JOIN payments p ON p.id = bp.payment_id
          WHERE bp.invoice_id = i.id ORDER BY p.created_at DESC LIMIT 1) lp ON true";
 
 #[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
@@ -870,15 +875,27 @@ async fn issue_for(
 /// Safe to run often and on several workers.
 pub async fn issue_due(pool: &PgPool, today: NaiveDate) -> Result<u64> {
     apply_pending(pool, today).await?;
-    // Upgrades not paid by the end of their month lapse.
-    sqlx::query(
+    // Upgrades not paid by the end of their month lapse; the owners are told.
+    let mut tx = pool.begin().await?;
+    let lapsed: Vec<(Uuid, Uuid)> = sqlx::query_as(
         "UPDATE billing_invoices SET status = 'void', voided_at = now(),
                 void_reason = 'upgrade not paid in time'
-          WHERE kind = 'upgrade' AND status = 'open' AND period_end < $1",
+          WHERE kind = 'upgrade' AND status = 'open' AND period_end < $1
+        RETURNING id, organization_id",
     )
     .bind(today)
-    .execute(pool)
+    .fetch_all(&mut *tx)
     .await?;
+    for (invoice_id, organization_id) in lapsed {
+        crate::overdue::remind(
+            &mut tx,
+            invoice_id,
+            organization_id,
+            crate::overdue::ReminderKind::UpgradeLapsed,
+        )
+        .await?;
+    }
+    tx.commit().await?;
     let subscriptions: Vec<(Uuid, NaiveDate)> = sqlx::query_as(
         "SELECT s.organization_id, (s.started_at AT TIME ZONE 'Africa/Kampala')::date
            FROM subscriptions s

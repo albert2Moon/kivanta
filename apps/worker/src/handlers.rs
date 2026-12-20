@@ -322,7 +322,7 @@ impl Handler for SendBillingReminder {
             .context("payload.kind missing")?;
         // Paid or voided since: nothing to remind about.
         let Some(details) =
-            kivanta_payments::overdue::reminder_email(&self.mailer.pool, id).await?
+            kivanta_payments::overdue::reminder_email(&self.mailer.pool, id, kind).await?
         else {
             return Ok(());
         };
@@ -342,6 +342,7 @@ impl Handler for SendBillingReminder {
             amount: &amount,
             due: &due,
             plan: &details.plan_name,
+            current_plan: &details.current_plan_name,
             hold_after_days: kivanta_payments::overdue::HOLD_AFTER_DAYS,
         };
         // At-least-once delivery: a retry may resend to recipients that already got it.

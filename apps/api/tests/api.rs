@@ -3097,6 +3097,13 @@ async fn payments_lifecycle_with_webhooks(pool: PgPool) {
     assert_eq!(status, StatusCode::CREATED);
     assert_eq!(body["data"]["status"], "failed");
     assert_eq!(body["data"]["failure_reason"], "payer_not_found");
+    assert!(
+        body["data"]["failure_message"]
+            .as_str()
+            .expect("message")
+            .contains("isn't registered for mobile money"),
+        "{body}"
+    );
 
     // No answer before expiry: expired, then a late confirmation still succeeds.
     let (_, body) = pay(&app, &key, Some("o-3"), json!({ "amount_minor": 2000, "currency": "UGX", "phone": "0772123457", "description": "Fees" })).await;
@@ -4589,6 +4596,16 @@ async fn billing_plans_invoices_and_payment(pool: PgPool) {
         let d = today.with_day(1).expect("first") + chrono::Duration::days(32);
         d.with_day(1).expect("first")
     };
+    // A nudge a few days before it lapses (once).
+    let month_end = first_of_next - chrono::Duration::days(1);
+    let nudged = today < month_end;
+    if nudged {
+        for _ in 0..2 {
+            kivanta_payments::overdue::run(&pool, month_end)
+                .await
+                .expect("overdue");
+        }
+    }
     assert_eq!(
         kivanta_payments::billing::issue_due(&pool, first_of_next)
             .await
@@ -4610,6 +4627,34 @@ async fn billing_plans_invoices_and_payment(pool: PgPool) {
     .await
     .expect("lapsed");
     assert_eq!(lapsed, "void");
+    let kinds: Vec<String> = sqlx::query_scalar(
+        "SELECT payload->>'kind' FROM outbox_events WHERE topic = 'billing.invoice.reminder_due'
+          AND payload->>'kind' LIKE 'upgrade%' ORDER BY created_at",
+    )
+    .fetch_all(&pool)
+    .await
+    .expect("kinds");
+    let expected = if nudged {
+        vec!["upgrade_reminder", "upgrade_lapsed"]
+    } else {
+        vec!["upgrade_lapsed"]
+    };
+    assert_eq!(kinds, expected, "a nudge, then the lapse");
+    let lapsed_id: uuid::Uuid = sqlx::query_scalar(
+        "SELECT id FROM billing_invoices WHERE kind = 'upgrade' ORDER BY created_at DESC LIMIT 1",
+    )
+    .fetch_one(&pool)
+    .await
+    .expect("id");
+    let email = kivanta_payments::overdue::reminder_email(
+        &pool,
+        lapsed_id,
+        kivanta_payments::overdue::ReminderKind::UpgradeLapsed,
+    )
+    .await
+    .expect("email")
+    .expect("applies");
+    assert_eq!(email.current_plan_name, "Growth");
 
     // Cancelling moves to the free plan from next month; nothing is deleted.
     let (status, body) = call(
@@ -5182,7 +5227,7 @@ async fn overdue_invoices_remind_then_pause_live_payments(pool: PgPool) {
         reminders(pool.clone()).await,
         ["issued", "due_soon", "overdue", "final_notice"]
     );
-    let email = overdue::reminder_email(&pool, invoice_id)
+    let email = overdue::reminder_email(&pool, invoice_id, overdue::ReminderKind::Overdue)
         .await
         .expect("email")
         .expect("open");
@@ -5279,7 +5324,7 @@ async fn overdue_invoices_remind_then_pause_live_payments(pool: PgPool) {
     let (status, body) = request("sale-3").await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
     assert!(
-        overdue::reminder_email(&pool, invoice_id)
+        overdue::reminder_email(&pool, invoice_id, overdue::ReminderKind::Overdue)
             .await
             .expect("email")
             .is_none(),

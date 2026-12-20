@@ -236,7 +236,14 @@ export function PaymentDetailSheet({
               </div>
               <div>
                 <dt className="text-caption text-muted-foreground">Failure reason</dt>
-                <dd>{payment.failure_reason?.replace(/_/g, " ") ?? "—"}</dd>
+                <dd>
+                  {payment.failure_message ?? "—"}
+                  {payment.failure_reason ? (
+                    <span className="block font-mono text-code text-muted-foreground">
+                      {payment.failure_reason}
+                    </span>
+                  ) : null}
+                </dd>
               </div>
             </dl>
             <section className="grid gap-2">

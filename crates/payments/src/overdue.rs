@@ -42,6 +42,10 @@ text_enum! {
         Overdue => "overdue",
         FinalNotice => "final_notice",
         Hold => "hold",
+        /// An upgrade still unpaid a few days before it lapses.
+        UpgradeReminder => "upgrade_reminder",
+        /// An upgrade that lapsed unpaid at the end of its month.
+        UpgradeLapsed => "upgrade_lapsed",
     }
 }
 
@@ -66,7 +70,7 @@ pub fn stage(today: NaiveDate, issued_on: NaiveDate, due: NaiveDate) -> Option<R
 }
 
 /// Queues the email for `kind` unless it was already sent for this invoice.
-async fn remind(
+pub(crate) async fn remind(
     conn: &mut PgConnection,
     invoice_id: Uuid,
     organization_id: Uuid,
@@ -124,6 +128,33 @@ pub async fn run(pool: &PgPool, today: NaiveDate) -> Result<RunSummary> {
             }
             tx.commit().await?;
         }
+    }
+
+    // Upgrades waiting for payment: one nudge before they lapse.
+    let upgrades: Vec<(Uuid, Uuid)> = sqlx::query_as(
+        "SELECT i.id, i.organization_id FROM billing_invoices i
+           JOIN organizations o ON o.id = i.organization_id
+          WHERE i.status = 'open' AND i.kind = 'upgrade' AND o.deleted_at IS NULL
+            AND i.due_date - $1::date BETWEEN 0 AND $2
+            AND (i.created_at AT TIME ZONE 'Africa/Kampala')::date < $1::date",
+    )
+    .bind(today)
+    .bind(i32::try_from(DUE_SOON_DAYS).unwrap_or(3))
+    .fetch_all(pool)
+    .await?;
+    for (invoice_id, organization_id) in upgrades {
+        let mut tx = pool.begin().await?;
+        if remind(
+            &mut tx,
+            invoice_id,
+            organization_id,
+            ReminderKind::UpgradeReminder,
+        )
+        .await?
+        {
+            summary.reminders += 1;
+        }
+        tx.commit().await?;
     }
 
     let held: Vec<(Uuid, Uuid)> = sqlx::query_as(
@@ -246,17 +277,30 @@ pub struct ReminderEmail {
     pub amount_minor: i64,
     pub due_date: NaiveDate,
     pub plan_name: String,
+    /// The plan the organisation is on now (differs from `plan_name` for an upgrade).
+    pub current_plan_name: String,
     /// Active owners and admins: `(email, full name)`.
     pub recipients: Vec<(String, String)>,
 }
 
-pub async fn reminder_email(pool: &PgPool, invoice_id: Uuid) -> Result<Option<ReminderEmail>> {
+/// The email for `kind`, or `None` when it no longer applies (paid or voided
+/// since; a lapse email only for an upgrade that lapsed).
+pub async fn reminder_email(
+    pool: &PgPool,
+    invoice_id: Uuid,
+    kind: ReminderKind,
+) -> Result<Option<ReminderEmail>> {
     let row: Option<(Uuid, String, String, i64, i64, NaiveDate, String)> = sqlx::query_as(
         "SELECT o.id, o.name, o.kind, i.number, i.amount_minor, i.due_date, i.plan_name
            FROM billing_invoices i JOIN organizations o ON o.id = i.organization_id
-          WHERE i.id = $1 AND i.status = 'open' AND o.deleted_at IS NULL",
+          WHERE i.id = $1 AND o.deleted_at IS NULL
+            AND CASE WHEN $2 = 'upgrade_lapsed'
+                     THEN i.kind = 'upgrade' AND i.status = 'void' AND i.paid_at IS NULL
+                          AND i.void_reason = 'upgrade not paid in time'
+                     ELSE i.status = 'open' END",
     )
     .bind(invoice_id)
+    .bind(kind)
     .fetch_optional(pool)
     .await?;
     let Some((
@@ -271,6 +315,10 @@ pub async fn reminder_email(pool: &PgPool, invoice_id: Uuid) -> Result<Option<Re
     else {
         return Ok(None);
     };
+    let current_plan_name =
+        crate::plan_limits::effective(&mut *pool.acquire().await?, organization_id)
+            .await?
+            .plan_name;
     let recipients = sqlx::query_as(
         "SELECT u.email, u.full_name FROM organization_members m
            JOIN users u ON u.id = m.user_id JOIN roles r ON r.id = m.role_id
@@ -286,6 +334,7 @@ pub async fn reminder_email(pool: &PgPool, invoice_id: Uuid) -> Result<Option<Re
         amount_minor,
         due_date,
         plan_name,
+        current_plan_name,
         recipients,
     }))
 }

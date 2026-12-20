@@ -182,10 +182,15 @@ export function BillingView({ settingsHref }: { settingsHref: Route }) {
               </div>
             );
           return canManage ? (
-            <div className="text-right">
+            <div className="grid justify-items-end gap-1 text-right">
               <Button size="sm" onClick={() => setPaying(i)}>
-                Pay
+                {i.payment_failure_message ? "Try again" : "Pay"}
               </Button>
+              {i.payment_failure_message ? (
+                <span className="max-w-56 text-caption text-muted-foreground">
+                  Last attempt: {i.payment_failure_message}
+                </span>
+              ) : null}
             </div>
           ) : null;
         },
@@ -257,6 +262,9 @@ export function BillingView({ settingsHref }: { settingsHref: Route }) {
             Pay <Amount value={upgrade.amount_minor} /> for the rest of this month by{" "}
             {formatDate(upgrade.due_date)} and you move to {upgradeName} as soon as the payment is
             confirmed. Until then you stay on {current.plan_name}.
+            {upgrade.payment_failure_message ? (
+              <span className="mt-1 block">Last attempt: {upgrade.payment_failure_message}</span>
+            ) : null}
             {canManage ? (
               <div className="mt-2 flex flex-wrap gap-2">
                 {["created", "pending"].includes(upgrade.payment_status ?? "") ? (

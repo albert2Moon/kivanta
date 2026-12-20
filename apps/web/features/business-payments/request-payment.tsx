@@ -101,10 +101,8 @@ export function RequestPaymentView() {
               <Amount value={payment.amount.amount_minor} size="heading" />
               <TransactionStatusBadge status={badgeStatus(payment.status)} />
             </div>
-            <p className="text-caption text-muted-foreground">
-              Payer {payment.payer}
-              {payment.failure_reason ? ` · ${payment.failure_reason.replace(/_/g, " ")}` : ""}
-            </p>
+            <p className="text-caption text-muted-foreground">Payer {payment.payer}</p>
+            {payment.failure_message ? <p className="text-ui">{payment.failure_message}</p> : null}
             <div>
               <Button variant="outline" onClick={reset}>
                 Request another payment
