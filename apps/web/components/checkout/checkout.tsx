@@ -21,20 +21,20 @@ const networkShort: Record<Network, string> = { mtn: "MTN MoMo", airtel: "Airtel
  * Slot for the official MTN/Airtel logo. Brand colours appear only inside this
  * tile (design system); replace the label with the licensed logo asset.
  */
+/**
+ * The network, in a small neutral tile. Plain words until MTN and Airtel have
+ * given permission to use their logos (then: the official logo, never recoloured).
+ */
 export function ProviderTile({ network, className }: { network: Network; className?: string }) {
   return (
     <span
-      role="img"
-      aria-label={`${networkName[network]} logo`}
+      aria-hidden
       className={cn(
-        "inline-flex size-10 shrink-0 items-center justify-center rounded-md text-center text-caption leading-none",
-        network === "mtn" ? "bg-provider-mtn text-graphite-900" : "bg-provider-airtel text-white",
+        "inline-flex size-10 shrink-0 items-center justify-center rounded-md border border-border bg-muted text-caption font-medium leading-none",
         className,
       )}
     >
       {network === "mtn" ? "MTN" : "Airtel"}
-      <br />
-      logo
     </span>
   );
 }
