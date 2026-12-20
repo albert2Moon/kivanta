@@ -33,12 +33,17 @@ use crate::engine::{PaymentRow, PaymentSource};
 
 #[derive(Debug, Clone, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct SettlementRules {
-    /// Kivanta's fee per collected payment, in basis points (100 = 1%).
+    /// Fee for payments created before plan fees, in basis points. Newer
+    /// payments carry their plan's fee from creation.
     pub fee_basis_points: i64,
-    /// Hold for payees with less than `established_after_days` of collections.
+    /// Default holding period.
     pub hold_hours_new: i64,
+    /// Earned holding period (see [`hold_hours`]).
     pub hold_hours_established: i64,
+    /// Days since the organisation's first successful live payment.
     pub established_after_days: i64,
+    /// Settled live volume needed, UGX.
+    pub established_min_volume_minor: i64,
     /// Smallest payout, UGX.
     pub minimum_payout_minor: i64,
     /// How long a new payout number waits before it is used.
@@ -89,6 +94,62 @@ fn payee(payment: &PaymentRow) -> Option<(Uuid, Option<Uuid>)> {
     }
 }
 
+/// Why an organisation's holding period is what it is.
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+pub struct HoldStatus {
+    pub hold_hours: i64,
+    /// Set by staff (fixed until they clear it).
+    pub fixed_by_staff: bool,
+    pub note: Option<String>,
+    /// Days since the first successful live payment, if any.
+    pub days_live: Option<i64>,
+    pub settled_live_minor: i64,
+    pub open_risk_flags: i64,
+}
+
+/// The holding period for an organisation's next collections: fixed by staff,
+/// or 24 hours once it has `established_after_days` since its first live
+/// payment, `established_min_volume_minor` settled live and no open risk flag;
+/// otherwise 48. A risk flag opening drops it back at once. Not a plan feature.
+pub async fn hold_status(conn: &mut PgConnection, organization_id: Uuid) -> Result<HoldStatus> {
+    let rules = rules();
+    let fixed: Option<(i32, String)> = sqlx::query_as(
+        "SELECT hold_hours, note FROM organization_hold_settings WHERE organization_id = $1",
+    )
+    .bind(organization_id)
+    .fetch_optional(&mut *conn)
+    .await?;
+    let (days_live, settled, flags): (Option<i64>, i64, i64) = sqlx::query_as(
+        "SELECT (SELECT EXTRACT(DAY FROM now() - MIN(completed_at))::bigint FROM payments
+                  WHERE organization_id = $1 AND environment = 'live' AND status = 'succeeded'),
+                (SELECT COALESCE(SUM(gross_minor), 0)::bigint FROM settlement_items
+                  WHERE organization_id = $1 AND environment = 'live'),
+                (SELECT COUNT(*) FROM risk_flags WHERE organization_id = $1 AND status = 'open')",
+    )
+    .bind(organization_id)
+    .fetch_one(&mut *conn)
+    .await?;
+    let earned = days_live.is_some_and(|d| d >= rules.established_after_days)
+        && settled >= rules.established_min_volume_minor
+        && flags == 0;
+    Ok(HoldStatus {
+        hold_hours: match &fixed {
+            Some((h, _)) => i64::from(*h),
+            None if earned => rules.hold_hours_established,
+            None => rules.hold_hours_new,
+        },
+        fixed_by_staff: fixed.is_some(),
+        note: fixed.map(|(_, n)| n),
+        days_live,
+        settled_live_minor: settled,
+        open_risk_flags: flags,
+    })
+}
+
+pub async fn hold_hours(conn: &mut PgConnection, organization_id: Uuid) -> Result<i64> {
+    Ok(hold_status(conn, organization_id).await?.hold_hours)
+}
+
 /// Posts a confirmed customer payment to the ledger. Runs inside the
 /// transaction that marks the payment succeeded; does nothing twice.
 pub(crate) async fn record_collection(conn: &mut PgConnection, payment: &PaymentRow) -> Result<()> {
@@ -96,27 +157,12 @@ pub(crate) async fn record_collection(conn: &mut PgConnection, payment: &Payment
         return Ok(());
     };
     let rules = rules();
-    // A payee is established once its first collection in this environment is
-    // older than `established_after_days`.
-    let established: bool = sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM settlement_items
-                         WHERE organization_id = $1 AND project_id IS NOT DISTINCT FROM $2
-                           AND environment = $3
-                           AND created_at < now() - make_interval(days => $4::int))",
-    )
-    .bind(organization_id)
-    .bind(project_id)
-    .bind(payment.environment)
-    .bind(i32::try_from(rules.established_after_days).unwrap_or(30))
-    .fetch_one(&mut *conn)
-    .await?;
-    let hold_hours = if established {
-        rules.hold_hours_established
-    } else {
-        rules.hold_hours_new
-    };
+    let hold_hours = hold_hours(conn, organization_id).await?;
     let gross = payment.amount();
-    let fee_minor = fee(gross, rules.fee_basis_points);
+    let basis_points = payment
+        .fee_basis_points
+        .map_or(rules.fee_basis_points, i64::from);
+    let fee_minor = fee(gross, basis_points);
     let net = gross - fee_minor;
     let inserted = sqlx::query(
         "INSERT INTO settlement_items (payment_id, organization_id, project_id, environment,
@@ -131,7 +177,7 @@ pub(crate) async fn record_collection(conn: &mut PgConnection, payment: &Payment
     .bind(gross)
     .bind(fee_minor)
     .bind(net)
-    .bind(i32::try_from(rules.fee_basis_points).unwrap_or(0))
+    .bind(i32::try_from(basis_points).unwrap_or(0))
     .bind(i32::try_from(hold_hours).unwrap_or(48))
     .execute(&mut *conn)
     .await?

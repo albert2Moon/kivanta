@@ -164,7 +164,7 @@ async fn ledger_checks(pool: &PgPool, environment: Environment) -> Result<Vec<Ch
     .await?;
     let paid = sum(
         pool,
-        "SELECT COALESCE(SUM(amount_minor), 0)::bigint FROM payouts
+        "SELECT COALESCE(SUM(amount_minor - kivanta_fee_minor), 0)::bigint FROM payouts
           WHERE environment = $1 AND status = 'succeeded'",
         environment,
     )

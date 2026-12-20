@@ -1,8 +1,10 @@
 {
+  "_note": "fee_basis_points applies only to payments created before plan fees (their fee is now set from the organisation's plan when created). The hold is 48 hours until an organisation has 60 days since its first live payment, UGX 10,000,000 settled live and no open risk flag; then 24 hours. Network payout fee tiers are Kivanta's cost, not the customer's price (see payout_fee_bands in billing-plans.json).",
   "fee_basis_points": 100,
   "hold_hours_new": 48,
   "hold_hours_established": 24,
-  "established_after_days": 30,
+  "established_after_days": 60,
+  "established_min_volume_minor": 10000000,
   "minimum_payout_minor": 10000,
   "payout_account_change_delay_hours": 48,
   "scheduled_payout_hour_eat": 9,

@@ -3726,6 +3726,11 @@ export interface components {
                 id: string;
                 /**
                  * Format: int64
+                 * @description Kivanta's payout fee (0 when the plan makes this payout free).
+                 */
+                kivanta_fee_minor: number;
+                /**
+                 * Format: int64
                  * @description The network's transfer fee (MTN's or Airtel's), taken from `amount_minor`.
                  */
                 mtn_fee_minor: number;
@@ -5374,6 +5379,11 @@ export interface components {
             id: string;
             /**
              * Format: int64
+             * @description Kivanta's payout fee (0 when the plan makes this payout free).
+             */
+            kivanta_fee_minor: number;
+            /**
+             * Format: int64
              * @description The network's transfer fee (MTN's or Airtel's), taken from `amount_minor`.
              */
             mtn_fee_minor: number;
@@ -5941,18 +5951,30 @@ export interface components {
              *     Airtel. `null` until known: live Airtel payouts are refused.
              */
             airtel_payout_fee_tiers_live?: components["schemas"]["FeeTier"][] | null;
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description Days since the organisation's first successful live payment.
+             */
             established_after_days: number;
             /**
              * Format: int64
-             * @description Kivanta's fee per collected payment, in basis points (100 = 1%).
+             * @description Settled live volume needed, UGX.
+             */
+            established_min_volume_minor: number;
+            /**
+             * Format: int64
+             * @description Fee for payments created before plan fees, in basis points. Newer
+             *     payments carry their plan's fee from creation.
              */
             fee_basis_points: number;
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description Earned holding period (see [`hold_hours`]).
+             */
             hold_hours_established: number;
             /**
              * Format: int64
-             * @description Hold for payees with less than `established_after_days` of collections.
+             * @description Default holding period.
              */
             hold_hours_new: number;
             /**

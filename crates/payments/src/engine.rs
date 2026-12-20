@@ -170,6 +170,8 @@ pub struct PaymentRow {
     completed_at: Option<DateTime<Utc>>,
     created_at: DateTime<Utc>,
     updated_at: DateTime<Utc>,
+    /// Kivanta's fee, fixed from the plan when the payment was created.
+    pub fee_basis_points: Option<i32>,
 }
 
 impl PaymentRow {
@@ -181,7 +183,7 @@ impl PaymentRow {
 
 pub const COLUMNS: &str = "id, organization_id, project_id, environment, source, branch_id, payment_link_id, request_hash, amount_minor, \
     payer_msisdn, description, provider, status, provider_reference, failure_reason, \
-    dispatch_attempts, expires_at, completed_at, created_at, updated_at";
+    dispatch_attempts, expires_at, completed_at, created_at, updated_at, fee_basis_points";
 
 fn mask(msisdn: &str) -> String {
     let tail = &msisdn[msisdn.len().saturating_sub(3)..];
@@ -325,12 +327,25 @@ pub async fn create_from(
     let request_hash = hasher.finalize().to_vec();
 
     let mut tx = pool.begin().await?;
+    // The plan's collection fee, fixed now: a later plan change never alters it.
+    // Kivanta's own invoices and bundles carry no fee.
+    let fee_basis_points = match origin.source {
+        PaymentSource::Bundle | PaymentSource::Billing => None,
+        _ => Some(
+            i32::try_from(
+                crate::plan_limits::effective(&mut tx, origin.organization_id)
+                    .await?
+                    .collection_fee_bps,
+            )
+            .unwrap_or(0),
+        ),
+    };
     let inserted = sqlx::query_as::<_, PaymentRow>(&format!(
         "INSERT INTO payments (id, organization_id, project_id, environment, credential_id,
             idempotency_key, request_hash, amount_minor, currency, payer_msisdn, description,
-            provider, expires_at, source, branch_id, payment_link_id, created_by)
+            provider, expires_at, source, branch_id, payment_link_id, created_by, fee_basis_points)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'UGX', $9, $10, $11,
-                 now() + make_interval(secs => $12), $13, $14, $15, $16)
+                 now() + make_interval(secs => $12), $13, $14, $15, $16, $17)
          ON CONFLICT DO NOTHING
          RETURNING {COLUMNS}"
     ))
@@ -350,6 +365,7 @@ pub async fn create_from(
     .bind(origin.branch_id)
     .bind(origin.payment_link_id)
     .bind(origin.created_by)
+    .bind(fee_basis_points)
     .fetch_optional(&mut *tx)
     .await?;
 

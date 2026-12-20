@@ -5251,6 +5251,8 @@ async fn settlement_ledger_and_payout_numbers(pool: PgPool) {
     let app = app_with(pool.clone(), fake_providers(&fake));
     let providers = fake_providers(&fake);
     let (dev, dev_org, project) = developer(&app, "dev@example.com", "Acme").await;
+    // Payouts on request and free daily payouts (not on the free plan).
+    subscribe(&pool, &dev_org, "scale").await;
     let (shop, shop_org) = business(&app, "shop@example.com", "Shop").await;
     let (other, _, _) = developer(&app, "other@example.com", "Other").await;
     let key = sandbox_key(&app, &dev, &project).await;
@@ -5293,7 +5295,7 @@ async fn settlement_ledger_and_payout_numbers(pool: PgPool) {
         .await
         .expect("idempotent");
 
-    // Held 48 hours (new payee), 1% fee rounded half up.
+    // Held 48 hours (new payee); the plan's fee (scale 2.5%, starter 3%) rounded half up.
     let dev_settlement = format!("/v1/organizations/{dev_org}/settlement?project_id={project}");
     let (status, body) = call(&app, Method::GET, &dev_settlement, Some(&dev), None).await;
     assert_eq!(status, StatusCode::OK, "{body}");
@@ -5313,7 +5315,7 @@ async fn settlement_ledger_and_payout_numbers(pool: PgPool) {
             bal["available_minor"].as_i64(),
             bal["fees_minor"].as_i64()
         ),
-        (Some(9900), Some(0), Some(100))
+        (Some(9750), Some(0), Some(250))
     );
     assert_eq!(body["data"]["items"][0]["hold_hours"], 48);
     assert_eq!(body["data"]["items"][0]["description"], "Order 1");
@@ -5322,7 +5324,7 @@ async fn settlement_ledger_and_payout_numbers(pool: PgPool) {
     let bal = sandbox(&body);
     assert_eq!(
         (bal["pending_minor"].as_i64(), bal["fees_minor"].as_i64()),
-        (Some(4999), Some(51))
+        (Some(4898), Some(152))
     );
 
     // Payees: developers per project, businesses as one; tenants are isolated.
@@ -5389,7 +5391,7 @@ async fn settlement_ledger_and_payout_numbers(pool: PgPool) {
             bal["pending_minor"].as_i64(),
             bal["available_minor"].as_i64()
         ),
-        (Some(0), Some(9900))
+        (Some(0), Some(9750))
     );
 
     // Payout numbers: MTN or Airtel, active accounts only, owners only.
@@ -5624,6 +5626,8 @@ async fn payouts_reserve_send_and_settle(pool: PgPool) {
         }
     };
     let (dev, dev_org, project) = developer(&app, "dev@example.com", "Acme").await;
+    // Payouts on request and free daily payouts (not on the free plan).
+    subscribe(&pool, &dev_org, "scale").await;
     let (other, _, _) = developer(&app, "other@example.com", "Other").await;
     let control = staff(&app, &pool, "staff@kivanta.test", "platform_super_admin").await;
     let payouts_url = format!("/v1/organizations/{dev_org}/payouts?project_id={project}");
@@ -5961,6 +5965,8 @@ async fn reconciliation_checks_ledger_and_mtn_and_pauses_payouts(pool: PgPool) {
         }
     };
     let (dev, dev_org, project) = developer(&app, "dev@example.com", "Acme").await;
+    // Payouts on request and free daily payouts (not on the free plan).
+    subscribe(&pool, &dev_org, "scale").await;
     let control = staff(&app, &pool, "staff@kivanta.test", "platform_super_admin").await;
     let payouts_url = format!("/v1/organizations/{dev_org}/payouts?project_id={project}");
     call(
@@ -6175,6 +6181,8 @@ async fn control_settles_payouts_under_review(pool: PgPool) {
     let fake = std::sync::Arc::new(FakeProvider::default());
     let app = app_with(pool.clone(), fake_providers(&fake));
     let (dev, dev_org, project) = developer(&app, "dev@example.com", "Acme").await;
+    // Payouts on request and free daily payouts (not on the free plan).
+    subscribe(&pool, &dev_org, "scale").await;
     let control = staff(&app, &pool, "staff@kivanta.test", "platform_super_admin").await;
     call(
         &app,
@@ -7826,6 +7834,8 @@ async fn payouts_to_airtel_numbers(pool: PgPool) {
         }
     };
     let (dev, dev_org, project) = developer(&app, "dev@example.com", "Acme").await;
+    // Payouts on request and free daily payouts (not on the free plan).
+    subscribe(&pool, &dev_org, "scale").await;
     let account_url = format!("/v1/organizations/{dev_org}/payout-account?project_id={project}");
 
     // Neither network: refused before asking anyone.
@@ -8080,6 +8090,8 @@ async fn payouts_sent_to_review_alert_staff(pool: PgPool) {
         }
     };
     let (dev, dev_org, project) = developer(&app, "dev@example.com", "Acme").await;
+    // Payouts on request and free daily payouts (not on the free plan).
+    subscribe(&pool, &dev_org, "scale").await;
     call(
         &app,
         Method::PUT,
@@ -8554,4 +8566,361 @@ async fn plan_windows_retention_and_rate(pool: PgPool) {
         .0;
     }
     assert_eq!(last, StatusCode::TOO_MANY_REQUESTS);
+}
+
+#[sqlx::test(migrator = "kivanta_database::MIGRATOR")]
+async fn plan_fees_on_payments_and_payouts(pool: PgPool) {
+    use kivanta_payments::payouts;
+    use kivanta_projects::Environment;
+
+    let fake = std::sync::Arc::new(FakeProvider::default());
+    let providers = fake_providers(&fake);
+    let app = app_with(pool.clone(), fake_providers(&fake));
+
+    // The collection fee is fixed when the payment is created.
+    let (owner, org) = business(&app, "shop@example.com", "Shop").await;
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri(format!("/v1/organizations/{org}/payments"))
+        .header("authorization", format!("Bearer {owner}"))
+        .header("idempotency-key", "fee-1")
+        .header("content-type", "application/json")
+        .body(Body::from(
+            json!({ "amount_minor": 10_000, "phone": "0772123456", "description": "x" })
+                .to_string(),
+        ))
+        .expect("request");
+    let res = app.clone().oneshot(req).await.expect("response");
+    assert_eq!(res.status(), StatusCode::CREATED);
+    let body: Value =
+        serde_json::from_slice(&res.into_body().collect().await.expect("body").to_bytes())
+            .expect("json");
+    let payment = body["data"]["id"].as_str().expect("id").to_owned();
+    let bps: Option<i32> =
+        sqlx::query_scalar("SELECT fee_basis_points FROM payments WHERE id = $1::uuid")
+            .bind(&payment)
+            .fetch_one(&pool)
+            .await
+            .expect("bps");
+    assert_eq!(bps, Some(300), "starter");
+    // A plan change before the payment settles does not change its fee.
+    subscribe(&pool, &org, "scale").await;
+    fake.outcomes.lock().expect("lock").insert(
+        payment.clone(),
+        kivanta_providers::ProviderOutcome::Successful {
+            provider_reference: "FT".into(),
+        },
+    );
+    sqlx::query("UPDATE payments SET next_check_at = now()")
+        .execute(&pool)
+        .await
+        .expect("due");
+    kivanta_payments::engine::reconcile_due(&pool, &providers, 10)
+        .await
+        .expect("settle");
+    let (item_bps, fee): (i32, i64) = sqlx::query_as(
+        "SELECT fee_basis_points, fee_minor FROM settlement_items WHERE payment_id = $1::uuid",
+    )
+    .bind(&payment)
+    .fetch_one(&pool)
+    .await
+    .expect("item");
+    assert_eq!((item_bps, fee), (300, 300));
+    let ledger_fee: i64 = sqlx::query_scalar(
+        "SELECT amount_minor FROM ledger_entries WHERE payment_id = $1::uuid AND account = 'kivanta_fees'",
+    )
+    .bind(&payment)
+    .fetch_one(&pool)
+    .await
+    .expect("ledger");
+    assert_eq!(
+        ledger_fee, 300,
+        "the ledger entry carries the fee fixed at creation"
+    );
+
+    // Payouts: Kivanta's fee by band and plan.
+    let mtn = std::sync::Arc::new(FakePayouts::default());
+    let adapter = {
+        let mtn = mtn.clone();
+        move |e: Environment, _: kivanta_providers::ProviderId| {
+            (e == Environment::Sandbox)
+                .then(|| mtn.clone() as std::sync::Arc<dyn kivanta_providers::PayoutProvider>)
+        }
+    };
+    let (dev, dev_org, project) = developer(&app, "dev@example.com", "Acme").await;
+    call(
+        &app,
+        Method::PUT,
+        &format!("/v1/organizations/{dev_org}/payout-account?project_id={project}"),
+        Some(&dev),
+        Some(json!({ "phone": "0772123456" })),
+    )
+    .await;
+    let payouts_url = format!("/v1/organizations/{dev_org}/payouts?project_id={project}");
+    let latest = || async {
+        sqlx::query_as::<_, (String, i64, i64, String)>(
+            "SELECT id::text, amount_minor, kivanta_fee_minor, trigger FROM payouts
+              WHERE organization_id = $1::uuid ORDER BY created_at DESC LIMIT 1",
+        )
+        .bind(&dev_org)
+        .fetch_one(&pool)
+        .await
+        .expect("payout")
+    };
+    let pay_out = |id: String| {
+        let (pool, mtn, adapter) = (pool.clone(), mtn.clone(), adapter.clone());
+        async move {
+            payouts::process(&pool, &adapter).await.expect("send");
+            mtn.outcomes.lock().expect("lock").insert(
+                id,
+                kivanta_providers::ProviderOutcome::Successful {
+                    provider_reference: "MTN".into(),
+                },
+            );
+            sqlx::query("UPDATE payouts SET next_attempt_at = now()")
+                .execute(&pool)
+                .await
+                .expect("due");
+            assert_eq!(
+                payouts::process(&pool, &adapter)
+                    .await
+                    .expect("confirm")
+                    .succeeded,
+                1
+            );
+        }
+    };
+    let today = kivanta_payments::billing::kampala_today();
+    let at10 = |days: i64| {
+        (today + chrono::Duration::days(days))
+            .and_hms_opt(7, 0, 0)
+            .expect("time")
+            .and_utc()
+    };
+
+    // Starter: the daily payout is charged (UGX 100,000 is in the 1,500 band).
+    seed_available(&pool, &dev_org, Some(&project), 100_000).await;
+    assert_eq!(
+        payouts::schedule_due(&pool, at10(0))
+            .await
+            .expect("schedule"),
+        1
+    );
+    let (id, amount, kfee, trigger) = latest().await;
+    assert_eq!(
+        (amount, kfee, trigger.as_str()),
+        (100_000, 1_500, "scheduled")
+    );
+    pay_out(id.clone()).await;
+    let (paid_out, kivanta): (i64, i64) = sqlx::query_as(
+        "SELECT COALESCE(SUM(amount_minor) FILTER (WHERE account = 'payee_paid_out'), 0)::bigint,
+                COALESCE(SUM(amount_minor) FILTER (WHERE account = 'kivanta_fees' AND kind = 'payout_fee'), 0)::bigint
+           FROM ledger_entries WHERE payout_id = $1::uuid",
+    )
+    .bind(&id)
+    .fetch_one(&pool)
+    .await
+    .expect("ledger");
+    assert_eq!((paid_out, kivanta), (98_500, 1_500));
+    // Starter cannot ask for a payout.
+    seed_available(&pool, &dev_org, Some(&project), 50_000).await;
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        &payouts_url,
+        Some(&dev),
+        Some(json!({ "environment": "sandbox" })),
+    )
+    .await;
+    assert_eq!(plan_limit(status, &body)["limit"], "payout_on_request");
+
+    // Growth: daily payout free; on request charged (UGX 50,000: 1,000 band).
+    subscribe(&pool, &dev_org, "growth").await;
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        &payouts_url,
+        Some(&dev),
+        Some(json!({ "environment": "sandbox" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    assert_eq!(body["data"]["kivanta_fee_minor"], 1_000);
+    assert_eq!(body["data"]["sent_minor"], 49_000);
+    pay_out(body["data"]["id"].as_str().expect("id").to_owned()).await;
+    seed_available(&pool, &dev_org, Some(&project), 600_000).await;
+    assert_eq!(
+        payouts::schedule_due(&pool, at10(1))
+            .await
+            .expect("schedule"),
+        1
+    );
+    let (id, amount, kfee, _) = latest().await;
+    assert_eq!((amount, kfee), (600_000, 0), "growth: free daily payout");
+    pay_out(id).await;
+
+    // Scale: the first 2 payouts on request each day are free, then the fee.
+    subscribe(&pool, &dev_org, "scale").await;
+    sqlx::query("UPDATE payouts SET created_at = created_at - interval '2 days' WHERE trigger = 'requested'")
+        .execute(&pool)
+        .await
+        .expect("yesterday");
+    for expected in [0, 0, 2_500] {
+        seed_available(&pool, &dev_org, Some(&project), 700_000).await;
+        let (status, body) = call(
+            &app,
+            Method::POST,
+            &payouts_url,
+            Some(&dev),
+            Some(json!({ "environment": "sandbox" })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        assert_eq!(body["data"]["kivanta_fee_minor"], expected, "{body}");
+        pay_out(body["data"]["id"].as_str().expect("id").to_owned()).await;
+    }
+
+    // A refused payout returns everything, fee included.
+    seed_available(&pool, &dev_org, Some(&project), 30_000).await;
+    let (_, body) = call(
+        &app,
+        Method::POST,
+        &payouts_url,
+        Some(&dev),
+        Some(json!({ "environment": "sandbox" })),
+    )
+    .await;
+    let failed = body["data"]["id"].as_str().expect("id").to_owned();
+    assert_eq!(body["data"]["kivanta_fee_minor"], 1_000);
+    payouts::process(&pool, &adapter).await.expect("send");
+    mtn.outcomes.lock().expect("lock").insert(
+        failed.clone(),
+        kivanta_providers::ProviderOutcome::Failed {
+            reason: "NO".into(),
+        },
+    );
+    sqlx::query("UPDATE payouts SET next_attempt_at = now()")
+        .execute(&pool)
+        .await
+        .expect("due");
+    payouts::process(&pool, &adapter).await.expect("fail");
+    let fee_kept: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM ledger_entries WHERE payout_id = $1::uuid AND kind = 'payout_fee'",
+    )
+    .bind(&failed)
+    .fetch_one(&pool)
+    .await
+    .expect("count");
+    assert_eq!(fee_kept, 0);
+    let run = kivanta_payments::reconciliation::run(
+        &pool,
+        Environment::Sandbox,
+        chrono::Utc::now() + chrono::Duration::days(1),
+        &kivanta_payments::reconciliation::Networks::default(),
+        None,
+    )
+    .await
+    .expect("run");
+    let paid = run
+        .checks
+        .iter()
+        .find(|c| c.key == "paid_out_matches")
+        .expect("check");
+    assert_eq!(
+        paid.outcome,
+        kivanta_payments::reconciliation::CheckOutcome::Passed,
+        "{:?}",
+        paid.detail
+    );
+}
+
+#[sqlx::test(migrator = "kivanta_database::MIGRATOR")]
+async fn holding_period_is_earned_and_lost(pool: PgPool) {
+    use kivanta_payments::settlement::hold_status;
+    let fake = std::sync::Arc::new(FakeProvider::default());
+    let providers = fake_providers(&fake);
+    let app = app_with(pool.clone(), fake_providers(&fake));
+    let (owner, org) = business(&app, "shop@example.com", "Shop").await;
+    let org_id: uuid::Uuid = org.parse().expect("org");
+    let hold = || async {
+        hold_status(&mut pool.acquire().await.expect("conn"), org_id)
+            .await
+            .expect("hold")
+    };
+    assert_eq!(hold().await.hold_hours, 48, "default");
+
+    // One settled payment, then made to look live, old and large.
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri(format!("/v1/organizations/{org}/payments"))
+        .header("authorization", format!("Bearer {owner}"))
+        .header("idempotency-key", "h-1")
+        .header("content-type", "application/json")
+        .body(Body::from(
+            json!({ "amount_minor": 10_000, "phone": "0772123456", "description": "x" })
+                .to_string(),
+        ))
+        .expect("request");
+    let res = app.clone().oneshot(req).await.expect("response");
+    let body: Value =
+        serde_json::from_slice(&res.into_body().collect().await.expect("body").to_bytes())
+            .expect("json");
+    let payment = body["data"]["id"].as_str().expect("id").to_owned();
+    fake.outcomes.lock().expect("lock").insert(
+        payment.clone(),
+        kivanta_providers::ProviderOutcome::Successful {
+            provider_reference: "FT".into(),
+        },
+    );
+    sqlx::query("UPDATE payments SET next_check_at = now()")
+        .execute(&pool)
+        .await
+        .expect("due");
+    kivanta_payments::engine::reconcile_due(&pool, &providers, 10)
+        .await
+        .expect("settle");
+    let age = |days: i64, gross: i64| {
+        let pool = pool.clone();
+        async move {
+            sqlx::query("UPDATE payments SET environment = 'live', completed_at = now() - make_interval(days => $1::int)")
+                .bind(days as i32)
+                .execute(&pool)
+                .await
+                .expect("age");
+            sqlx::query("UPDATE settlement_items SET environment = 'live', gross_minor = $1, fee_minor = 0, net_minor = $1")
+                .bind(gross)
+                .execute(&pool)
+                .await
+                .expect("volume");
+        }
+    };
+    age(59, 10_000_000).await;
+    assert_eq!(hold().await.hold_hours, 48, "not 60 days yet");
+    age(60, 9_999_999).await;
+    assert_eq!(hold().await.hold_hours, 48, "not enough volume");
+    age(60, 10_000_000).await;
+    let earned = hold().await;
+    assert_eq!((earned.hold_hours, earned.days_live), (24, Some(60)));
+
+    // A risk flag opening drops it back at once; dismissing it restores it.
+    sqlx::query(
+        "INSERT INTO risk_flags (id, rule, dedupe_key, organization_id, environment, summary)
+         VALUES (gen_random_uuid(), 'volume_spike', 'k', $1, 'live', 'x')",
+    )
+    .bind(org_id)
+    .execute(&pool)
+    .await
+    .expect("flag");
+    assert_eq!(hold().await.hold_hours, 48);
+    sqlx::query("UPDATE risk_flags SET status = 'dismissed', reviewed_at = now()")
+        .execute(&pool)
+        .await
+        .expect("dismiss");
+    assert_eq!(hold().await.hold_hours, 24);
+
+    // The plan has nothing to do with it.
+    subscribe(&pool, &org, "scale").await;
+    assert_eq!(hold().await.hold_hours, 24);
+    subscribe(&pool, &org, "starter").await;
+    assert_eq!(hold().await.hold_hours, 24);
 }

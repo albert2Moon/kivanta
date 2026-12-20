@@ -13511,6 +13511,7 @@
               "provider",
               "amount_minor",
               "mtn_fee_minor",
+              "kivanta_fee_minor",
               "sent_minor",
               "trigger",
               "status",
@@ -13548,6 +13549,11 @@
               "id": {
                 "type": "string",
                 "format": "uuid"
+              },
+              "kivanta_fee_minor": {
+                "type": "integer",
+                "format": "int64",
+                "description": "Kivanta's payout fee (0 when the plan makes this payout free)."
               },
               "mtn_fee_minor": {
                 "type": "integer",
@@ -18744,6 +18750,7 @@
           "provider",
           "amount_minor",
           "mtn_fee_minor",
+          "kivanta_fee_minor",
           "sent_minor",
           "trigger",
           "status",
@@ -18781,6 +18788,11 @@
           "id": {
             "type": "string",
             "format": "uuid"
+          },
+          "kivanta_fee_minor": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Kivanta's payout fee (0 when the plan makes this payout free)."
           },
           "mtn_fee_minor": {
             "type": "integer",
@@ -20454,6 +20466,7 @@
           "hold_hours_new",
           "hold_hours_established",
           "established_after_days",
+          "established_min_volume_minor",
           "minimum_payout_minor",
           "payout_account_change_delay_hours",
           "scheduled_payout_hour_eat"
@@ -20471,21 +20484,28 @@
           },
           "established_after_days": {
             "type": "integer",
-            "format": "int64"
+            "format": "int64",
+            "description": "Days since the organisation's first successful live payment."
+          },
+          "established_min_volume_minor": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Settled live volume needed, UGX."
           },
           "fee_basis_points": {
             "type": "integer",
             "format": "int64",
-            "description": "Kivanta's fee per collected payment, in basis points (100 = 1%)."
+            "description": "Fee for payments created before plan fees, in basis points. Newer\npayments carry their plan's fee from creation."
           },
           "hold_hours_established": {
             "type": "integer",
-            "format": "int64"
+            "format": "int64",
+            "description": "Earned holding period (see [`hold_hours`])."
           },
           "hold_hours_new": {
             "type": "integer",
             "format": "int64",
-            "description": "Hold for payees with less than `established_after_days` of collections."
+            "description": "Default holding period."
           },
           "minimum_payout_minor": {
             "type": "integer",

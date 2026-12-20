@@ -274,6 +274,12 @@ function Payouts({
         cell: ({ row }) => <Amount value={row.original.mtn_fee_minor} />,
       },
       {
+        accessorKey: "kivanta_fee_minor",
+        header: "Kivanta fee",
+        meta: { numeric: true },
+        cell: ({ row }) => <Amount value={row.original.kivanta_fee_minor} />,
+      },
+      {
         accessorKey: "sent_minor",
         header: "Sent",
         meta: { numeric: true },

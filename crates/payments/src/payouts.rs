@@ -75,6 +75,8 @@ pub struct Payout {
     pub amount_minor: i64,
     /// The network's transfer fee (MTN's or Airtel's), taken from `amount_minor`.
     pub mtn_fee_minor: i64,
+    /// Kivanta's payout fee (0 when the plan makes this payout free).
+    pub kivanta_fee_minor: i64,
     /// What arrives on the payout number.
     pub sent_minor: i64,
     pub trigger: PayoutTrigger,
@@ -87,7 +89,7 @@ pub struct Payout {
 }
 
 const COLUMNS: &str = "id, project_id, environment, '256*******' || right(msisdn, 3) AS number,
-    account_name, provider, amount_minor, mtn_fee_minor, sent_minor, trigger, status,
+    account_name, provider, amount_minor, mtn_fee_minor, kivanta_fee_minor, sent_minor, trigger, status,
     provider_reference, failure_reason, created_at, completed_at";
 
 #[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
@@ -289,6 +291,44 @@ async fn shift(
     .await
 }
 
+/// Kivanta's fee on a payout, by the plan: the daily payout is free with
+/// `free_daily_payout`; payouts on request need `payout_on_request` and the
+/// first `free_payouts_on_request_per_day` (Kampala day) are free. Otherwise
+/// the amount's band in `payout_fee_bands`.
+async fn kivanta_fee(
+    conn: &mut PgConnection,
+    organization_id: Uuid,
+    amount: i64,
+    on_request: bool,
+) -> Result<i64> {
+    use crate::plan_limits::{self, Feature, Limit};
+    let plan = plan_limits::effective(conn, organization_id).await?;
+    if !on_request {
+        return Ok(if plan.has(Feature::FreeDailyPayout) {
+            0
+        } else {
+            plan_limits::payout_fee(amount)
+        });
+    }
+    plan_limits::require_feature(conn, organization_id, Feature::PayoutOnRequest).await?;
+    let free = plan
+        .limit(Limit::FreePayoutsOnRequestPerDay)
+        .unwrap_or(i64::MAX);
+    let today: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM payouts
+          WHERE organization_id = $1 AND trigger = 'requested' AND status <> 'failed'
+            AND (created_at AT TIME ZONE 'Africa/Kampala')::date = (now() AT TIME ZONE 'Africa/Kampala')::date",
+    )
+    .bind(organization_id)
+    .fetch_one(&mut *conn)
+    .await?;
+    Ok(if today < free {
+        0
+    } else {
+        plan_limits::payout_fee(amount)
+    })
+}
+
 /// Creates a payout and reserves its money. `amount` is the whole available
 /// balance when `None`.
 async fn create(
@@ -351,18 +391,19 @@ async fn create(
         ));
     }
     let fee = transfer_fee(environment, provider, amount)?;
-    if fee >= amount {
+    let kivanta_fee = kivanta_fee(conn, organization_id, amount, requested_by.is_some()).await?;
+    if fee + kivanta_fee >= amount {
         return Err(Error::validation(
             "amount_minor",
-            "is too small to cover the network's payout fee",
+            "is too small to cover the payout fees",
         ));
     }
     let id = Uuid::new_v4();
     sqlx::query(
         "INSERT INTO payouts (id, organization_id, project_id, environment, payout_account_id,
                 msisdn, account_name, amount_minor, mtn_fee_minor, sent_minor, trigger, requested_by,
-                provider)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)",
+                provider, kivanta_fee_minor)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)",
     )
     .bind(id)
     .bind(organization_id)
@@ -373,7 +414,7 @@ async fn create(
     .bind(&account_name)
     .bind(amount)
     .bind(fee)
-    .bind(amount - fee)
+    .bind(amount - fee - kivanta_fee)
     .bind(if requested_by.is_some() {
         PayoutTrigger::Requested
     } else {
@@ -381,6 +422,7 @@ async fn create(
     })
     .bind(requested_by.map(|(user, _)| user))
     .bind(provider)
+    .bind(kivanta_fee)
     .execute(&mut *conn)
     .await?;
     shift(
@@ -408,6 +450,7 @@ async fn create(
             "environment": environment,
             "amount_minor": amount,
             "mtn_fee_minor": fee,
+            "kivanta_fee_minor": kivanta_fee,
             "provider": provider,
         })),
     )
@@ -591,11 +634,11 @@ async fn finish(
     by: Option<(Uuid, &RequestContext)>,
 ) -> Result<bool> {
     let mut tx = pool.begin().await?;
-    let row: Option<(Uuid, Option<Uuid>, Environment, i64)> = sqlx::query_as(
+    let row: Option<(Uuid, Option<Uuid>, Environment, i64, i64)> = sqlx::query_as(
         "UPDATE payouts SET status = $2, provider_reference = COALESCE($3, provider_reference),
                 failure_reason = $4, completed_at = CASE WHEN $2 = 'review' THEN NULL ELSE now() END
           WHERE id = $1 AND status IN ('queued', 'submitted', 'review') AND status <> $2
-          RETURNING organization_id, project_id, environment, amount_minor",
+          RETURNING organization_id, project_id, environment, amount_minor, kivanta_fee_minor",
     )
     .bind(id)
     .bind(status)
@@ -603,9 +646,41 @@ async fn finish(
     .bind(reason)
     .fetch_optional(&mut *tx)
     .await?;
-    let Some((organization_id, project_id, environment, amount)) = row else {
+    let Some((organization_id, project_id, environment, amount, kivanta_fee)) = row else {
         return Ok(false);
     };
+    // Paid: Kivanta's fee is earned. Refused: everything goes back.
+    let (amount, kivanta_fee) = if status == PayoutStatus::Succeeded {
+        (amount - kivanta_fee, kivanta_fee)
+    } else {
+        (amount, 0)
+    };
+    if kivanta_fee > 0 {
+        let transfer = Uuid::now_v7();
+        post(
+            &mut tx,
+            transfer,
+            environment,
+            "payee_in_payout",
+            organization_id,
+            project_id,
+            -kivanta_fee,
+            "payout_fee",
+            id,
+        )
+        .await?;
+        sqlx::query(
+            "INSERT INTO ledger_entries (id, transfer_id, environment, account, amount_minor, kind, payout_id)
+             VALUES ($1, $2, $3, 'kivanta_fees', $4, 'payout_fee', $5)",
+        )
+        .bind(Uuid::now_v7())
+        .bind(transfer)
+        .bind(environment)
+        .bind(kivanta_fee)
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    }
     let (to, kind, action) = match status {
         PayoutStatus::Succeeded => ("payee_paid_out", "payout_paid", actions::PAYOUT_SUCCEEDED),
         PayoutStatus::Failed => ("payee_available", "payout_returned", actions::PAYOUT_FAILED),
