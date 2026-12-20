@@ -260,7 +260,7 @@ function MoneyAndQuestions() {
         <>
           Free to start, with a small fee on each payment you receive. Paid plans lower the fee and
           add more branches and team members.{" "}
-          <a className="text-primary underline-offset-4 hover:underline" href="/pricing">
+          <a className="text-primary underline underline-offset-4" href="/pricing">
             See pricing
           </a>
           .
@@ -339,11 +339,11 @@ function Trust() {
             <dt className="text-ui font-medium">The rules</dt>
             <dd className="mt-1 text-body text-muted-foreground">
               How payments, holds and payouts work is set out in our{" "}
-              <a className="text-primary underline-offset-4 hover:underline" href="/terms">
+              <a className="text-primary underline underline-offset-4" href="/terms">
                 terms
               </a>{" "}
               and{" "}
-              <a className="text-primary underline-offset-4 hover:underline" href="/privacy">
+              <a className="text-primary underline underline-offset-4" href="/privacy">
                 privacy notice
               </a>
               .

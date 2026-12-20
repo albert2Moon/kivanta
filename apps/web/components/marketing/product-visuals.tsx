@@ -41,6 +41,8 @@ export function PhoneFrame({
           style={{ zoom: scale, width: 420, height: 820 }}
           className="pointer-events-none select-none"
           aria-hidden
+          // The real checkout's buttons and links are inside: keep them out of the tab order.
+          inert
         >
           {children}
         </div>
