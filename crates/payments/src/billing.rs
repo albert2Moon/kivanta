@@ -3,14 +3,20 @@
 //! - Plans, prices, limits and fees come from `config/billing-plans.json`
 //!   (see [`crate::plan_limits`]). Every organisation has one plan; the default
 //!   plan is free and never invoiced.
-//! - An upgrade applies at once: a month already invoiced gets the difference
-//!   for its remaining days on the next invoice. A downgrade (or cancelling)
-//!   applies on the 1st of next month; nothing is deleted.
+//! - An upgrade by a verified organisation is paid first: it gets an
+//!   `upgrade` invoice for the rest of the month (the full new price, or the
+//!   difference if the month was already billed) and the plan changes in the
+//!   same transaction in which the provider confirms that payment. Unpaid, it
+//!   changes nothing, never puts live payments on hold, and lapses at the end
+//!   of the month. Unverified organisations and staff changes switch at once.
+//!   A downgrade (or cancelling) applies on the 1st of next month; nothing is
+//!   deleted.
 //! - Only verified organisations (live) are invoiced; test mode is free.
 //! - One invoice per calendar month in Kampala time, issued by the worker on
 //!   the first run of the month and due 7 days later. The first invoice after
 //!   choosing a plan covers only the days left in that month.
-//! - An invoice is paid with mobile money through the payment engine (source
+//! - An invoice is paid with MTN Mobile Money or Airtel Money (the network
+//!   follows the number) through the payment engine (source
 //!   `billing`) and marked paid in the same transaction in which the provider
 //!   confirms the payment. One payment attempt at a time per invoice.
 
@@ -99,6 +105,10 @@ pub struct BillingInvoice {
     pub due_date: NaiveDate,
     /// `open`, `paid` or `void`.
     pub status: String,
+    /// `monthly`, or `upgrade` (pays for a plan change that waits for it).
+    pub kind: String,
+    /// For an upgrade invoice: the plan that starts when it is paid.
+    pub upgrade_to: Option<String>,
     /// Open and past its due date.
     pub overdue: bool,
     /// The latest payment attempt, if any.
@@ -111,6 +121,7 @@ pub struct BillingInvoice {
 
 const INVOICE_SELECT: &str = "SELECT i.id, i.organization_id, i.number, i.plan_code, i.plan_name,
         i.period_start, i.period_end, i.amount_minor, i.currency, i.due_date, i.status,
+        i.kind, i.upgrade_to,
         (i.status = 'open' AND i.due_date < (now() AT TIME ZONE 'Africa/Kampala')::date) AS overdue,
         lp.id AS payment_id, lp.status AS payment_status, i.paid_at, i.void_reason, i.created_at
    FROM billing_invoices i
@@ -129,6 +140,8 @@ pub struct BillingOverview {
     /// False until the organisation is verified: nothing is invoiced before.
     pub billed: bool,
     pub invoices: Vec<BillingInvoice>,
+    /// An upgrade waiting for its payment, if any.
+    pub pending_upgrade: Option<BillingInvoice>,
     /// Set while live payments are paused for an invoice more than
     /// `hold_after_days` overdue.
     pub hold: Option<crate::overdue::BillingHold>,
@@ -155,15 +168,20 @@ pub async fn overview(pool: &PgPool, access: &MembershipAccess) -> Result<Billin
     .bind(access.organization_id)
     .fetch_optional(pool)
     .await?;
-    let invoices = sqlx::query_as(&format!(
+    let invoices: Vec<BillingInvoice> = sqlx::query_as(&format!(
         "{INVOICE_SELECT} WHERE i.organization_id = $1 ORDER BY i.period_start DESC LIMIT 60"
     ))
     .bind(access.organization_id)
     .fetch_all(pool)
     .await?;
+    let pending_upgrade = invoices
+        .iter()
+        .find(|i: &&BillingInvoice| i.kind == "upgrade" && i.status == "open")
+        .cloned();
     let mut conn = pool.acquire().await?;
     Ok(BillingOverview {
         plans: plans(),
+        pending_upgrade,
         subscription,
         plan: crate::plan_limits::effective(&mut conn, access.organization_id).await?,
         usage: crate::plan_limits::usage(&mut conn, access.organization_id).await?,
@@ -217,21 +235,86 @@ async fn record_change(
     Ok(())
 }
 
-/// Moves an organisation to `to`. A dearer plan applies at once; a cheaper one
-/// on the 1st of next month. Used by owners (self-serve plans) and staff (any).
+/// What choosing a plan does now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, utoipa::ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum PlanChange {
+    /// Already on this plan (choosing it cancels a waiting downgrade).
+    Current,
+    /// Switches straight away, with nothing to pay now.
+    Now,
+    /// Starts once the upgrade invoice is paid.
+    AfterPayment,
+    /// A cheaper plan: from the 1st of next month.
+    NextMonth,
+}
+
+/// The month counts as billed if it has a monthly invoice (any state) or a paid
+/// upgrade invoice, which covered the rest of it.
+const MONTH_BILLED: &str = "(kind = 'monthly' OR (kind = 'upgrade' AND status = 'paid'))";
+
+async fn month_billed(
+    conn: &mut PgConnection,
+    organization_id: Uuid,
+    today: NaiveDate,
+    include_void: bool,
+) -> Result<bool> {
+    let (start, end) = month_bounds(today);
+    let void = if include_void {
+        ""
+    } else {
+        " AND status <> 'void'"
+    };
+    Ok(sqlx::query_scalar(&format!(
+        "SELECT EXISTS (SELECT 1 FROM billing_invoices WHERE organization_id = $1
+                         AND period_start BETWEEN $2 AND $3 AND {MONTH_BILLED}{void})"
+    ))
+    .bind(organization_id)
+    .bind(start)
+    .bind(end)
+    .fetch_one(&mut *conn)
+    .await?)
+}
+
+/// What an upgrade costs now: the rest of the month at the new price, or only
+/// the difference when the month was already billed at the old one.
+async fn upgrade_due_now(
+    conn: &mut PgConnection,
+    organization_id: Uuid,
+    old_price: i64,
+    new_price: i64,
+    today: NaiveDate,
+) -> Result<i64> {
+    Ok(
+        if month_billed(conn, organization_id, today, false).await? {
+            prorate(new_price - old_price, today)
+        } else {
+            prorate(new_price, today)
+        },
+    )
+}
+
+/// Moves an organisation to `to`. A cheaper plan applies on the 1st of next
+/// month. A dearer one applies at once, unless `pay_first` and the
+/// organisation is verified: then it waits for its upgrade invoice to be paid.
+/// Owners choose with `pay_first`; staff changes apply at once.
 pub async fn change_plan(
     conn: &mut PgConnection,
     organization_id: Uuid,
     to: &Plan,
     by: Option<(Uuid, &RequestContext)>,
     today: NaiveDate,
-) -> Result<()> {
+    pay_first: bool,
+) -> Result<PlanChange> {
     let mut current = crate::plan_limits::effective(conn, organization_id).await?;
     // The monthly price compared is the plan's own, without add-ons.
     let old_price = plan(&current.plan_code)
         .and_then(|p| p.monthly_amount_minor)
         .unwrap_or(current.monthly_amount_minor);
     let new_price = to.monthly_amount_minor.unwrap_or(old_price);
+    // Any new choice replaces an upgrade still waiting for payment.
+    let replaced =
+        void_open_upgrade(conn, organization_id, "replaced by a new plan choice").await?;
     if to.code == current.plan_code {
         // Choosing the current plan again cancels a waiting downgrade.
         if current.pending_plan_code.take().is_some() {
@@ -254,7 +337,12 @@ pub async fn change_plan(
                 .await?;
             }
         }
-        return Ok(());
+        if replaced {
+            // Its month was held back for the upgrade: bill it as usual now.
+            let started = started_on(conn, organization_id).await?;
+            issue_for(conn, organization_id, today, started).await?;
+        }
+        return Ok(PlanChange::Current);
     }
     if new_price < old_price {
         let from = next_month(today);
@@ -281,9 +369,139 @@ pub async fn change_plan(
         .target("organization", organization_id)
         .metadata(json!({ "from": current.plan_code, "plan": to.code, "applies_from": from }));
         kivanta_audit::record(&mut *conn, &event).await?;
-        return Ok(());
+        if replaced {
+            let started = started_on(conn, organization_id).await?;
+            issue_for(conn, organization_id, today, started).await?;
+        }
+        return Ok(PlanChange::NextMonth);
     }
-    // Same price or dearer: at once.
+    if pay_first && new_price > old_price && is_live(conn, organization_id).await? {
+        let due = upgrade_due_now(conn, organization_id, old_price, new_price, today).await?;
+        if due > 0 {
+            start_upgrade(
+                conn,
+                organization_id,
+                &current.plan_code,
+                to,
+                due,
+                by,
+                today,
+            )
+            .await?;
+            return Ok(PlanChange::AfterPayment);
+        }
+    }
+    switch_now(
+        conn,
+        organization_id,
+        &current.plan_code,
+        old_price,
+        new_price,
+        to,
+        by,
+        today,
+        true,
+    )
+    .await?;
+    Ok(PlanChange::Now)
+}
+
+/// Creates the invoice an upgrade waits for, replacing any earlier one.
+async fn start_upgrade(
+    conn: &mut PgConnection,
+    organization_id: Uuid,
+    from_code: &str,
+    to: &Plan,
+    amount: i64,
+    by: Option<(Uuid, &RequestContext)>,
+    today: NaiveDate,
+) -> Result<()> {
+    void_open_upgrade(conn, organization_id, "replaced by a new plan choice").await?;
+    let (_, end) = month_bounds(today);
+    let id = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO billing_invoices (id, organization_id, plan_code, plan_name, period_start,
+                                       period_end, amount_minor, due_date, kind, upgrade_to)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'upgrade', $3)",
+    )
+    .bind(id)
+    .bind(organization_id)
+    .bind(&to.code)
+    .bind(&to.name)
+    .bind(today)
+    .bind(end)
+    .bind(amount)
+    .bind(end)
+    .execute(&mut *conn)
+    .await?;
+    sqlx::query(
+        "INSERT INTO billing_invoice_lines (id, invoice_id, kind, description, amount_minor, position)
+         VALUES ($1, $2, 'plan', $3, $4, 0)",
+    )
+    .bind(Uuid::now_v7())
+    .bind(id)
+    .bind(format!(
+        "{} plan from {} to {}",
+        to.name,
+        today.format("%-d %b"),
+        end.format("%-d %b %Y")
+    ))
+    .bind(amount)
+    .execute(&mut *conn)
+    .await?;
+    let event = match by {
+        Some((user, ctx)) => AuditEvent::by_user(user, actions::BILLING_PLAN_CHOSEN).context(ctx),
+        None => AuditEvent::by_system(actions::BILLING_PLAN_CHOSEN),
+    }
+    .organization(organization_id)
+    .target("organization", organization_id)
+    .metadata(json!({ "from": from_code, "plan": to.code, "awaiting_payment": id, "amount_minor": amount }));
+    kivanta_audit::record(&mut *conn, &event).await?;
+    Ok(())
+}
+
+async fn started_on(conn: &mut PgConnection, organization_id: Uuid) -> Result<NaiveDate> {
+    Ok(sqlx::query_scalar(
+        "SELECT (started_at AT TIME ZONE 'Africa/Kampala')::date FROM subscriptions WHERE organization_id = $1",
+    )
+    .bind(organization_id)
+    .fetch_optional(&mut *conn)
+    .await?
+    .unwrap_or_else(kampala_today))
+}
+
+/// Voids an upgrade still waiting for payment. Returns whether there was one.
+async fn void_open_upgrade(
+    conn: &mut PgConnection,
+    organization_id: Uuid,
+    reason: &str,
+) -> Result<bool> {
+    let done = sqlx::query(
+        "UPDATE billing_invoices SET status = 'void', voided_at = now(), void_reason = $2
+          WHERE organization_id = $1 AND kind = 'upgrade' AND status = 'open'",
+    )
+    .bind(organization_id)
+    .bind(reason)
+    .execute(&mut *conn)
+    .await?;
+    Ok(done.rows_affected() > 0)
+}
+
+/// Switches plan straight away. With `bill`, a verified organisation's month
+/// is billed for the change (difference on the next invoice, or this month's
+/// invoice issued now); without it, the change was already paid for.
+#[allow(clippy::too_many_arguments)]
+async fn switch_now(
+    conn: &mut PgConnection,
+    organization_id: Uuid,
+    from_code: &str,
+    old_price: i64,
+    new_price: i64,
+    to: &Plan,
+    by: Option<(Uuid, &RequestContext)>,
+    today: NaiveDate,
+    bill: bool,
+) -> Result<()> {
     let from_free = old_price == 0;
     sqlx::query(
         "INSERT INTO subscriptions (organization_id, plan_code, updated_by) VALUES ($1, $2, $3)
@@ -301,23 +519,18 @@ pub async fn change_plan(
     record_change(
         conn,
         organization_id,
-        &current.plan_code,
+        from_code,
         &to.code,
         by,
         actions::BILLING_PLAN_CHOSEN,
         json!({}),
     )
     .await?;
-    let (start, end) = month_bounds(today);
-    let invoiced: bool = sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM billing_invoices WHERE organization_id = $1
-                         AND period_start BETWEEN $2 AND $3 AND status <> 'void')",
-    )
-    .bind(organization_id)
-    .bind(start)
-    .bind(end)
-    .fetch_one(&mut *conn)
-    .await?;
+    if !bill {
+        return Ok(());
+    }
+    let (_, end) = month_bounds(today);
+    let invoiced = month_billed(conn, organization_id, today, false).await?;
     if invoiced && new_price > old_price {
         // This month was billed at the old price: the difference for the days
         // left goes on the next invoice.
@@ -370,6 +583,90 @@ pub async fn choose_plan(
         plan,
         Some((access.user_id, ctx)),
         kampala_today(),
+        true,
+    )
+    .await?;
+    tx.commit().await?;
+    overview(pool, access).await
+}
+
+/// What choosing `plan` would do, before the owner confirms.
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+pub struct PlanQuote {
+    pub plan: String,
+    pub plan_name: String,
+    pub applies: PlanChange,
+    /// Paid now, through an upgrade invoice (0 when nothing is due now).
+    pub due_now_minor: i64,
+    pub monthly_amount_minor: Option<i64>,
+    /// When the plan starts, if not now.
+    pub starts_on: Option<NaiveDate>,
+    /// Unverified organisations are not billed until verified.
+    pub billed: bool,
+}
+
+pub async fn quote(pool: &PgPool, access: &MembershipAccess, code: &str) -> Result<PlanQuote> {
+    access.require(Permission::BillingRead)?;
+    let to = plan(code)
+        .filter(|p| !p.staff_only)
+        .ok_or_else(|| Error::validation("plan", "choose one of the plans on offer"))?;
+    let mut conn = pool.acquire().await?;
+    let org = access.organization_id;
+    let today = kampala_today();
+    let current = crate::plan_limits::effective(&mut conn, org).await?;
+    let old_price = plan(&current.plan_code)
+        .and_then(|p| p.monthly_amount_minor)
+        .unwrap_or(current.monthly_amount_minor);
+    let new_price = to.monthly_amount_minor.unwrap_or(old_price);
+    let billed = is_live(&mut conn, org).await?;
+    let (applies, due_now_minor, starts_on) = if to.code == current.plan_code {
+        (PlanChange::Current, 0, None)
+    } else if new_price < old_price {
+        (PlanChange::NextMonth, 0, Some(next_month(today)))
+    } else if billed && new_price > old_price {
+        let due = upgrade_due_now(&mut conn, org, old_price, new_price, today).await?;
+        if due > 0 {
+            (PlanChange::AfterPayment, due, None)
+        } else {
+            (PlanChange::Now, 0, None)
+        }
+    } else {
+        (PlanChange::Now, 0, None)
+    };
+    Ok(PlanQuote {
+        plan: to.code.clone(),
+        plan_name: to.name.clone(),
+        applies,
+        due_now_minor,
+        monthly_amount_minor: to.monthly_amount_minor,
+        starts_on,
+        billed,
+    })
+}
+
+/// Drops an upgrade still waiting for payment; the plan stays as it is.
+pub async fn cancel_upgrade(
+    pool: &PgPool,
+    access: &MembershipAccess,
+    ctx: &RequestContext,
+) -> Result<BillingOverview> {
+    access.require(Permission::BillingManage)?;
+    let mut tx = pool.begin().await?;
+    let org = access.organization_id;
+    if !void_open_upgrade(&mut tx, org, "cancelled by the business").await? {
+        return Err(Error::Conflict(
+            "there is no upgrade waiting for payment".into(),
+        ));
+    }
+    let started = started_on(&mut tx, org).await?;
+    issue_for(&mut tx, org, kampala_today(), started).await?;
+    kivanta_audit::record(
+        &mut *tx,
+        &AuditEvent::by_user(access.user_id, actions::BILLING_PLAN_CHOSEN)
+            .organization(org)
+            .target("organization", org)
+            .context(ctx)
+            .metadata(json!({ "upgrade_cancelled": true })),
     )
     .await?;
     tx.commit().await?;
@@ -395,6 +692,7 @@ pub async fn cancel(
         default,
         Some((access.user_id, ctx)),
         kampala_today(),
+        true,
     )
     .await?;
     kivanta_audit::record(
@@ -465,10 +763,13 @@ async fn issue_for(
     let (start, end) = month_bounds(today);
     // One invoice per month: the unique key is on the month's first billed day,
     // so check the whole month.
-    let exists: bool = sqlx::query_scalar(
+    // An upgrade still waiting for payment holds the month back: once paid it
+    // covers the rest of the month at the new price.
+    let exists: bool = sqlx::query_scalar(&format!(
         "SELECT EXISTS (SELECT 1 FROM billing_invoices
-                         WHERE organization_id = $1 AND period_start BETWEEN $2 AND $3)",
-    )
+                         WHERE organization_id = $1 AND period_start BETWEEN $2 AND $3
+                           AND ({MONTH_BILLED} OR (kind = 'upgrade' AND status = 'open')))"
+    ))
     .bind(organization_id)
     .bind(start)
     .bind(end)
@@ -525,7 +826,7 @@ async fn issue_for(
         "INSERT INTO billing_invoices (id, organization_id, plan_code, plan_name, period_start,
                                        period_end, amount_minor, due_date)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-         ON CONFLICT (organization_id, period_start) DO NOTHING",
+         ON CONFLICT (organization_id, period_start) WHERE kind = 'monthly' DO NOTHING",
     )
     .bind(id)
     .bind(organization_id)
@@ -569,6 +870,15 @@ async fn issue_for(
 /// Safe to run often and on several workers.
 pub async fn issue_due(pool: &PgPool, today: NaiveDate) -> Result<u64> {
     apply_pending(pool, today).await?;
+    // Upgrades not paid by the end of their month lapse.
+    sqlx::query(
+        "UPDATE billing_invoices SET status = 'void', voided_at = now(),
+                void_reason = 'upgrade not paid in time'
+          WHERE kind = 'upgrade' AND status = 'open' AND period_end < $1",
+    )
+    .bind(today)
+    .execute(pool)
+    .await?;
     let subscriptions: Vec<(Uuid, NaiveDate)> = sqlx::query_as(
         "SELECT s.organization_id, (s.started_at AT TIME ZONE 'Africa/Kampala')::date
            FROM subscriptions s
@@ -690,11 +1000,32 @@ pub(crate) async fn settle(conn: &mut PgConnection, payment_id: Uuid) -> Result<
     .fetch_optional(&mut *conn)
     .await?;
     if let Some(invoice_id) = updated {
-        let organization_id: Uuid =
-            sqlx::query_scalar("SELECT organization_id FROM billing_invoices WHERE id = $1")
-                .bind(invoice_id)
-                .fetch_one(&mut *conn)
-                .await?;
+        let (organization_id, upgrade_to): (Uuid, Option<String>) = sqlx::query_as(
+            "SELECT organization_id, upgrade_to FROM billing_invoices WHERE id = $1",
+        )
+        .bind(invoice_id)
+        .fetch_one(&mut *conn)
+        .await?;
+        if let Some(to) = upgrade_to.as_deref().and_then(plan) {
+            // The upgrade was paid for: it starts now.
+            let from = crate::plan_limits::plan_code(conn, organization_id).await?;
+            let old_price = plan(&from)
+                .and_then(|p| p.monthly_amount_minor)
+                .unwrap_or(0);
+            let new_price = to.monthly_amount_minor.unwrap_or(old_price);
+            switch_now(
+                conn,
+                organization_id,
+                &from,
+                old_price,
+                new_price,
+                to,
+                None,
+                kampala_today(),
+                false,
+            )
+            .await?;
+        }
         // Paying the overdue invoice resumes live payments straight away.
         crate::overdue::release_if_settled(conn, organization_id, kampala_today()).await?;
     } else {

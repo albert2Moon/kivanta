@@ -94,6 +94,12 @@ export function BillingView({ settingsHref }: { settingsHref: Route }) {
       ),
     onSuccess: (data) => {
       queryClient.setQueryData(key, data);
+      setConfirming(null);
+      if (data.pending_upgrade) {
+        // Pay-first: the new plan starts once this invoice is paid.
+        setPaying(data.pending_upgrade);
+        return;
+      }
       toast.success(
         data.plan.pending_plan_code
           ? "Your plan changes on the 1st of next month"
@@ -118,7 +124,21 @@ export function BillingView({ settingsHref }: { settingsHref: Route }) {
     },
     onError: (e) => toast.error(e.message),
   });
+  const dropUpgrade = useMutation({
+    mutationFn: async () =>
+      unwrap(
+        await browserApi.DELETE("/v1/organizations/{organization_id}/billing/upgrade", {
+          params: { path: { organization_id: organization.id } },
+        }),
+      ),
+    onSuccess: (data) => {
+      queryClient.setQueryData(key, data);
+      toast.success("Upgrade cancelled. Your plan stays as it is");
+    },
+    onError: (e) => toast.error(e.message),
+  });
   const [paying, setPaying] = useState<Invoice | null>(null);
+  const [confirming, setConfirming] = useState<string | null>(null);
   const [cancelling, setCancelling] = useState(false);
 
   const columns = useMemo<ColumnDef<Invoice, unknown>[]>(
@@ -186,6 +206,10 @@ export function BillingView({ settingsHref }: { settingsHref: Route }) {
   const active = current.plan_code;
   const owed = invoices.filter((i) => i.status === "open").reduce((n, i) => n + i.amount_minor, 0);
   const currentPrice = plans.find((p) => p.code === active)?.monthly_amount_minor ?? 0;
+  const upgrade = billing.data.pending_upgrade ?? null;
+  const upgradeName = upgrade
+    ? (plans.find((p) => p.code === upgrade.upgrade_to)?.name ?? upgrade.plan_name)
+    : null;
   const pending = current.pending_plan_code
     ? (plans.find((p) => p.code === current.pending_plan_code)?.name ?? current.pending_plan_code)
     : null;
@@ -194,7 +218,7 @@ export function BillingView({ settingsHref }: { settingsHref: Route }) {
     <div className="grid gap-6">
       <PageHeader
         title="Billing"
-        description="Your Kivanta plan, what it includes and the invoices for it. Plans are billed per calendar month and paid with MTN Mobile Money."
+        description="Your Kivanta plan, what it includes and the invoices for it. Plans are billed per calendar month and paid with MTN Mobile Money or Airtel Money."
         actions={
           currentPrice > 0 && canManage && !pending ? (
             <Button variant="outline" onClick={() => setCancelling(true)}>
@@ -209,7 +233,7 @@ export function BillingView({ settingsHref }: { settingsHref: Route }) {
           <AlertDescription>
             Invoice {invoiceNumber(hold.invoice_number)} is more than {hold_after_days} days
             overdue, so new live payments have been paused since {formatDateTimeEat(hold.since)}.
-            Pay it below and they resume as soon as MTN confirms the payment. Test mode keeps
+            Pay it below and they resume as soon as the payment is confirmed. Test mode keeps
             working.
           </AlertDescription>
         </Alert>
@@ -223,6 +247,35 @@ export function BillingView({ settingsHref }: { settingsHref: Route }) {
           <AlertDescription>
             Live payments are paused if an invoice is still unpaid {hold_after_days} days after its
             due date. Test mode is never paused.
+          </AlertDescription>
+        </Alert>
+      ) : null}
+      {upgrade ? (
+        <Alert>
+          <AlertTitle>{upgradeName} starts once you pay</AlertTitle>
+          <AlertDescription>
+            Pay <Amount value={upgrade.amount_minor} /> for the rest of this month by{" "}
+            {formatDate(upgrade.due_date)} and you move to {upgradeName} as soon as the payment is
+            confirmed. Until then you stay on {current.plan_name}.
+            {canManage ? (
+              <div className="mt-2 flex flex-wrap gap-2">
+                {["created", "pending"].includes(upgrade.payment_status ?? "") ? (
+                  <TransactionStatusBadge status={badgeStatus(upgrade.payment_status!)} />
+                ) : (
+                  <Button size="sm" onClick={() => setPaying(upgrade)}>
+                    Pay <Amount value={upgrade.amount_minor} />
+                  </Button>
+                )}
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={dropUpgrade.isPending}
+                  onClick={() => dropUpgrade.mutate()}
+                >
+                  Cancel upgrade
+                </Button>
+              </div>
+            ) : null}
           </AlertDescription>
         </Alert>
       ) : null}
@@ -338,7 +391,7 @@ export function BillingView({ settingsHref }: { settingsHref: Route }) {
         <div className="grid gap-4 md:grid-cols-3">
           {plans.map((plan) => {
             const price = plan.monthly_amount_minor ?? 0;
-            const upgrade = price > currentPrice;
+            const dearer = price > currentPrice;
             return (
               <Card key={plan.code}>
                 <CardHeader>
@@ -377,14 +430,16 @@ export function BillingView({ settingsHref }: { settingsHref: Route }) {
                     <StatusText tone="on">Your plan</StatusText>
                   ) : current.pending_plan_code === plan.code ? (
                     <StatusText tone="off">From {formatDate(current.pending_from)}</StatusText>
+                  ) : upgrade?.upgrade_to === plan.code ? (
+                    <StatusText tone="off">Waiting for payment</StatusText>
                   ) : (
                     <div>
                       <Button
-                        variant={upgrade ? "default" : "outline"}
+                        variant={dearer ? "default" : "outline"}
                         disabled={!canManage || choose.isPending}
-                        onClick={() => choose.mutate(plan.code)}
+                        onClick={() => setConfirming(plan.code)}
                       >
-                        {upgrade ? "Upgrade" : "Downgrade"}
+                        {dearer ? "Upgrade" : "Downgrade"}
                       </Button>
                     </div>
                   )}
@@ -394,9 +449,10 @@ export function BillingView({ settingsHref }: { settingsHref: Route }) {
           })}
         </div>
         <p className="text-caption text-muted-foreground">
-          Upgrades apply straight away and the difference for the rest of the month goes on your
-          next invoice. Downgrades apply from the 1st of next month. Each payment keeps the fee rate
-          it was created with.
+          {billed
+            ? "Upgrades start as soon as you pay for the rest of the month. Downgrades apply from the 1st of next month."
+            : "Plan changes are free until your organisation is verified. Downgrades apply from the 1st of next month."}{" "}
+          Each payment keeps the fee rate it was created with.
         </p>
       </section>
       <section className="grid gap-3">
@@ -418,6 +474,14 @@ export function BillingView({ settingsHref }: { settingsHref: Route }) {
           }
         />
       </section>
+      {confirming ? (
+        <ConfirmPlanDialog
+          plan={confirming}
+          busy={choose.isPending}
+          onConfirm={() => choose.mutate(confirming)}
+          onClose={() => setConfirming(null)}
+        />
+      ) : null}
       {paying ? <PayDialog invoice={paying} onClose={() => setPaying(null)} /> : null}
       <AlertDialog open={cancelling} onOpenChange={setCancelling}>
         <AlertDialogContent>
@@ -435,6 +499,93 @@ export function BillingView({ settingsHref }: { settingsHref: Route }) {
         </AlertDialogContent>
       </AlertDialog>
     </div>
+  );
+}
+
+function ConfirmPlanDialog({
+  plan,
+  busy,
+  onConfirm,
+  onClose,
+}: {
+  plan: string;
+  busy: boolean;
+  onConfirm: () => void;
+  onClose: () => void;
+}) {
+  const { organization } = useActiveMembership();
+  const quote = useQuery({
+    queryKey: ["organizations", organization.id, "billing", "quote", plan],
+    queryFn: async () =>
+      unwrap(
+        await browserApi.GET("/v1/organizations/{organization_id}/billing/quote", {
+          params: { path: { organization_id: organization.id }, query: { plan } },
+        }),
+      ),
+  });
+  const q = quote.data;
+  const monthly = <Amount value={q?.monthly_amount_minor ?? 0} />;
+  let title = "Change plan?";
+  let body: React.ReactNode = null;
+  let action = "Confirm";
+  if (q) {
+    if (q.applies === "after_payment") {
+      title = `Upgrade to ${q.plan_name}`;
+      action = "Continue to payment";
+      body = (
+        <>
+          You pay <Amount value={q.due_now_minor} /> now for the rest of this month, then {monthly}{" "}
+          on the 1st of each month. Pay with MTN Mobile Money or Airtel Money: we send a prompt to
+          your phone, and {q.plan_name} starts as soon as the payment is confirmed.
+        </>
+      );
+    } else if (q.applies === "next_month") {
+      title = `Move to ${q.plan_name}?`;
+      body = (
+        <>
+          You keep your current plan until {formatDate(q.starts_on)}, then pay {monthly} a month.
+          Nothing is deleted; you can&apos;t add more of anything over the new plan&apos;s limits.
+        </>
+      );
+    } else {
+      title = `Switch to ${q.plan_name}?`;
+      action = "Switch now";
+      body = q.billed ? (
+        <>
+          {q.plan_name} starts now with nothing to pay today, then {monthly} a month.
+        </>
+      ) : (
+        <>
+          {q.plan_name} starts now. No charge yet: your first invoice comes when your organisation
+          is verified, then {monthly} a month.
+        </>
+      );
+    }
+  }
+  return (
+    <AlertDialog open onOpenChange={(o) => !o && onClose()}>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>{title}</AlertDialogTitle>
+          <AlertDialogDescription render={<div />}>
+            {quote.isPending ? (
+              <Skeleton className="h-10" />
+            ) : quote.isError ? (
+              quote.error.message
+            ) : (
+              body
+            )}
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>Not now</AlertDialogCancel>
+          <Button disabled={!q || busy} onClick={onConfirm}>
+            {busy ? <Spinner data-icon="inline-start" /> : null}
+            {action}
+          </Button>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
   );
 }
 
@@ -478,7 +629,7 @@ function PayDialog({ invoice, onClose }: { invoice: Invoice; onClose: () => void
           <DialogTitle>Pay {invoiceNumber(invoice.number)}</DialogTitle>
           <DialogDescription>
             <Amount value={invoice.amount_minor} /> for {period(invoice)}. The invoice is marked
-            paid once MTN confirms the payment.
+            paid once the network confirms the payment.
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={submit} noValidate>
@@ -497,7 +648,10 @@ function PayDialog({ invoice, onClose }: { invoice: Invoice; onClose: () => void
                 onChange={(e) => setPhone(e.target.value)}
                 placeholder="0772 123 456"
               />
-              <FieldDescription>An MTN Mobile Money number.</FieldDescription>
+              <FieldDescription>
+                An MTN Mobile Money or Airtel Money number. We send a prompt to approve on the
+                phone.
+              </FieldDescription>
             </Field>
             <DialogFooter>
               <Button type="button" variant="outline" onClick={onClose}>

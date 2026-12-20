@@ -96,6 +96,8 @@ use crate::routes;
         routes::contact::mark_handled,
         routes::billing::choose_plan,
         routes::billing::cancel,
+        routes::billing::quote,
+        routes::billing::cancel_upgrade,
         routes::billing::invoice,
         routes::billing::pay,
         routes::billing::control_overview,

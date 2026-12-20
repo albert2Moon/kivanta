@@ -4395,7 +4395,22 @@ async fn billing_plans_invoices_and_payment(pool: PgPool) {
         "starter is never invoiced"
     );
 
-    // Upgrading a live organisation invoices the rest of the month at once.
+    // Upgrading a live organisation: quoted first, then waits for payment of
+    // an upgrade invoice for the rest of the month.
+    let (status, body) = call(
+        &app,
+        Method::GET,
+        &format!("{base}/quote?plan=growth"),
+        Some(&owner),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["applies"], "after_payment");
+    assert_eq!(
+        body["data"]["due_now_minor"].as_i64().expect("due"),
+        kivanta_payments::billing::prorate(49_000, today)
+    );
     let (status, body) = call(
         &app,
         Method::PUT,
@@ -4405,17 +4420,22 @@ async fn billing_plans_invoices_and_payment(pool: PgPool) {
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body["data"]["plan"]["plan_code"], "growth");
+    assert_eq!(
+        body["data"]["plan"]["plan_code"], "starter",
+        "not until paid"
+    );
+    assert_eq!(body["data"]["pending_upgrade"]["upgrade_to"], "growth");
     assert_eq!(
         kivanta_payments::billing::issue_due(&pool, today)
             .await
             .expect("issue"),
         0,
-        "once per month"
+        "the month waits for the upgrade"
     );
     let (_, body) = call(&app, Method::GET, &base, Some(&owner), None).await;
     let invoice = body["data"]["invoices"][0].clone();
     assert_eq!(invoice["status"], "open");
+    assert_eq!(invoice["kind"], "upgrade");
     assert_eq!(
         invoice["amount_minor"].as_i64().expect("amount"),
         kivanta_payments::billing::prorate(49_000, today)
@@ -4489,6 +4509,12 @@ async fn billing_plans_invoices_and_payment(pool: PgPool) {
     )
     .await;
     assert_eq!(body["data"]["status"], "paid", "{body}");
+    let (_, body) = call(&app, Method::GET, &base, Some(&owner), None).await;
+    assert_eq!(
+        body["data"]["plan"]["plan_code"], "growth",
+        "paid: upgraded"
+    );
+    assert!(body["data"]["pending_upgrade"].is_null());
     // Kivanta's fee is not the business's revenue.
     let (_, body) = call(
         &app,
@@ -4523,8 +4549,7 @@ async fn billing_plans_invoices_and_payment(pool: PgPool) {
     let (status, _) = call(&app, Method::GET, "/v1/admin/billing", Some(&owner), None).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 
-    // Upgrading after this month was invoiced: the difference for the days
-    // left goes on the next invoice.
+    // Upgrading again this month: only the difference for the days left is due.
     let (status, body) = call(
         &app,
         Method::PUT,
@@ -4534,25 +4559,31 @@ async fn billing_plans_invoices_and_payment(pool: PgPool) {
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["plan"]["plan_code"], "growth");
     assert_eq!(
-        body["data"]["plan"]["plan_code"], "scale",
-        "upgrades apply at once"
+        body["data"]["pending_upgrade"]["amount_minor"]
+            .as_i64()
+            .expect("amount"),
+        kivanta_payments::billing::prorate(150_000, today)
     );
-    let difference = kivanta_payments::billing::prorate(150_000, today);
+    // It can be dropped, once.
+    let upgrade = format!("{base}/upgrade");
+    let (status, body) = call(&app, Method::DELETE, &upgrade, Some(&owner), None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(body["data"]["pending_upgrade"].is_null());
+    let (status, _) = call(&app, Method::DELETE, &upgrade, Some(&owner), None).await;
+    assert_eq!(status, StatusCode::CONFLICT);
 
-    // Cancelling moves to the free plan from next month; nothing is deleted.
-    let (status, body) = call(
+    // An upgrade left unpaid lapses at the end of its month; the old plan is
+    // invoiced as usual.
+    call(
         &app,
-        Method::DELETE,
+        Method::PUT,
         &format!("{base}/subscription"),
         Some(&owner),
-        None,
+        Some(json!({ "plan": "scale" })),
     )
     .await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(body["data"]["plan"]["plan_code"], "scale");
-    assert_eq!(body["data"]["plan"]["pending_plan_code"], "starter");
-    // Next month: on starter, invoiced only for the upgrade difference owed.
     let first_of_next = {
         use chrono::Datelike;
         let d = today.with_day(1).expect("first") + chrono::Duration::days(32);
@@ -4565,29 +4596,38 @@ async fn billing_plans_invoices_and_payment(pool: PgPool) {
         1
     );
     let (plan, amount): (String, i64) = sqlx::query_as(
-        "SELECT plan_code, amount_minor FROM billing_invoices ORDER BY period_start DESC LIMIT 1",
+        "SELECT plan_code, amount_minor FROM billing_invoices WHERE kind = 'monthly'
+          ORDER BY period_start DESC LIMIT 1",
     )
     .fetch_one(&pool)
     .await
     .expect("invoice");
-    assert_eq!((plan.as_str(), amount), ("starter", difference));
-    let (_, body) = call(&app, Method::GET, &base, Some(&owner), None).await;
-    assert_eq!(body["data"]["plan"]["plan_code"], "starter");
-    assert_eq!(
-        kivanta_payments::billing::issue_due(&pool, first_of_next + chrono::Duration::days(32))
-            .await
-            .expect("issue"),
-        0,
-        "nothing owed after that"
-    );
+    assert_eq!((plan.as_str(), amount), ("growth", 49_000));
+    let lapsed: String = sqlx::query_scalar(
+        "SELECT status FROM billing_invoices WHERE kind = 'upgrade' ORDER BY created_at DESC LIMIT 1",
+    )
+    .fetch_one(&pool)
+    .await
+    .expect("lapsed");
+    assert_eq!(lapsed, "void");
+
+    // Cancelling moves to the free plan from next month; nothing is deleted.
+    let (status, body) = call(
+        &app,
+        Method::DELETE,
+        &format!("{base}/subscription"),
+        Some(&owner),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["data"]["plan"]["plan_code"], "growth");
+    assert_eq!(body["data"]["plan"]["pending_plan_code"], "starter");
     let changes: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM plan_changes")
         .fetch_one(&pool)
         .await
         .expect("changes");
-    assert_eq!(
-        changes, 4,
-        "growth (test mode), growth, scale, then starter"
-    );
+    assert_eq!(changes, 2, "growth (test mode), then growth once paid");
 }
 
 #[sqlx::test(migrator = "kivanta_database::MIGRATOR")]

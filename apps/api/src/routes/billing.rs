@@ -9,7 +9,7 @@ use kivanta_access::{MembershipAccess, Permission, PlatformPermission};
 use kivanta_core::Error;
 use kivanta_payments::billing::{
     self, BillingInvoice, BillingOverview, ChoosePlanInput, ControlBillingOverview,
-    PayInvoiceInput, VoidBillingInvoiceInput,
+    PayInvoiceInput, PlanQuote, VoidBillingInvoiceInput,
 };
 use uuid::Uuid;
 
@@ -42,7 +42,8 @@ pub async fn overview(
     Ok(Data::new(billing::overview(&state.db, &access).await?))
 }
 
-/// Choose or change the plan. A changed plan applies from the next invoice.
+/// Choose or change the plan. Cheaper plans start next month; dearer ones at
+/// once, or for a verified business once the upgrade invoice is paid.
 #[utoipa::path(put, operation_id = "billing_choose_plan", path = "/v1/organizations/{organization_id}/billing/subscription", tag = "billing",
     security(("session" = [])), params(("organization_id" = Uuid, Path)), request_body = ChoosePlanInput,
     responses((status = 200, body = Data<BillingOverview>), (status = 422, body = ErrorBody)))]
@@ -55,6 +56,42 @@ pub async fn choose_plan(
     let access = access(&state, &current, organization_id, Permission::BillingManage).await?;
     Ok(Data::new(
         billing::choose_plan(&state.db, &access, input, &current.ctx).await?,
+    ))
+}
+
+#[derive(Debug, serde::Deserialize, utoipa::IntoParams)]
+pub struct QuoteQuery {
+    pub plan: String,
+}
+
+/// What choosing a plan would do and cost now, before confirming.
+#[utoipa::path(get, operation_id = "billing_quote", path = "/v1/organizations/{organization_id}/billing/quote", tag = "billing",
+    security(("session" = [])), params(("organization_id" = Uuid, Path), QuoteQuery),
+    responses((status = 200, body = Data<PlanQuote>), (status = 422, body = ErrorBody)))]
+pub async fn quote(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path(organization_id): Path<Uuid>,
+    axum::extract::Query(q): axum::extract::Query<QuoteQuery>,
+) -> ApiResult<Json<Data<PlanQuote>>> {
+    let access = access(&state, &current, organization_id, Permission::BillingRead).await?;
+    Ok(Data::new(
+        billing::quote(&state.db, &access, &q.plan).await?,
+    ))
+}
+
+/// Drop an upgrade that is still waiting for payment.
+#[utoipa::path(delete, operation_id = "billing_cancel_upgrade", path = "/v1/organizations/{organization_id}/billing/upgrade", tag = "billing",
+    security(("session" = [])), params(("organization_id" = Uuid, Path)),
+    responses((status = 200, body = Data<BillingOverview>), (status = 409, body = ErrorBody)))]
+pub async fn cancel_upgrade(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path(organization_id): Path<Uuid>,
+) -> ApiResult<Json<Data<BillingOverview>>> {
+    let access = access(&state, &current, organization_id, Permission::BillingManage).await?;
+    Ok(Data::new(
+        billing::cancel_upgrade(&state.db, &access, &current.ctx).await?,
     ))
 }
 
@@ -87,8 +124,8 @@ pub async fn invoice(
     ))
 }
 
-/// Pay an open invoice with MTN Mobile Money. Requires an `Idempotency-Key`.
-/// The invoice is marked paid only when MTN confirms the payment.
+/// Pay an open invoice with MTN Mobile Money or Airtel Money. Requires an
+/// `Idempotency-Key`. The invoice is marked paid only when the network confirms.
 #[utoipa::path(post, operation_id = "billing_pay_invoice", path = "/v1/organizations/{organization_id}/billing/invoices/{invoice_id}/pay", tag = "billing",
     security(("session" = [])), params(("organization_id" = Uuid, Path), ("invoice_id" = Uuid, Path)), request_body = PayInvoiceInput,
     responses((status = 200, body = Data<BillingInvoice>), (status = 409, body = ErrorBody), (status = 422, body = ErrorBody)))]

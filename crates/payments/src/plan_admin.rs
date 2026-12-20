@@ -102,6 +102,7 @@ pub async fn change_plan(
         plan,
         Some((staff_id, ctx)),
         billing::kampala_today(),
+        false,
     )
     .await?;
     tx.commit().await?;

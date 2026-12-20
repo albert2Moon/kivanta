@@ -112,7 +112,7 @@ pub async fn run(pool: &PgPool, today: NaiveDate) -> Result<RunSummary> {
         "SELECT i.id, i.organization_id,
                 (i.created_at AT TIME ZONE 'Africa/Kampala')::date, i.due_date
            FROM billing_invoices i JOIN organizations o ON o.id = i.organization_id
-          WHERE i.status = 'open' AND o.deleted_at IS NULL",
+          WHERE i.status = 'open' AND i.kind = 'monthly' AND o.deleted_at IS NULL",
     )
     .fetch_all(pool)
     .await?;
@@ -130,7 +130,7 @@ pub async fn run(pool: &PgPool, today: NaiveDate) -> Result<RunSummary> {
         "WITH due AS (
             SELECT DISTINCT ON (organization_id) organization_id, id
               FROM billing_invoices
-             WHERE status = 'open' AND due_date <= $1::date - $2::int
+             WHERE status = 'open' AND kind = 'monthly' AND due_date <= $1::date - $2::int
              ORDER BY organization_id, due_date, number)
          UPDATE organizations o SET billing_hold_since = now(), billing_hold_invoice_id = due.id
            FROM due
@@ -183,7 +183,7 @@ pub(crate) async fn release_if_settled(
           WHERE o.id = $1 AND o.billing_hold_since IS NOT NULL
             AND NOT EXISTS (SELECT 1 FROM billing_invoices i
                              WHERE i.organization_id = o.id AND i.status = 'open'
-                               AND i.due_date <= $2::date - $3::int)
+                               AND i.kind = 'monthly' AND i.due_date <= $2::date - $3::int)
         RETURNING o.id",
     )
     .bind(organization_id)

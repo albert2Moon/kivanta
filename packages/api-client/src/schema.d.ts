@@ -1409,10 +1409,27 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Pay an open invoice with MTN Mobile Money. Requires an `Idempotency-Key`.
-         *     The invoice is marked paid only when MTN confirms the payment.
+         * Pay an open invoice with MTN Mobile Money or Airtel Money. Requires an
+         *     `Idempotency-Key`. The invoice is marked paid only when the network confirms.
          */
         post: operations["billing_pay_invoice"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/organizations/{organization_id}/billing/quote": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What choosing a plan would do and cost now, before confirming. */
+        get: operations["billing_quote"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1427,11 +1444,31 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Choose or change the plan. A changed plan applies from the next invoice. */
+        /**
+         * Choose or change the plan. Cheaper plans start next month; dearer ones at
+         *     once, or for a verified business once the upgrade invoice is paid.
+         */
         put: operations["billing_choose_plan"];
         post?: never;
         /** Cancel the plan: no further invoices. Open invoices stay payable. */
         delete: operations["billing_cancel"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/organizations/{organization_id}/billing/upgrade": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Drop an upgrade that is still waiting for payment. */
+        delete: operations["billing_cancel_upgrade"];
         options?: never;
         head?: never;
         patch?: never;
@@ -2753,6 +2790,8 @@ export interface components {
             due_date: string;
             /** Format: uuid */
             id: string;
+            /** @description `monthly`, or `upgrade` (pays for a plan change that waits for it). */
+            kind: string;
             /**
              * Format: int64
              * @description Shown as `KV-000123`.
@@ -2778,6 +2817,8 @@ export interface components {
             plan_name: string;
             /** @description `open`, `paid` or `void`. */
             status: string;
+            /** @description For an upgrade invoice: the plan that starts when it is paid. */
+            upgrade_to?: string | null;
             void_reason?: string | null;
         };
         BillingOverview: {
@@ -2788,6 +2829,7 @@ export interface components {
             /** Format: int64 */
             hold_after_days: number;
             invoices: components["schemas"]["BillingInvoice"][];
+            pending_upgrade?: null | components["schemas"]["BillingInvoice"];
             /** @description The plan in force, with add-ons and any staff changes applied. */
             plan: components["schemas"]["Effective"];
             plans: components["schemas"]["PlanConfig"][];
@@ -3371,6 +3413,8 @@ export interface components {
                 due_date: string;
                 /** Format: uuid */
                 id: string;
+                /** @description `monthly`, or `upgrade` (pays for a plan change that waits for it). */
+                kind: string;
                 /**
                  * Format: int64
                  * @description Shown as `KV-000123`.
@@ -3396,6 +3440,8 @@ export interface components {
                 plan_name: string;
                 /** @description `open`, `paid` or `void`. */
                 status: string;
+                /** @description For an upgrade invoice: the plan that starts when it is paid. */
+                upgrade_to?: string | null;
                 void_reason?: string | null;
             };
         };
@@ -3409,6 +3455,7 @@ export interface components {
                 /** Format: int64 */
                 hold_after_days: number;
                 invoices: components["schemas"]["BillingInvoice"][];
+                pending_upgrade?: null | components["schemas"]["BillingInvoice"];
                 /** @description The plan in force, with add-ons and any staff changes applied. */
                 plan: components["schemas"]["Effective"];
                 plans: components["schemas"]["PlanConfig"][];
@@ -4067,6 +4114,29 @@ export interface components {
                 paused_live?: string | null;
                 paused_sandbox?: string | null;
                 payouts: components["schemas"]["Payout"][];
+            };
+        };
+        /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
+        Data_PlanQuote: {
+            /** @description What choosing `plan` would do, before the owner confirms. */
+            data: {
+                applies: components["schemas"]["PlanChange"];
+                /** @description Unverified organisations are not billed until verified. */
+                billed: boolean;
+                /**
+                 * Format: int64
+                 * @description Paid now, through an upgrade invoice (0 when nothing is due now).
+                 */
+                due_now_minor: number;
+                /** Format: int64 */
+                monthly_amount_minor?: number | null;
+                plan: string;
+                plan_name: string;
+                /**
+                 * Format: date
+                 * @description When the plan starts, if not now.
+                 */
+                starts_on?: string | null;
             };
         };
         /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
@@ -5868,6 +5938,11 @@ export interface components {
             paused_sandbox?: string | null;
             payouts: components["schemas"]["Payout"][];
         };
+        /**
+         * @description What choosing a plan does now.
+         * @enum {string}
+         */
+        PlanChange: "current" | "now" | "after_payment" | "next_month";
         PlanConfig: {
             /**
              * Format: int64
@@ -5919,6 +5994,26 @@ export interface components {
             message: string;
             /** @description The cheapest plan that allows more, if any. */
             upgrade_to?: string | null;
+        };
+        /** @description What choosing `plan` would do, before the owner confirms. */
+        PlanQuote: {
+            applies: components["schemas"]["PlanChange"];
+            /** @description Unverified organisations are not billed until verified. */
+            billed: boolean;
+            /**
+             * Format: int64
+             * @description Paid now, through an upgrade invoice (0 when nothing is due now).
+             */
+            due_now_minor: number;
+            /** Format: int64 */
+            monthly_amount_minor?: number | null;
+            plan: string;
+            plan_name: string;
+            /**
+             * Format: date
+             * @description When the plan starts, if not now.
+             */
+            starts_on?: string | null;
         };
         /** @description Platform roles and permissions held by a user (empty for ordinary users). */
         PlatformAccess: {
@@ -9802,6 +9897,37 @@ export interface operations {
             };
         };
     };
+    billing_quote: {
+        parameters: {
+            query: {
+                plan: string;
+            };
+            header?: never;
+            path: {
+                organization_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_PlanQuote"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     billing_choose_plan: {
         parameters: {
             query?: never;
@@ -9836,6 +9962,35 @@ export interface operations {
         };
     };
     billing_cancel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organization_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_BillingOverview"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    billing_cancel_upgrade: {
         parameters: {
             query?: never;
             header?: never;

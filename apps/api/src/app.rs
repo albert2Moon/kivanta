@@ -381,6 +381,14 @@ pub fn build_router(state: AppState) -> Router {
             put(billing::choose_plan).delete(billing::cancel),
         )
         .route(
+            "/organizations/{organization_id}/billing/quote",
+            get(billing::quote),
+        )
+        .route(
+            "/organizations/{organization_id}/billing/upgrade",
+            delete(billing::cancel_upgrade),
+        )
+        .route(
             "/organizations/{organization_id}/billing/invoices/{invoice_id}",
             get(billing::invoice),
         )

@@ -4802,7 +4802,7 @@
         "tags": [
           "billing"
         ],
-        "summary": "Pay an open invoice with MTN Mobile Money. Requires an `Idempotency-Key`.\nThe invoice is marked paid only when MTN confirms the payment.",
+        "summary": "Pay an open invoice with MTN Mobile Money or Airtel Money. Requires an\n`Idempotency-Key`. The invoice is marked paid only when the network confirms.",
         "operationId": "billing_pay_invoice",
         "parameters": [
           {
@@ -4873,12 +4873,67 @@
         ]
       }
     },
+    "/v1/organizations/{organization_id}/billing/quote": {
+      "get": {
+        "tags": [
+          "billing"
+        ],
+        "summary": "What choosing a plan would do and cost now, before confirming.",
+        "operationId": "billing_quote",
+        "parameters": [
+          {
+            "name": "organization_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "plan",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_PlanQuote"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/v1/organizations/{organization_id}/billing/subscription": {
       "put": {
         "tags": [
           "billing"
         ],
-        "summary": "Choose or change the plan. A changed plan applies from the next invoice.",
+        "summary": "Choose or change the plan. Cheaper plans start next month; dearer ones at\nonce, or for a verified business once the upgrade invoice is paid.",
         "operationId": "billing_choose_plan",
         "parameters": [
           {
@@ -4935,6 +4990,53 @@
         ],
         "summary": "Cancel the plan: no further invoices. Open invoices stay payable.",
         "operationId": "billing_cancel",
+        "parameters": [
+          {
+            "name": "organization_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_BillingOverview"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/v1/organizations/{organization_id}/billing/upgrade": {
+      "delete": {
+        "tags": [
+          "billing"
+        ],
+        "summary": "Drop an upgrade that is still waiting for payment.",
+        "operationId": "billing_cancel_upgrade",
         "parameters": [
           {
             "name": "organization_id",
@@ -10668,6 +10770,7 @@
           "currency",
           "due_date",
           "status",
+          "kind",
           "overdue",
           "created_at"
         ],
@@ -10690,6 +10793,10 @@
           "id": {
             "type": "string",
             "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "description": "`monthly`, or `upgrade` (pays for a plan change that waits for it)."
           },
           "number": {
             "type": "integer",
@@ -10747,6 +10854,13 @@
             "type": "string",
             "description": "`open`, `paid` or `void`."
           },
+          "upgrade_to": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For an upgrade invoice: the plan that starts when it is paid."
+          },
           "void_reason": {
             "type": [
               "string",
@@ -10801,6 +10915,17 @@
             "items": {
               "$ref": "#/components/schemas/BillingInvoice"
             }
+          },
+          "pending_upgrade": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/BillingInvoice",
+                "description": "An upgrade waiting for its payment, if any."
+              }
+            ]
           },
           "plan": {
             "$ref": "#/components/schemas/Effective",
@@ -12533,6 +12658,7 @@
               "currency",
               "due_date",
               "status",
+              "kind",
               "overdue",
               "created_at"
             ],
@@ -12555,6 +12681,10 @@
               "id": {
                 "type": "string",
                 "format": "uuid"
+              },
+              "kind": {
+                "type": "string",
+                "description": "`monthly`, or `upgrade` (pays for a plan change that waits for it)."
               },
               "number": {
                 "type": "integer",
@@ -12611,6 +12741,13 @@
               "status": {
                 "type": "string",
                 "description": "`open`, `paid` or `void`."
+              },
+              "upgrade_to": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "For an upgrade invoice: the plan that starts when it is paid."
               },
               "void_reason": {
                 "type": [
@@ -12675,6 +12812,17 @@
                 "items": {
                   "$ref": "#/components/schemas/BillingInvoice"
                 }
+              },
+              "pending_upgrade": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/BillingInvoice",
+                    "description": "An upgrade waiting for its payment, if any."
+                  }
+                ]
               },
               "plan": {
                 "$ref": "#/components/schemas/Effective",
@@ -14703,6 +14851,61 @@
                 "items": {
                   "$ref": "#/components/schemas/Payout"
                 }
+              }
+            }
+          }
+        }
+      },
+      "Data_PlanQuote": {
+        "type": "object",
+        "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "description": "What choosing `plan` would do, before the owner confirms.",
+            "required": [
+              "plan",
+              "plan_name",
+              "applies",
+              "due_now_minor",
+              "billed"
+            ],
+            "properties": {
+              "applies": {
+                "$ref": "#/components/schemas/PlanChange"
+              },
+              "billed": {
+                "type": "boolean",
+                "description": "Unverified organisations are not billed until verified."
+              },
+              "due_now_minor": {
+                "type": "integer",
+                "format": "int64",
+                "description": "Paid now, through an upgrade invoice (0 when nothing is due now)."
+              },
+              "monthly_amount_minor": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64"
+              },
+              "plan": {
+                "type": "string"
+              },
+              "plan_name": {
+                "type": "string"
+              },
+              "starts_on": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date",
+                "description": "When the plan starts, if not now."
               }
             }
           }
@@ -20338,6 +20541,16 @@
           }
         }
       },
+      "PlanChange": {
+        "type": "string",
+        "description": "What choosing a plan does now.",
+        "enum": [
+          "current",
+          "now",
+          "after_payment",
+          "next_month"
+        ]
+      },
       "PlanConfig": {
         "type": "object",
         "required": [
@@ -20463,6 +20676,52 @@
               "null"
             ],
             "description": "The cheapest plan that allows more, if any."
+          }
+        }
+      },
+      "PlanQuote": {
+        "type": "object",
+        "description": "What choosing `plan` would do, before the owner confirms.",
+        "required": [
+          "plan",
+          "plan_name",
+          "applies",
+          "due_now_minor",
+          "billed"
+        ],
+        "properties": {
+          "applies": {
+            "$ref": "#/components/schemas/PlanChange"
+          },
+          "billed": {
+            "type": "boolean",
+            "description": "Unverified organisations are not billed until verified."
+          },
+          "due_now_minor": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Paid now, through an upgrade invoice (0 when nothing is due now)."
+          },
+          "monthly_amount_minor": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "plan": {
+            "type": "string"
+          },
+          "plan_name": {
+            "type": "string"
+          },
+          "starts_on": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "When the plan starts, if not now."
           }
         }
       },
