@@ -67,7 +67,7 @@ export function CreditsView({
         <Alert>
           <AlertTitle>Test mode</AlertTitle>
           <AlertDescription>
-            Until your organisation is verified, bundles are paid in the MTN MoMo sandbox and test
+            Until your organisation is verified, bundles are paid in the network sandboxes and test
             credits only send through the SMS provider&apos;s simulator. Test email only goes to
             members of your team.
           </AlertDescription>
@@ -168,8 +168,8 @@ function BuyDialog({ bundle, onClose }: { bundle: CreditBundle; onClose: () => v
             Buy {count(bundle.credits)} {kindLabel(bundle.kind)} credits
           </DialogTitle>
           <DialogDescription>
-            Pay <Amount value={bundle.amount_minor} /> with MTN Mobile Money. Credits are added once
-            MTN confirms the payment.
+            Pay <Amount value={bundle.amount_minor} /> with MTN Mobile Money or Airtel Money.
+            Credits are added once the network confirms the payment.
           </DialogDescription>
         </DialogHeader>
         {purchase ? (
@@ -202,7 +202,7 @@ function BuyDialog({ bundle, onClose }: { bundle: CreditBundle; onClose: () => v
                   onChange={(e) => setPhone(e.target.value)}
                   placeholder="0772 123 456"
                 />
-                <FieldDescription>An MTN Mobile Money number.</FieldDescription>
+                <FieldDescription>An MTN Mobile Money or Airtel Money number.</FieldDescription>
               </Field>
               <DialogFooter>
                 <Button type="button" variant="outline" onClick={onClose}>

@@ -7,7 +7,7 @@ import { site } from "@/lib/site";
 export const metadata = pageMetadata({
   title: "Documentation",
   description:
-    "Connect your app to Kivanta: request MTN Mobile Money payments, receive signed webhooks and send SMS and email from your server.",
+    "Connect your app to Kivanta: request MTN Mobile Money and Airtel Money payments, receive signed webhooks and send SMS and email from your server.",
   path: "/documentation",
 });
 
@@ -327,8 +327,8 @@ Kivanta-Signature: t=1766224800,v1=5f2b...
         <>
           <ul>
             <li>
-              Test keys send payments to the MTN Mobile Money sandbox. No real money moves and no
-              real phone is prompted.
+              Test keys send payments to the network sandboxes. No real money moves and no real
+              phone is prompted.
             </li>
             <li>Airtel Money test mode is not available yet.</li>
             <li>

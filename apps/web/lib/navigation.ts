@@ -473,7 +473,7 @@ export const navigation: Record<NavSection, NavItem[]> = {
       icon: Scale,
       status: "available",
       permission: "platform.transactions.read",
-      summary: "Daily checks of the ledger against MTN.",
+      summary: "Daily checks of the ledger against MTN and Airtel.",
       planned: [],
     },
     {

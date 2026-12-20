@@ -16,7 +16,7 @@ export default function QuickStartPage() {
       <PageHeader
         title="Quick start"
         label={<TestDataLabel />}
-        description="Authenticate with a test key, then request a test payment. Test payments go to the MTN MoMo sandbox and never move real money."
+        description="Authenticate with a test key, then request a test payment. Test payments go to the network sandboxes and never move real money."
       />
       <Step n={1} title="Create a project and a test key">
         <p>

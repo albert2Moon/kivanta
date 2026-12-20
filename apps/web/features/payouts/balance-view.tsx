@@ -641,7 +641,9 @@ function Collections({ items }: { items: Item[] }) {
           <Empty className="border border-border">
             <EmptyHeader>
               <EmptyTitle>No collections yet</EmptyTitle>
-              <EmptyDescription>Payments appear here once MTN confirms them.</EmptyDescription>
+              <EmptyDescription>
+                Payments appear here once the network confirms them.
+              </EmptyDescription>
             </EmptyHeader>
           </Empty>
         }

@@ -298,7 +298,7 @@ const lateState: Record<string, string> = {
   refunding: "Refund on its way to the payer.",
   refunded: "Refunded to the payer in full.",
   refund_failed:
-    "MTN couldn't send the refund. The money is back in your available balance; you can try again or keep it.",
+    "The network couldn't send the refund. The money is back in your available balance; you can try again or keep it.",
 };
 
 /** A payment that arrived after the invoice was voided: keep it or refund it. */
@@ -353,8 +353,8 @@ function LatePayment({ invoice }: { invoice: Invoice }) {
             <AlertDialogTitle>Refund {invoiceNumber(invoice.number)}?</AlertDialogTitle>
             <AlertDialogDescription>
               The payer gets the full amount back. It comes out of your held or available balance,
-              Kivanta returns its fee, and MTN&apos;s transfer fee is taken from your available
-              balance.
+              Kivanta returns its fee, and the network&apos;s transfer fee is taken from your
+              available balance.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

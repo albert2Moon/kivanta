@@ -8,7 +8,7 @@ export default function Page() {
   return (
     <CreditsView
       title="SMS and email bundles"
-      description="Credits for messaging your customers. Buy a bundle with MTN Mobile Money; each SMS segment or email uses one credit."
+      description="Credits for messaging your customers. Buy a bundle with MTN Mobile Money or Airtel Money; each SMS segment or email uses one credit."
     />
   );
 }

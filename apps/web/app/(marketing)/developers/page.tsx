@@ -25,9 +25,9 @@ export default function DevelopersPage() {
             One API for MTN and Airtel mobile money
           </h1>
           <p className="mt-4 max-w-prose text-body text-muted-foreground">
-            Request MTN Mobile Money payments, get signed webhooks and send SMS and email from your
-            server. Everything works in test mode today; live payments open once MTN and Airtel
-            certification is complete.
+            Request MTN Mobile Money and Airtel Money payments, get signed webhooks and send SMS and
+            email from your server. Everything works in test mode today; live payments open once MTN
+            and Airtel certification is complete.
           </p>
           <div className="mt-8 flex flex-wrap gap-3">
             <CtaLink href="/auth/register">Create a developer account</CtaLink>

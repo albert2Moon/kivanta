@@ -803,7 +803,7 @@ export function OrganizationPayoutsPause({ organizationId }: { organizationId: s
             <DialogTitle>Pause payouts?</DialogTitle>
             <DialogDescription>
               No new payouts start until you resume them. Payments are still collected, and payouts
-              already with MTN still finish.
+              already with the network still finish.
             </DialogDescription>
           </DialogHeader>
           <form
@@ -894,7 +894,8 @@ export function ReconciliationControl() {
       ),
     onSuccess: async (r) => {
       if (r.status === "mismatch") toast.error("Mismatch found: payouts paused");
-      else if (r.status === "incomplete") toast.warning("MTN could not be reached for some checks");
+      else if (r.status === "incomplete")
+        toast.warning("A network could not be reached for some checks");
       else toast.success("Everything matches");
       await refresh();
     },
@@ -955,7 +956,7 @@ export function ReconciliationControl() {
       {runs.length === 0 ? (
         <Nothing
           title="No runs yet"
-          description="The first run happens after 02:00 EAT once MTN is set up."
+          description="The first run happens after 02:00 EAT once MTN or Airtel is set up."
         />
       ) : (
         <div className="grid gap-3">

@@ -92,7 +92,7 @@ function Plans({ pricing }: { pricing: Pricing }) {
     <>
       <Section
         title="Plans"
-        description="Billed per calendar month with MTN Mobile Money. Upgrade any time and pay only for the rest of the month; downgrades apply from the 1st of the next month and nothing is deleted."
+        description="Billed per calendar month, paid with MTN Mobile Money or Airtel Money. Upgrades start once you pay for the rest of the month; downgrades apply from the 1st of the next month and nothing is deleted."
       >
         <PlanTabs names={selfServe.map((p) => p.name)}>
           {selfServe.map((plan) => (

@@ -163,7 +163,9 @@ export function Checkout({ slug, link }: { slug: string; link: PublicLink }) {
                 </Field>
               ) : null}
               <Field>
-                <FieldLabel htmlFor="phone">Your MTN Mobile Money number</FieldLabel>
+                <FieldLabel htmlFor="phone">
+                  Your MTN Mobile Money or Airtel Money number
+                </FieldLabel>
                 <Input
                   id="phone"
                   type="tel"

@@ -85,7 +85,7 @@ export function RequestPaymentView() {
         <Alert>
           <AlertTitle>Test mode</AlertTitle>
           <AlertDescription>
-            Until your business is verified, requests go to the MTN MoMo sandbox and no real money
+            Until your business is verified, requests go to the network sandboxes and no real money
             moves.
           </AlertDescription>
         </Alert>
@@ -141,7 +141,7 @@ export function RequestPaymentView() {
                     onChange={(e) => setForm({ ...form, phone: e.target.value })}
                     placeholder="0772 123 456"
                   />
-                  <FieldDescription>An MTN Mobile Money number.</FieldDescription>
+                  <FieldDescription>An MTN Mobile Money or Airtel Money number.</FieldDescription>
                 </Field>
                 <Field>
                   <FieldLabel htmlFor="description">What is it for?</FieldLabel>
