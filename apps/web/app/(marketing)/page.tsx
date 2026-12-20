@@ -89,12 +89,12 @@ function Hero() {
 }
 
 function HeroVisual() {
-  const card = "rounded-lg border border-border bg-card p-4 shadow-md";
+  const card = "rounded-xl border border-border bg-card p-4";
   return (
     <div className="w-full justify-self-center lg:w-auto lg:justify-self-end">
-      {/* Desktop: tilted phone with the SMS card overlapping. */}
+      {/* Desktop: the phone straight on, with the SMS card overlapping. */}
       <div className="relative hidden pr-24 lg:block">
-        <Phone variant="tilted" size="lg" summary={receiptSummary}>
+        <Phone size="lg" summary={receiptSummary}>
           <ReceiptScreen />
         </Phone>
         <SmsCard className={`${card} absolute right-0 bottom-10 w-64`} />

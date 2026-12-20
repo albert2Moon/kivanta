@@ -12,7 +12,7 @@
   --px: calc(var(--w) * 1px);
   --metal: calc(var(--w) * 0.012px);
   --bezel: calc(var(--w) * 0.0275px);
-  --radius: calc(var(--w) * 0.135px);
+  --phone-radius: calc(var(--w) * 0.135px);
   /* Screen width as a fraction of the phone, and the zoom for 390px screens. */
   --screen-zoom: calc(var(--w) * 0.921 / 390);
   position: relative;
@@ -25,7 +25,7 @@
   position: relative;
   width: var(--px);
   aspect-ratio: 9 / 19.5;
-  border-radius: var(--radius);
+  border-radius: var(--phone-radius);
   padding: var(--metal);
   background:
     linear-gradient(90deg, transparent 0 96%, rgb(255 255 255 / 0.18) 98%, transparent 100%),
@@ -62,7 +62,7 @@
 
 .bezel {
   height: 100%;
-  border-radius: calc(var(--radius) - var(--metal));
+  border-radius: calc(var(--phone-radius) - var(--metal));
   padding: var(--bezel);
   background: var(--color-graphite-950);
 }
@@ -71,7 +71,7 @@
   position: relative;
   height: 100%;
   overflow: hidden;
-  border-radius: calc(var(--radius) - var(--metal) - var(--bezel));
+  border-radius: calc(var(--phone-radius) - var(--metal) - var(--bezel));
   background: var(--background);
 }
 
@@ -80,6 +80,9 @@
   width: 390px;
   height: 100%;
   overflow: hidden;
+  /* Keep screen content clear of the home indicator. */
+  padding-bottom: 28px;
+  box-sizing: border-box;
 }
 
 .statusBar {
@@ -157,7 +160,7 @@
   content: "";
   position: absolute;
   inset: 0;
-  border-radius: var(--radius);
+  border-radius: var(--phone-radius);
   background: var(--color-graphite-800);
   transform: translateZ(calc(var(--w) * -0.03px)) translateX(calc(var(--w) * 0.012px));
 }
