@@ -1,10 +1,13 @@
-import type { Metadata } from "next";
-
-import { PageHero, Prose } from "@/components/marketing/blocks";
+import { ClosingCta, CodeBlock, PageHero, Prose } from "@/components/marketing/blocks";
 import { Card, CardContent } from "@/components/ui/card";
+import { pageMetadata } from "@/lib/metadata";
 import { publicEnv } from "@/lib/public-env";
 
-export const metadata: Metadata = { title: "Documentation" };
+export const metadata = pageMetadata({
+  title: "Documentation",
+  description: "Conventions, authentication and webhook signatures for the Kivanta API.",
+  path: "/documentation",
+});
 
 export default function DocumentationPage() {
   return (
@@ -35,15 +38,23 @@ export default function DocumentationPage() {
             Base path <code>/v1</code>; JSON request and response bodies.
           </li>
           <li>
-            Successful responses are wrapped in <code>{`{ "data": … }`}</code>; errors use{" "}
-            <code>{`{ "error": { "code", "message", "details" } }`}</code>.
-          </li>
-          <li>
-            Every response includes an <code>x-request-id</code> header — include it when contacting
-            support.
+            Every response includes an <code>x-request-id</code> header, so include it when
+            contacting support.
           </li>
           <li>Timestamps are ISO 8601 in UTC. Money amounts are integers in minor units.</li>
         </ul>
+        <p>Successful responses are wrapped in a data object:</p>
+        <CodeBlock className="mt-3">{`{
+  "data": { ... }
+}`}</CodeBlock>
+        <p>Errors use the same shape every time:</p>
+        <CodeBlock className="mt-3">{`{
+  "error": {
+    "code": "validation_failed",
+    "message": "A readable explanation",
+    "details": { ... }
+  }
+}`}</CodeBlock>
         <h2>Authentication</h2>
         <ul>
           <li>
@@ -52,14 +63,17 @@ export default function DocumentationPage() {
           </li>
           <li>Live keys are only issued to verified organisations.</li>
         </ul>
-        <h2>Webhooks (planned)</h2>
+        <h2>Webhook signatures (in development)</h2>
+        <p>Every event will carry a signature header:</p>
+        <CodeBlock className="mt-3">{`Kivanta-Signature: t=1700000000,v1=<hex>
+
+v1 = hex(HMAC-SHA256(webhook_secret, "<t>.<raw body>"))`}</CodeBlock>
         <p>
-          Events will be signed with{" "}
-          <code>Kivanta-Signature: t=&lt;unix&gt;,v1=&lt;hex HMAC-SHA256&gt;</code> computed over{" "}
-          <code>&lt;t&gt;.&lt;raw body&gt;</code>. Verify with a constant-time comparison and reject
-          timestamps older than five minutes.
+          Recompute the signature over the raw request body, compare it with a constant-time
+          comparison, and reject timestamps older than five minutes.
         </p>
       </Prose>
+      <ClosingCta />
     </>
   );
 }

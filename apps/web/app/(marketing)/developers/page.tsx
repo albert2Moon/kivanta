@@ -1,17 +1,29 @@
 import { Code2, KeyRound, Layers, ScrollText, Smartphone, Webhook } from "lucide-react";
-import type { Metadata } from "next";
+import {
+  ClosingCta,
+  CodePanel,
+  CtaLink,
+  FeatureGrid,
+  Section,
+  collectionRequestExample,
+} from "@/components/marketing/blocks";
+import { pageMetadata } from "@/lib/metadata";
 
-import { CodePanel, CtaLink, FeatureGrid, Section } from "@/components/marketing/blocks";
-import { publicEnv } from "@/lib/public-env";
-
-export const metadata: Metadata = { title: "Developers" };
+export const metadata = pageMetadata({
+  title: "Developers",
+  description:
+    "One API for MTN Mobile Money and Airtel Money collections in Uganda, with sandbox keys and an OpenAPI reference.",
+  path: "/developers",
+});
 
 export default function DevelopersPage() {
   return (
     <>
-      <div className="mx-auto grid max-w-6xl items-start gap-12 px-6 pt-16 pb-12 sm:pt-20 lg:grid-cols-2 lg:px-8">
+      <div className="mx-auto grid max-w-6xl items-start gap-12 px-6 pt-12 pb-14 sm:pt-20 sm:pb-16 lg:grid-cols-2 lg:px-8">
         <div>
-          <h1 className="max-w-prose text-display">One API for MTN and Airtel mobile money</h1>
+          <h1 className="max-w-prose text-title sm:text-display">
+            One API for MTN and Airtel mobile money
+          </h1>
           <p className="mt-4 max-w-prose text-body text-muted-foreground">
             Organisations, projects, sandbox and live environments, hashed secret keys and an
             OpenAPI specification are available now. Collections and webhooks are in development and
@@ -24,25 +36,11 @@ export default function DevelopersPage() {
             </CtaLink>
           </div>
         </div>
-        <CodePanel
-          title="Check your sandbox key"
-          method="GET"
-        >{`$ curl https://api.kivanta.example/v1/credentials/introspect \\
-    -H "Authorization: Bearer $KIVANTA_SECRET_KEY"
-
-{
-  "data": {
-    "credential_id": "0193…",
-    "project_id": "0193…",
-    "environment": "sandbox",
-    "scopes": []
-  }
-}`}</CodePanel>
+        <CodePanel title="Create a collection request" method="POST" preview>
+          {collectionRequestExample}
+        </CodePanel>
       </div>
-      <Section
-        title="Platform"
-        description="What exists today and what is being built. Hostnames in examples are illustrative."
-      >
+      <Section title="Platform" description="What exists today and what is being built.">
         <FeatureGrid
           features={[
             {
@@ -90,22 +88,10 @@ export default function DevelopersPage() {
           ]}
         />
       </Section>
-      <Section
-        title="Webhook signatures"
-        description="Verify every event with a constant-time comparison and reject timestamps older than five minutes."
-      >
-        <CodePanel title="Header format">{`Kivanta-Signature: t=1700000000,v1=<hex HMAC-SHA256(secret, "<t>.<raw body>")>`}</CodePanel>
-        <p className="mt-6 text-body text-muted-foreground">
-          Full reference:{" "}
-          <a
-            className="font-medium text-primary underline-offset-4 hover:underline"
-            href={publicEnv.apiDocsUrl}
-          >
-            API reference
-          </a>
-          .
-        </p>
-      </Section>
+      <ClosingCta
+        title="Build with Kivanta"
+        description="Create a developer account to get sandbox keys today. Collections go live once MTN and Airtel certification is complete."
+      />
     </>
   );
 }

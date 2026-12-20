@@ -16,6 +16,9 @@ const nextConfig: NextConfig = {
   transpilePackages: ["@kivanta/api-client"],
   poweredByHeader: false,
   typedRoutes: true,
+  async redirects() {
+    return [{ source: "/businesses", destination: "/payments", permanent: true }];
+  },
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }];
   },

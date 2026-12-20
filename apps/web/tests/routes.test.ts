@@ -31,7 +31,6 @@ describe("routes", () => {
       "about",
       "payments",
       "developers",
-      "businesses",
       "notifications",
       "pricing",
       "documentation",
@@ -42,6 +41,8 @@ describe("routes", () => {
       expect(existsSync(marketingPageFor(r)), r).toBe(true);
     }
     expect(existsSync(path.join(appDir, "(marketing)", "page.tsx"))).toBe(true);
+    // Businesses merged into Payments; next.config.ts redirects the old address.
+    expect(existsSync(marketingPageFor("businesses"))).toBe(false);
     for (const r of [
       "auth/login",
       "auth/register",

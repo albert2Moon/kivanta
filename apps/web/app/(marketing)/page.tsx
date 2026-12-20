@@ -1,33 +1,41 @@
+import { ChevronDown } from "lucide-react";
 import type { Metadata } from "next";
+import Link from "next/link";
 
 import { ImagePlaceholder } from "@/components/kivanta/image-placeholder";
-import { CtaLink, EarlyAccessNote } from "@/components/marketing/blocks";
 import {
-  HeroVisual,
-  ImagePanel,
-  NetworkName,
-  PayScreen,
-  PhoneFrame,
-  SmsInboxScreen,
-  SuccessScreen,
-  WaitingScreen,
-} from "@/components/marketing/product-visuals";
+  CodePanel,
+  collectionRequestExample,
+  container,
+  CtaLink,
+  EarlyAccessNote,
+} from "@/components/marketing/blocks";
+import { Phone } from "@/components/marketing/phone";
 import {
-  Accordion,
-  AccordionContent,
-  AccordionItem,
-  AccordionTrigger,
-} from "@/components/ui/accordion";
+  ApproveScreen,
+  approveSummary,
+  DashboardScreen,
+  dashboardSummary,
+  PayLinkScreen,
+  payLinkSummary,
+  ReceiptScreen,
+  receiptSummary,
+  SmsCard,
+  SmsReceiptScreen,
+  smsSummary,
+} from "@/components/marketing/phone-screens";
 import { Button } from "@/components/ui/button";
+import { pageMetadata } from "@/lib/metadata";
 import { publicEnv } from "@/lib/public-env";
+import { holdLine, site } from "@/lib/site";
 
-export const metadata: Metadata = {
-  title: { absolute: "Kivanta: get paid with MTN and Airtel mobile money" },
+export const metadata: Metadata = pageMetadata({
+  title: "Kivanta: get paid with MTN and Airtel mobile money",
+  absoluteTitle: true,
   description:
-    "Send a payment link, show a QR code or share an invoice. Your customer pays from their phone, and you both get a confirmation by SMS.",
-};
-
-const container = "mx-auto max-w-6xl px-6 lg:px-8";
+    "Send a payment link, show a QR code or share an invoice. Your customer pays from their phone with MTN or Airtel, and every payment lands in one dashboard.",
+  path: "/",
+});
 
 export default function HomePage() {
   return (
@@ -35,6 +43,7 @@ export default function HomePage() {
       <Hero />
       <Networks />
       <HowItWorks />
+      <WhyNotMerchantCode />
       <Everything />
       {publicEnv.showAudienceSection ? <WhoItsFor /> : null}
       <ForDevelopers />
@@ -45,16 +54,21 @@ export default function HomePage() {
   );
 }
 
+const link = "text-primary underline underline-offset-4";
+
 function Hero() {
   return (
-    <section className={`${container} grid items-center gap-12 py-14 sm:py-20 lg:grid-cols-2`}>
+    <section
+      className={`${container} grid items-center gap-12 pt-12 pb-16 sm:pt-20 lg:grid-cols-2`}
+    >
       <div>
         <h1 className="max-w-prose text-display">Get paid with MTN and Airtel mobile money</h1>
         <p className="mt-5 max-w-prose text-body text-muted-foreground">
           Send a payment link, show a QR code or share an invoice. Your customer pays from their
-          phone, and you both get a confirmation by SMS. MTN and Airtel payments arrive in one
-          place, so you never check two phones again.
+          phone, and MTN and Airtel payments arrive in one dashboard, so you never check two phones
+          again.
         </p>
+        <p className="mt-3 max-w-prose text-ui text-muted-foreground">{holdLine}</p>
         <div className="mt-8 flex flex-wrap gap-3">
           <CtaLink href="/auth/register">Get early access</CtaLink>
           <Button
@@ -74,16 +88,39 @@ function Hero() {
   );
 }
 
+function HeroVisual() {
+  const card = "rounded-lg border border-border bg-card p-4 shadow-md";
+  return (
+    <div className="w-full justify-self-center lg:w-auto lg:justify-self-end">
+      {/* Desktop: tilted phone with the SMS card overlapping. */}
+      <div className="relative hidden pr-24 lg:block">
+        <Phone variant="tilted" size="lg" summary={receiptSummary}>
+          <ReceiptScreen />
+        </Phone>
+        <SmsCard className={`${card} absolute right-0 bottom-10 w-64`} />
+      </div>
+      {/* Mobile: the top of the phone, with the card stacked below. */}
+      <div className="grid justify-items-center lg:hidden">
+        <Phone crop="top" size="lg" summary={receiptSummary}>
+          <ReceiptScreen />
+        </Phone>
+        <SmsCard className={`${card} relative -mt-8 w-full max-w-80`} />
+      </div>
+    </div>
+  );
+}
+
 function Networks() {
   return (
     <section aria-label="Supported networks" className="border-y border-border bg-card">
-      <div className={`${container} flex flex-wrap items-center gap-x-6 gap-y-3 py-6`}>
+      <div
+        className={`${container} grid gap-2 py-6 sm:flex sm:flex-wrap sm:items-center sm:gap-x-6`}
+      >
         <span className="text-ui text-muted-foreground">Your customers pay with</span>
-        <NetworkName>MTN Mobile Money</NetworkName>
-        <NetworkName>Airtel Money</NetworkName>
-        <span className="text-ui text-muted-foreground">
-          More networks and countries to follow.
-        </span>
+        <ul className="flex flex-wrap gap-x-6 gap-y-2">
+          <li className="text-ui font-medium">MTN Mobile Money</li>
+          <li className="text-ui font-medium">Airtel Money</li>
+        </ul>
       </div>
     </section>
   );
@@ -93,18 +130,31 @@ function HowItWorks() {
   const steps = [
     {
       title: "Create a payment link or invoice",
-      text: "Type the amount and what it's for. Share the link on WhatsApp, by SMS or print the QR code.",
-      screen: <PayScreen />,
+      text: "Type the amount and what it's for. Share the link on WhatsApp or by SMS, or print the QR code.",
+      phone: (
+        <Phone crop="top" size="md" summary={payLinkSummary}>
+          <PayLinkScreen />
+        </Phone>
+      ),
     },
     {
       title: "Your customer pays from their phone",
       text: "They approve with their mobile money PIN. Customers with any phone can pay: send a link to smartphones, or send a payment request straight to a number.",
-      screen: <WaitingScreen />,
+      phone: (
+        <Phone crop="top" size="md" summary={approveSummary}>
+          <ApproveScreen />
+        </Phone>
+      ),
     },
     {
-      title: "You're notified straight away",
-      text: "An SMS and email confirm it, and the payment appears in your dashboard with a receipt.",
-      screen: <SmsInboxScreen />,
+      title: "You see it straight away",
+      text: "The payment shows in your dashboard as soon as the network confirms it, and your customer can get an SMS receipt.",
+      note: holdLine,
+      phone: (
+        <Phone crop="top" size="md" summary={smsSummary}>
+          <SmsReceiptScreen />
+        </Phone>
+      ),
     },
   ];
   return (
@@ -119,19 +169,52 @@ function HowItWorks() {
         <ol className="mt-10 grid gap-6 md:grid-cols-3">
           {steps.map((s, i) => (
             <li key={s.title} className="overflow-hidden rounded-xl border border-border bg-card">
-              <ImagePanel decorative className="aspect-[4/3] items-start rounded-none pt-6">
-                <div>
-                  <PhoneFrame scale={0.46}>{s.screen}</PhoneFrame>
-                </div>
-              </ImagePanel>
+              <div className="flex justify-center bg-muted px-4 pt-6">{s.phone}</div>
               <div className="p-5">
                 <span className="amount text-ui font-medium text-primary">{i + 1}</span>
                 <h3 className="mt-1 text-heading">{s.title}</h3>
                 <p className="mt-1 text-ui text-muted-foreground">{s.text}</p>
+                {s.note ? (
+                  <p className="mt-3 text-caption text-muted-foreground">{s.note}</p>
+                ) : null}
               </div>
             </li>
           ))}
         </ol>
+      </div>
+    </section>
+  );
+}
+
+function WhyNotMerchantCode() {
+  const points = [
+    {
+      title: "Both networks in one dashboard",
+      text: "MTN and Airtel payments side by side, with one total for the day.",
+    },
+    {
+      title: "Payment links for sales away from the counter",
+      text: "Send a link on WhatsApp and get paid for orders, deliveries and bookings.",
+    },
+    {
+      title: "Receipts, invoices and reports",
+      text: "Receipts for your customers, invoices with your name on them, and reports your accountant can download.",
+    },
+  ];
+  return (
+    <section aria-labelledby="why-title" className="border-t border-border bg-card py-16 sm:py-20">
+      <div className={container}>
+        <h2 id="why-title" className="text-title">
+          Why not just a merchant code?
+        </h2>
+        <ul className="mt-10 grid gap-x-10 gap-y-8 md:grid-cols-3">
+          {points.map((p) => (
+            <li key={p.title} className="border-t border-border pt-5">
+              <h3 className="text-heading">{p.title}</h3>
+              <p className="mt-1.5 text-body text-muted-foreground">{p.text}</p>
+            </li>
+          ))}
+        </ul>
       </div>
     </section>
   );
@@ -143,13 +226,10 @@ function Everything() {
       title: "Payment links and QR codes",
       text: "Send a link for any amount, or print one QR code for your counter. Customers pay without asking for your number.",
     },
-    {
-      title: "Invoices",
-      text: "Bill a client with your name on it, and see when it's paid.",
-    },
+    { title: "Invoices", text: "Bill a client with your name on it, and see when it's paid." },
     {
       title: "SMS and email receipts",
-      text: "Every payment confirmed to you and your customer, automatically.",
+      text: "Receipts for your customers. SMS receipts use SMS credits; Growth and Scale include some every month.",
     },
     {
       title: "Reports for your accountant",
@@ -157,10 +237,7 @@ function Everything() {
     },
   ];
   return (
-    <section
-      aria-labelledby="everything-title"
-      className="border-t border-border bg-card py-16 sm:py-20"
-    >
+    <section aria-labelledby="everything-title" className="border-t border-border py-16 sm:py-20">
       <div className={container}>
         <h2 id="everything-title" className="text-title">
           Everything you need to collect payments
@@ -171,7 +248,7 @@ function Everything() {
         <ul className="mt-10 grid gap-x-10 gap-y-8 sm:grid-cols-2 lg:grid-cols-4">
           {items.map((item) => (
             <li key={item.title} className="border-t border-border pt-5">
-              <h3 className="text-body font-medium">{item.title}</h3>
+              <h3 className="text-heading">{item.title}</h3>
               <p className="mt-1 text-ui text-muted-foreground">{item.text}</p>
             </li>
           ))}
@@ -181,6 +258,7 @@ function Everything() {
   );
 }
 
+/** Hidden by NEXT_PUBLIC_SHOW_AUDIENCE_SECTION until real photography exists. */
 function WhoItsFor() {
   const groups = [
     { title: "Shops and market traders", photo: "Photo to come: shopkeeper at counter" },
@@ -212,7 +290,7 @@ function WhoItsFor() {
 
 function ForDevelopers() {
   return (
-    <section aria-labelledby="dev-title" className={`${container} pb-16 sm:pb-20`}>
+    <section aria-labelledby="dev-title" className={`${container} pt-16 pb-16 sm:pb-20`}>
       <div className="grid items-center gap-10 rounded-2xl bg-graphite-900 p-8 text-graphite-100 md:p-12 lg:grid-cols-2">
         <div>
           <h2 id="dev-title" className="text-title text-graphite-50">
@@ -225,26 +303,30 @@ function ForDevelopers() {
           <Button
             size="lg"
             variant="outline"
-            className="mt-6 h-11 px-5 text-foreground"
-            render={<a href="/developers" />}
+            className="mt-6 hidden h-11 px-5 text-foreground lg:inline-flex"
+            render={<Link href="/developers" />}
             nativeButton={false}
           >
             Read the developer docs
           </Button>
+          <Link
+            href="/developers"
+            className="mt-4 inline-flex min-h-11 items-center text-body font-medium text-graphite-50 underline underline-offset-4 lg:hidden"
+          >
+            See the API
+          </Link>
         </div>
-        <pre className="min-w-0 overflow-x-auto rounded-lg border border-graphite-700 bg-graphite-950 p-5 font-mono text-code text-graphite-100">
-          <code>{`GET /v1/credentials/introspect
-Authorization: Bearer kv_test_...
-
-{ "data": { "environment": "sandbox", "scopes": [] } }`}</code>
-        </pre>
+        <div className="dark hidden min-w-0 text-foreground lg:block">
+          <CodePanel title="Create a collection request" method="POST" preview>
+            {collectionRequestExample}
+          </CodePanel>
+        </div>
       </div>
     </section>
   );
 }
 
 function MoneyAndQuestions() {
-  // ⚠️ Check this wording against the final settlement arrangement and legal advice before launch.
   const faq: { q: string; a: React.ReactNode }[] = [
     {
       q: "Do I need a developer?",
@@ -252,7 +334,7 @@ function MoneyAndQuestions() {
     },
     {
       q: "How do I receive the money?",
-      a: "Customers pay with mobile money. Kivanta holds each payment for 24 to 48 hours, then pays it out to the MTN Mobile Money number you choose, minus our fee. You can see every payment and when it becomes available on your Balance page.",
+      a: "Customers pay with MTN Mobile Money or Airtel Money. Kivanta holds each payment for up to 48 hours (24 hours once your business is established), then pays it out to the MTN Mobile Money or Airtel Money number you choose, minus our fee. Your Balance page shows every payment and when it will be paid out.",
     },
     {
       q: "What does it cost?",
@@ -260,16 +342,20 @@ function MoneyAndQuestions() {
         <>
           Free to start, with a small fee on each payment you receive. Paid plans lower the fee and
           add more branches and team members.{" "}
-          <a className="text-primary underline underline-offset-4" href="/pricing">
+          <Link className={link} href="/pricing">
             See pricing
-          </a>
+          </Link>
           .
         </>
       ),
     },
     {
+      q: "Does my customer get an SMS receipt?",
+      a: "If you turn SMS receipts on. Each SMS uses SMS credits: Growth and Scale include credits every month, and on any plan you can buy SMS bundles.",
+    },
+    {
       q: "When can I start?",
-      a: "You can create your account and verify your business today. Receiving payments opens once the mobile money connections are certified; we'll let you know.",
+      a: "You can create your account and add your business details today. Receiving payments opens once MTN and Airtel certification is complete; we'll email you.",
     },
   ];
   return (
@@ -282,40 +368,44 @@ function MoneyAndQuestions() {
           <h2 id="money-title" className="text-title">
             Your money, paid out to your number
           </h2>
+          <p className="mt-3 max-w-prose text-body text-muted-foreground">{holdLine}</p>
           <p className="mt-3 max-w-prose text-body text-muted-foreground">
-            Payments are held for 24 to 48 hours, then paid out to your MTN Mobile Money number.
             Every payment has a record you can check and download.
           </p>
         </div>
-        <Accordion defaultValue={[faq[0]!.q]}>
-          {faq.map((item) => (
-            <AccordionItem key={item.q} value={item.q}>
-              <AccordionTrigger className="text-body">{item.q}</AccordionTrigger>
-              <AccordionContent className="text-body text-muted-foreground">
-                {item.a}
-              </AccordionContent>
-            </AccordionItem>
+        <div className="divide-y divide-border border-y border-border">
+          {faq.map((item, i) => (
+            <details key={item.q} className="group" open={i === 0}>
+              <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-4 rounded-md py-3 text-body font-medium outline-none focus-visible:ring-3 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+                {item.q}
+                <ChevronDown
+                  className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180 motion-reduce:transition-none"
+                  aria-hidden
+                />
+              </summary>
+              <div className="pb-4 text-body text-muted-foreground">{item.a}</div>
+            </details>
           ))}
-        </Accordion>
+        </div>
       </div>
     </section>
   );
 }
 
-/**
- * Who runs Kivanta and where held money sits. Every [PLACEHOLDER] needs the
- * confirmed legal wording before launch; never fill these in with guesses.
- */
+/** Only facts the founder has confirmed are shown; unconfirmed rows are left out. */
 function Trust() {
   const facts = [
-    { label: "Company", value: "[PLACEHOLDER: registered legal entity and company number]" },
-    { label: "Licence", value: "[PLACEHOLDER: licence wording and regulator]" },
     {
-      label: "Where your money is held",
-      value: "[PLACEHOLDER: the account held payments sit in during the 24 to 48 hours]",
+      label: "Who we are",
+      value: site.legalName
+        ? `${site.legalName}${site.registrationNumber ? `, company number ${site.registrationNumber}` : ""}`
+        : `${site.name}, based in ${site.city}.`,
     },
-    { label: "Contact", value: "[PLACEHOLDER: phone number and support email]" },
-  ];
+    site.licence ? { label: "Licence", value: site.licence } : null,
+    site.heldFundsLocation
+      ? { label: "Where your money is held", value: site.heldFundsLocation }
+      : null,
+  ].filter((f): f is { label: string; value: string } => f !== null);
   return (
     <section aria-labelledby="trust-title" className="border-t border-border py-16 sm:py-20">
       <div className={`${container} grid gap-10 lg:grid-cols-[1fr_1.3fr]`}>
@@ -324,8 +414,7 @@ function Trust() {
             Who looks after your money
           </h2>
           <p className="mt-3 max-w-prose text-body text-muted-foreground">
-            Kivanta holds each payment for 24 to 48 hours before paying it out. Here is who we are
-            and where that money is kept in the meantime.
+            Kivanta holds each payment for up to 48 hours before paying it out to your number.
           </p>
         </div>
         <dl className="grid gap-x-10 gap-y-6 sm:grid-cols-2">
@@ -335,18 +424,37 @@ function Trust() {
               <dd className="mt-1 text-body text-muted-foreground">{f.value}</dd>
             </div>
           ))}
+          <div className="border-t border-border pt-4">
+            <dt className="text-ui font-medium">Talk to a person</dt>
+            <dd className="mt-1 text-body text-muted-foreground">
+              <a className={link} href={`mailto:${site.supportEmail}`}>
+                {site.supportEmail}
+              </a>
+              <br />
+              <a className={link} href={`tel:+${site.supportPhoneIntl}`}>
+                {site.supportPhone}
+              </a>{" "}
+              (calls and WhatsApp)
+            </dd>
+          </div>
           <div className="border-t border-border pt-4 sm:col-span-2">
             <dt className="text-ui font-medium">The rules</dt>
             <dd className="mt-1 text-body text-muted-foreground">
-              How payments, holds and payouts work is set out in our{" "}
-              <a className="text-primary underline underline-offset-4" href="/terms">
-                terms
-              </a>{" "}
-              and{" "}
-              <a className="text-primary underline underline-offset-4" href="/privacy">
-                privacy notice
-              </a>
-              .
+              {site.legalPagesFinal ? (
+                <>
+                  How payments, holds and payouts work is set out in our{" "}
+                  <Link className={link} href="/terms">
+                    terms
+                  </Link>{" "}
+                  and{" "}
+                  <Link className={link} href="/privacy">
+                    privacy notice
+                  </Link>
+                  .
+                </>
+              ) : (
+                "Our terms and privacy notice are being finalised and will be published before payments go live."
+              )}
             </dd>
           </div>
         </dl>
@@ -372,20 +480,15 @@ function FinalCta() {
             </CtaLink>
           </div>
           <p className="mt-4 text-ui text-muted-foreground">
-            You create an account and add your business details. Payments open once the mobile money
-            connections are certified, and we&apos;ll email you when they do.
+            You create an account and add your business details. Payments open once MTN and Airtel
+            certification is complete, and we&apos;ll email you when they do.
           </p>
         </div>
-        <ImagePanel
-          label="Illustration: the payment confirmation a customer sees"
-          className="min-h-80 rounded-none"
-        >
-          <div className="translate-y-16">
-            <PhoneFrame scale={0.55}>
-              <SuccessScreen />
-            </PhoneFrame>
-          </div>
-        </ImagePanel>
+        <div className="flex justify-center bg-muted px-6 pt-10">
+          <Phone crop="top" size="md" summary={dashboardSummary}>
+            <DashboardScreen />
+          </Phone>
+        </div>
       </div>
     </section>
   );

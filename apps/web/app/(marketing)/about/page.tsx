@@ -1,43 +1,55 @@
-import type { Metadata } from "next";
+import { ClosingCta, PageHero, Prose } from "@/components/marketing/blocks";
+import { pageMetadata } from "@/lib/metadata";
+import { site } from "@/lib/site";
 
-import { PageHero, Prose } from "@/components/marketing/blocks";
-
-export const metadata: Metadata = { title: "About" };
+export const metadata = pageMetadata({
+  title: "About",
+  description:
+    "Kivanta is building payments and customer messaging for businesses, starting with mobile money in Uganda.",
+  path: "/about",
+});
 
 export default function AboutPage() {
   return (
     <>
       <PageHero
         title="Infrastructure for how Africa pays and communicates"
-        description="Kivanta (working name) is building payment and business communication infrastructure, starting with mobile money in Uganda."
+        description="Kivanta is building payment and business communication infrastructure, starting with mobile money in Uganda."
       />
       <Prose>
         <h2>What we are building</h2>
         <p>
-          A single platform where developers integrate mobile money collections, signed webhooks and
-          email/SMS messaging, and where businesses accept payments through links, QR codes and
-          invoices without writing code.
+          One place where businesses accept mobile money through links, QR codes and invoices
+          without writing code, and where developers add collections, signed webhooks and SMS and
+          email to their own apps.
         </p>
         <h2>Principles</h2>
         <ul>
           <li>
-            A payment is only successful when the provider confirms it and we have verified that
+            A payment is only successful when the network confirms it and we have verified that
             confirmation.
           </li>
           <li>
             Customer payments are held for 24 to 48 hours and then paid out to the number each
             business chooses, with every movement recorded in a ledger.
           </li>
-          <li>Every organisation&apos;s data is isolated and every sensitive action is audited.</li>
-          <li>We publish what is live, and label what is planned.</li>
+          <li>Every business&apos;s data is kept separate and every sensitive action is logged.</li>
+          <li>We say what is live, and label what is planned.</li>
         </ul>
+        <h2>Who&apos;s behind Kivanta</h2>
+        <p>
+          {site.legalName ?? site.name} is a small team based in {site.city}, Uganda. You can reach
+          us directly at <a href={`mailto:${site.supportEmail}`}>{site.supportEmail}</a> or on{" "}
+          <a href={`tel:+${site.supportPhoneIntl}`}>{site.supportPhone}</a> (calls and WhatsApp).
+        </p>
+        {site.registrationNumber ? <p>Registration number: {site.registrationNumber}.</p> : null}
         <h2>Where we are</h2>
         <p>
-          Kivanta is pre-launch. Accounts, organizations, projects and API keys are available in
-          early access. Payment provider integrations are in development and depend on provider
-          agreements and certification.
+          Kivanta is in early access. You can create an account, set up your business and invite
+          your team today. Payments open once MTN and Airtel certification is complete.
         </p>
       </Prose>
+      <ClosingCta />
     </>
   );
 }

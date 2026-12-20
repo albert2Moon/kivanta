@@ -1,9 +1,12 @@
-import type { Metadata } from "next";
-
-import { PageHero, Prose } from "@/components/marketing/blocks";
+import { ClosingCta, PageHero, Prose } from "@/components/marketing/blocks";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { pageMetadata } from "@/lib/metadata";
 
-export const metadata: Metadata = { title: "Terms of service" };
+export const metadata = pageMetadata({
+  title: "Terms of service",
+  description: "Kivanta terms of service. The full terms are being finalised.",
+  path: "/terms",
+});
 
 export default function Page() {
   return (
@@ -28,6 +31,7 @@ export default function Page() {
           <li>Liability, suspension and termination.</li>
         </ul>
       </Prose>
+      <ClosingCta />
     </>
   );
 }

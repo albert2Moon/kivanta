@@ -1,25 +1,52 @@
-import type { Metadata } from "next";
+import type { Route } from "next";
 
-import { CtaLink, PageHero, Prose } from "@/components/marketing/blocks";
+import { ClosingCta, CtaLink, PageHero, Prose } from "@/components/marketing/blocks";
+import { pageMetadata } from "@/lib/metadata";
+import { site } from "@/lib/site";
 
-export const metadata: Metadata = { title: "Contact" };
+export const metadata = pageMetadata({
+  title: "Contact",
+  description: "Email, call or WhatsApp the Kivanta team in Kampala.",
+  path: "/contact",
+});
 
 export default function ContactPage() {
   return (
     <>
       <PageHero
-        title="Talk to us"
-        description="Public contact channels will be published at launch. During early access, create an account and we will reach out through the email you register with."
+        title="Talk to a person"
+        description="Questions about getting paid, pricing or the API? Email, call or WhatsApp us and someone on the team will reply."
       >
-        <CtaLink href="/auth/register">Join early access</CtaLink>
+        <CtaLink href={`mailto:${site.supportEmail}` as Route}>Email {site.supportEmail}</CtaLink>
+        <CtaLink href="/auth/register" variant="outline">
+          Join early access
+        </CtaLink>
       </PageHero>
       <Prose>
+        <h2>Support</h2>
+        <ul>
+          <li>
+            Email: <a href={`mailto:${site.supportEmail}`}>{site.supportEmail}</a>
+          </li>
+          <li>
+            Phone: <a href={`tel:+${site.supportPhoneIntl}`}>{site.supportPhone}</a>
+          </li>
+          <li>
+            WhatsApp: <a href={`https://wa.me/${site.supportPhoneIntl}`}>{site.supportPhone}</a>
+          </li>
+        </ul>
         <h2>Partnerships and providers</h2>
         <p>
-          Payment providers, aggregators and regulators interested in working with Kivanta can reach
-          the team through early-access registration in the meantime.
+          Payment providers, aggregators and regulators can reach us at{" "}
+          {site.partnershipsEmail ? (
+            <a href={`mailto:${site.partnershipsEmail}`}>{site.partnershipsEmail}</a>
+          ) : (
+            <a href={`mailto:${site.supportEmail}`}>{site.supportEmail}</a>
+          )}
+          .
         </p>
       </Prose>
+      <ClosingCta />
     </>
   );
 }

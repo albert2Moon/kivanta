@@ -14,6 +14,9 @@ export default function MarketingLayout({ children }: { children: React.ReactNod
       >
         Skip to content
       </a>
+      <p className="border-b border-border bg-card px-6 py-2 text-center text-caption text-muted-foreground">
+        Early access: payments open once MTN and Airtel certification is complete.
+      </p>
       <MarketingHeader />
       <main id="main" className="flex-1">
         {children}

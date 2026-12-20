@@ -1,9 +1,12 @@
-import type { Metadata } from "next";
-
-import { PageHero, Prose } from "@/components/marketing/blocks";
+import { ClosingCta, PageHero, Prose } from "@/components/marketing/blocks";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { pageMetadata } from "@/lib/metadata";
 
-export const metadata: Metadata = { title: "Privacy policy" };
+export const metadata = pageMetadata({
+  title: "Privacy policy",
+  description: "How Kivanta will handle your data. The full notice is being finalised.",
+  path: "/privacy",
+});
 
 export default function Page() {
   return (
@@ -34,6 +37,7 @@ export default function Page() {
           <li>How to contact us about your data.</li>
         </ul>
       </Prose>
+      <ClosingCta />
     </>
   );
 }
