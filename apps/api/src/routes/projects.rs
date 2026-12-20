@@ -126,6 +126,13 @@ pub async fn update(
     Json(input): Json<UpdateProjectRequest>,
 ) -> ApiResult<Json<Data<Project>>> {
     let access = project_access(&state, &current, project_id, Permission::ProjectsManage).await?;
+    plan_limits::check_editable(
+        &state.db,
+        access.organization_id,
+        Limit::Projects,
+        project_id,
+    )
+    .await?;
     Ok(Data::new(
         kivanta_projects::update(
             &state.db,
@@ -189,6 +196,13 @@ pub async fn create_api_key(
     Json(input): Json<CreateApiKeyInput>,
 ) -> ApiResult<(StatusCode, Json<Data<CreatedApiKey>>)> {
     let access = project_access(&state, &current, project_id, Permission::ApiKeysManage).await?;
+    plan_limits::check_editable(
+        &state.db,
+        access.organization_id,
+        Limit::Projects,
+        project_id,
+    )
+    .await?;
     let created = api_keys::create(&state.db, &access, project_id, input, &current.ctx).await?;
     Ok((StatusCode::CREATED, Data::new(created)))
 }

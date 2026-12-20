@@ -597,3 +597,108 @@ pub async fn update_bundle(
         control::update_bundle(&state.db, current.user.id, &code, input, &current.ctx).await?,
     ))
 }
+
+/// An organisation's plan, overrides, add-ons, usage and holding period.
+#[utoipa::path(get, operation_id = "control_organization_plan", path = "/v1/admin/organizations/{organization_id}/plan", tag = "admin",
+    security(("session" = [])), params(("organization_id" = Uuid, Path)),
+    responses((status = 200, body = Data<kivanta_payments::plan_admin::OrganizationPlan>), (status = 404, body = ErrorBody)))]
+pub async fn organization_plan(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path(organization_id): Path<Uuid>,
+) -> ApiResult<Json<Data<kivanta_payments::plan_admin::OrganizationPlan>>> {
+    platform(&state, &current, PlatformPermission::OrganizationsRead).await?;
+    Ok(Data::new(
+        kivanta_payments::plan_admin::organization_plan(&state.db, organization_id).await?,
+    ))
+}
+
+/// Move an organisation to a plan (Enterprise included). Dearer plans apply at
+/// once with proration; cheaper ones from the 1st of next month.
+#[utoipa::path(put, operation_id = "control_organization_plan_change", path = "/v1/admin/organizations/{organization_id}/plan", tag = "admin",
+    security(("session" = [])), params(("organization_id" = Uuid, Path)), request_body = kivanta_payments::plan_admin::StaffPlanInput,
+    responses((status = 204), (status = 404, body = ErrorBody), (status = 422, body = ErrorBody)))]
+pub async fn organization_plan_change(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path(organization_id): Path<Uuid>,
+    Json(input): Json<kivanta_payments::plan_admin::StaffPlanInput>,
+) -> ApiResult<StatusCode> {
+    platform(&state, &current, PlatformPermission::OrganizationsManage).await?;
+    kivanta_payments::plan_admin::change_plan(
+        &state.db,
+        current.user.id,
+        organization_id,
+        input,
+        &current.ctx,
+    )
+    .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Replace an organisation's plan overrides (Enterprise terms); an empty body clears them.
+#[utoipa::path(put, operation_id = "control_organization_plan_overrides", path = "/v1/admin/organizations/{organization_id}/plan/overrides", tag = "admin",
+    security(("session" = [])), params(("organization_id" = Uuid, Path)), request_body = kivanta_payments::plan_admin::OverridesInput,
+    responses((status = 204), (status = 404, body = ErrorBody), (status = 422, body = ErrorBody)))]
+pub async fn organization_plan_overrides(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path(organization_id): Path<Uuid>,
+    Json(input): Json<kivanta_payments::plan_admin::OverridesInput>,
+) -> ApiResult<StatusCode> {
+    platform(&state, &current, PlatformPermission::OrganizationsManage).await?;
+    kivanta_payments::plan_admin::set_overrides(
+        &state.db,
+        current.user.id,
+        organization_id,
+        input,
+        &current.ctx,
+    )
+    .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Set how many of an add-on an organisation has (0 removes it).
+#[utoipa::path(put, operation_id = "control_organization_addon", path = "/v1/admin/organizations/{organization_id}/plan/addons/{addon_code}", tag = "admin",
+    security(("session" = [])), params(("organization_id" = Uuid, Path), ("addon_code" = String, Path)), request_body = kivanta_payments::plan_admin::AddonInput,
+    responses((status = 204), (status = 404, body = ErrorBody), (status = 409, body = ErrorBody), (status = 422, body = ErrorBody)))]
+pub async fn organization_addon(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path((organization_id, addon_code)): Path<(Uuid, String)>,
+    Json(input): Json<kivanta_payments::plan_admin::AddonInput>,
+) -> ApiResult<StatusCode> {
+    platform(&state, &current, PlatformPermission::OrganizationsManage).await?;
+    kivanta_payments::plan_admin::set_addon(
+        &state.db,
+        current.user.id,
+        organization_id,
+        &addon_code,
+        input,
+        &current.ctx,
+    )
+    .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Fix an organisation's holding period, or (`hold_hours: null`) return it to the earned rule.
+#[utoipa::path(put, operation_id = "control_organization_hold", path = "/v1/admin/organizations/{organization_id}/hold", tag = "admin",
+    security(("session" = [])), params(("organization_id" = Uuid, Path)), request_body = kivanta_payments::plan_admin::HoldInput,
+    responses((status = 204), (status = 404, body = ErrorBody), (status = 409, body = ErrorBody), (status = 422, body = ErrorBody)))]
+pub async fn organization_hold(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path(organization_id): Path<Uuid>,
+    Json(input): Json<kivanta_payments::plan_admin::HoldInput>,
+) -> ApiResult<StatusCode> {
+    platform(&state, &current, PlatformPermission::OrganizationsManage).await?;
+    kivanta_payments::plan_admin::set_hold(
+        &state.db,
+        current.user.id,
+        organization_id,
+        input,
+        &current.ctx,
+    )
+    .await?;
+    Ok(StatusCode::NO_CONTENT)
+}

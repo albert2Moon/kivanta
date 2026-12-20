@@ -42,6 +42,11 @@ pub async fn run(
                     Ok(n) => tracing::info!(issued = n, "issued monthly Kivanta invoices"),
                     Err(err) => tracing::error!(error = ?err, "issuing monthly invoices failed"),
                 }
+                match kivanta_payments::plan_limits::grant_included_sms(&pool, kivanta_payments::billing::kampala_today()).await {
+                    Ok(0) => {}
+                    Ok(n) => tracing::info!(organizations = n, "granted included SMS credits for the month"),
+                    Err(err) => tracing::error!(error = ?err, "granting included SMS credits failed"),
+                }
                 match kivanta_payments::overdue::run(&pool, kivanta_payments::billing::kampala_today()).await {
                     Ok(s) if s == Default::default() => {}
                     Ok(s) => tracing::info!(reminders = s.reminders, held = s.held, released = s.released, "billing reminders and holds"),

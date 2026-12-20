@@ -398,7 +398,7 @@ pub async fn effective(conn: &mut PgConnection, organization_id: Uuid) -> Result
         _ => None,
     };
     let overrides: Option<Overrides> = sqlx::query_as(
-        "SELECT monthly_amount_minor, annual_amount_minor, collection_fee_bps, limits, features
+        "SELECT monthly_amount_minor, annual_amount_minor, collection_fee_bps::bigint AS collection_fee_bps, limits, features
            FROM organization_plan_overrides WHERE organization_id = $1",
     )
     .bind(organization_id)
@@ -534,6 +534,79 @@ pub async fn ensure_room(
     ))
 }
 
+/// After a downgrade nothing is deleted: the oldest items up to the limit
+/// stay editable and the newer ones over it become read-only until the
+/// organisation upgrades or archives others. Refuses editing `item_id` when it
+/// is one of those. Archiving, removing, revoking keys and taking payments are
+/// never refused, so an organisation can always get back under its limit.
+pub async fn ensure_editable(
+    conn: &mut PgConnection,
+    organization_id: Uuid,
+    limit: Limit,
+    item_id: Uuid,
+) -> Result<()> {
+    let plan = effective(conn, organization_id).await?;
+    let Some(max) = plan.limit(limit) else {
+        return Ok(());
+    };
+    let sql = match limit {
+        Limit::Branches => {
+            "SELECT r FROM (SELECT id, row_number() OVER (ORDER BY created_at, id) AS r
+                              FROM branches WHERE organization_id = $1 AND status = 'active') x
+              WHERE id = $2"
+        }
+        Limit::Projects => {
+            "SELECT r FROM (SELECT id, row_number() OVER (ORDER BY created_at, id) AS r
+                              FROM projects WHERE organization_id = $1 AND status = 'active') x
+              WHERE id = $2"
+        }
+        Limit::TeamMembers => {
+            "SELECT r FROM (SELECT user_id AS id, row_number() OVER (ORDER BY created_at, user_id) AS r
+                              FROM organization_members
+                             WHERE organization_id = $1 AND status IN ('invited', 'active')) x
+              WHERE id = $2"
+        }
+        _ => return Ok(()),
+    };
+    let rank: Option<i64> = sqlx::query_scalar(sql)
+        .bind(organization_id)
+        .bind(item_id)
+        .fetch_optional(&mut *conn)
+        .await?;
+    let Some(rank) = rank else {
+        return Ok(());
+    };
+    if rank <= max {
+        return Ok(());
+    }
+    let current = count(conn, organization_id, limit).await?;
+    let upgrade_to = cheapest_allowing(limit, current);
+    let next = upgrade_to
+        .as_ref()
+        .map(|p| format!(" Upgrade to {p}, or archive or remove others, to change it."))
+        .unwrap_or_else(|| " Archive or remove others to change it.".into());
+    Err(Error::PlanLimit(Box::new(PlanLimitError {
+        limit: limit.key().into(),
+        current,
+        max: Some(max),
+        upgrade_to,
+        message: format!(
+            "Your plan allows {max} {}, so this one is read-only.{next}",
+            limit.noun()
+        ),
+    })))
+}
+
+/// [`ensure_editable`] on a pooled connection.
+pub async fn check_editable(
+    pool: &sqlx::PgPool,
+    organization_id: Uuid,
+    limit: Limit,
+    item_id: Uuid,
+) -> Result<()> {
+    ensure_editable(&mut *pool.acquire().await?, organization_id, limit, item_id).await
+}
+
 /// [`ensure_room`] on a pooled connection.
 pub async fn check(pool: &sqlx::PgPool, organization_id: Uuid, limit: Limit) -> Result<()> {
     ensure_room(&mut *pool.acquire().await?, organization_id, limit).await
@@ -587,12 +660,64 @@ pub async fn ensure_window(
     if back <= days {
         return Ok(());
     }
-    Err(limit_error(
-        limit,
-        back,
-        days,
-        cheapest_allowing(limit, back),
-    ))
+    let mut err = limit_error(limit, back, days, cheapest_allowing(limit, back));
+    if let Error::PlanLimit(e) = &mut err {
+        e.message
+            .push_str(" Older history is kept and shows again if you upgrade.");
+    }
+    Err(err)
+}
+
+/// History limited by plan: report history, CSV range and request logs.
+const HISTORY_LIMITS: [Limit; 3] = [
+    Limit::ReportHistoryDays,
+    Limit::CsvExportDays,
+    Limit::RequestLogRetentionDays,
+];
+
+/// History hidden by a recent downgrade: kept, not deleted, and shown again if
+/// the organisation moves back up before `until`.
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+pub struct HiddenHistory {
+    pub from_plan_name: String,
+    /// Request logs older than the current plan's window are deleted after this.
+    /// Reports and CSV exports keep their data; only the window shrinks.
+    pub until: DateTime<Utc>,
+}
+
+/// The most recent plan change in the last 30 days that shortened any history
+/// window, if any.
+pub async fn hidden_history(
+    conn: &mut PgConnection,
+    organization_id: Uuid,
+) -> Result<Option<HiddenHistory>> {
+    let now = effective(conn, organization_id).await?;
+    let changes: Vec<(String, DateTime<Utc>)> = sqlx::query_as(
+        "SELECT from_plan, changed_at FROM plan_changes
+          WHERE organization_id = $1 AND changed_at > now() - interval '30 days'
+          ORDER BY changed_at DESC",
+    )
+    .bind(organization_id)
+    .fetch_all(&mut *conn)
+    .await?;
+    let longer = |old: Option<i64>, new: Option<i64>| match (old, new) {
+        (None, Some(_)) => true,
+        (Some(o), Some(n)) => o > n,
+        _ => false,
+    };
+    for (from, at) in changes {
+        let before = combine(&from, None, &[], None);
+        if HISTORY_LIMITS
+            .iter()
+            .any(|&l| longer(before.limit(l), now.limit(l)))
+        {
+            return Ok(Some(HiddenHistory {
+                from_plan_name: before.plan_name,
+                until: at + chrono::Duration::days(30),
+            }));
+        }
+    }
+    Ok(None)
 }
 
 /// Days of request logs shown for an organisation: its plan's. `None` (no
@@ -683,6 +808,63 @@ pub async fn usage(conn: &mut PgConnection, organization_id: Uuid) -> Result<Vec
         });
     }
     Ok(out)
+}
+
+/// Grants each live organisation the SMS credits its plan includes for the
+/// month of `today` (Kampala), removing what was left of last month's. Safe to
+/// run any number of times: a month is granted once per organisation. An
+/// organisation that upgrades mid-month gets the new amount next month, unless
+/// this is its first month with included credits. Returns how many were granted.
+pub async fn grant_included_sms(pool: &sqlx::PgPool, today: chrono::NaiveDate) -> Result<u64> {
+    use chrono::Datelike;
+    use kivanta_notifications::{CreditKind, credits};
+    use kivanta_projects::Environment;
+    let period = today.with_day(1).unwrap_or(today);
+    // Organisations with credits to grant, or included credits still to expire.
+    let organizations: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT o.id FROM organizations o
+          WHERE o.deleted_at IS NULL AND o.status = 'active' AND o.verification_status = 'verified'
+            AND NOT EXISTS (SELECT 1 FROM credit_accounts a
+                             WHERE a.organization_id = o.id AND a.environment = 'live'
+                               AND a.kind = 'sms' AND a.included_period = $1)
+          ORDER BY o.id",
+    )
+    .bind(period)
+    .fetch_all(pool)
+    .await?;
+    let mut granted = 0;
+    for organization_id in organizations {
+        let mut tx = pool.begin().await?;
+        let amount = effective(&mut tx, organization_id)
+            .await?
+            .limit(Limit::IncludedSmsCreditsPerMonth)
+            .unwrap_or(0)
+            .clamp(0, i64::from(i32::MAX)) as i32;
+        let has_account: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM credit_accounts WHERE organization_id = $1
+                AND environment = 'live' AND kind = 'sms' AND included_period IS NOT NULL)",
+        )
+        .bind(organization_id)
+        .fetch_one(&mut *tx)
+        .await?;
+        if amount == 0 && !has_account {
+            continue;
+        }
+        if credits::grant_included(
+            &mut tx,
+            organization_id,
+            Environment::Live,
+            CreditKind::Sms,
+            amount,
+            period,
+        )
+        .await?
+        {
+            granted += 1;
+        }
+        tx.commit().await?;
+    }
+    Ok(granted)
 }
 
 #[cfg(test)]

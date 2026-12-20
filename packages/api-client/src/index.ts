@@ -46,6 +46,8 @@ export class ApiRequestError extends Error {
     readonly code: string,
     message: string,
     readonly details: { field: string; message: string }[] = [],
+    /** Set for `plan_limit_reached`: which limit, and the plan that allows more. */
+    readonly planLimit: Schemas["PlanLimitError"] | null = null,
   ) {
     super(message);
     this.name = "ApiRequestError";
@@ -58,6 +60,7 @@ export class ApiRequestError extends Error {
       error?.code ?? "unknown_error",
       error?.message ?? `Request failed with status ${status}`,
       error?.details ?? [],
+      error?.plan_limit ?? null,
     );
   }
 }

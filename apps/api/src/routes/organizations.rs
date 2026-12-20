@@ -194,6 +194,13 @@ pub async fn change_member_role(
 ) -> ApiResult<StatusCode> {
     let access =
         manage_access(&state, &current, organization_id, Permission::MembersManage).await?;
+    plan_limits::check_editable(
+        &state.db,
+        access.organization_id,
+        Limit::TeamMembers,
+        user_id,
+    )
+    .await?;
     members::change_role(&state.db, &access, user_id, input, &current.ctx).await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -294,6 +301,13 @@ pub async fn update_branch(
         &current,
         organization_id,
         Permission::OrganizationUpdate,
+    )
+    .await?;
+    plan_limits::check_editable(
+        &state.db,
+        access.organization_id,
+        Limit::Branches,
+        branch_id,
     )
     .await?;
     Ok(Data::new(

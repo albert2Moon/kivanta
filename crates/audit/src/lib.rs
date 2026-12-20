@@ -93,6 +93,11 @@ pub mod actions {
     pub const BILLING_INVOICE_VOIDED: &str = "billing.invoice_voided";
     pub const BILLING_HOLD_PLACED: &str = "billing.hold_placed";
     pub const BILLING_HOLD_LIFTED: &str = "billing.hold_lifted";
+    pub const PLAN_OVERRIDES_SET: &str = "plan.overrides_set";
+    pub const PLAN_OVERRIDES_CLEARED: &str = "plan.overrides_cleared";
+    pub const PLAN_ADDON_SET: &str = "plan.addon_set";
+    pub const SETTLEMENT_HOLD_SET: &str = "settlement.hold_set";
+    pub const SETTLEMENT_HOLD_CLEARED: &str = "settlement.hold_cleared";
     pub const PAYOUT_ACCOUNT_SET: &str = "payout_account.set";
     pub const PAYOUT_ACCOUNT_CHANGE_CANCELLED: &str = "payout_account.change_cancelled";
     pub const PAYOUT_ACCOUNT_ACTIVATED: &str = "payout_account.activated";

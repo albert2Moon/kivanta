@@ -8,6 +8,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { AuditLogView, ProjectsControl } from "@/features/admin/control-views";
 import { OrganizationPayoutsPause } from "@/features/admin/payouts-control";
+import { OrganizationPlanControl } from "@/features/admin/plan-control";
 import { SuspensionControl } from "@/features/admin/suspension-control";
 import { VerificationBadge } from "@/features/organizations/status";
 import { MembersTable } from "@/features/organizations/tables";
@@ -117,6 +118,12 @@ export default async function AdminOrganizationPage({
               )}
             </CardContent>
           </Card>
+          {can("platform.organizations.read") ? (
+            <OrganizationPlanControl
+              organizationId={org.id}
+              canManage={can("platform.organizations.manage")}
+            />
+          ) : null}
           {can("platform.transactions.read") ? (
             <OrganizationPayoutsPause organizationId={org.id} />
           ) : null}

@@ -133,6 +133,8 @@ pub struct BillingOverview {
     /// `hold_after_days` overdue.
     pub hold: Option<crate::overdue::BillingHold>,
     pub hold_after_days: i64,
+    /// Set for 30 days after a downgrade that shortened a history window.
+    pub hidden_history: Option<crate::plan_limits::HiddenHistory>,
 }
 
 async fn is_live(conn: &mut PgConnection, organization_id: Uuid) -> Result<bool> {
@@ -169,6 +171,8 @@ pub async fn overview(pool: &PgPool, access: &MembershipAccess) -> Result<Billin
         invoices,
         hold: crate::overdue::hold_for(&mut conn, access.organization_id).await?,
         hold_after_days: crate::overdue::HOLD_AFTER_DAYS,
+        hidden_history: crate::plan_limits::hidden_history(&mut conn, access.organization_id)
+            .await?,
     })
 }
 
@@ -862,5 +866,30 @@ mod tests {
         assert_eq!(prorate(31_000, d(1, 31)), 1_000);
         assert_eq!(prorate(28_000, d(2, 15)), 14_000);
         assert_eq!(month_bounds(d(12, 9)).1, d(12, 31));
+    }
+}
+
+/// What the public pricing page shows, straight from `config/billing-plans.json`.
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+pub struct PublicPricing {
+    /// Self-serve plans cheapest first, then staff-only ones (Enterprise).
+    pub plans: Vec<Plan>,
+    pub payout_fee_bands: Vec<crate::plan_limits::PayoutFeeBand>,
+    pub addons: Vec<crate::plan_limits::AddonConfig>,
+    /// Holding period for new businesses, and once established.
+    pub hold_hours_default: i64,
+    pub hold_hours_established: i64,
+}
+
+pub fn public_pricing() -> PublicPricing {
+    let config = crate::plan_limits::config();
+    let mut plans = plans();
+    plans.extend(config.plans.iter().filter(|p| p.staff_only).cloned());
+    PublicPricing {
+        plans,
+        payout_fee_bands: config.payout_fee_bands.clone(),
+        addons: config.addons.clone(),
+        hold_hours_default: crate::settlement::rules().hold_hours_new,
+        hold_hours_established: crate::settlement::rules().hold_hours_established,
     }
 }

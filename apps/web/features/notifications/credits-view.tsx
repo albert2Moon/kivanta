@@ -86,7 +86,10 @@ export function CreditsView({
               {
                 label: "SMS credits",
                 value: count(credits.data.balances.sms),
-                footnote: "One per SMS segment (160 characters)",
+                footnote:
+                  credits.data.balances.sms_included > 0
+                    ? `Includes ${count(credits.data.balances.sms_included)} from your plan, used first and gone at month end`
+                    : "One per SMS segment (160 characters)",
               },
               {
                 label: "Email credits",

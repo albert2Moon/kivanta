@@ -200,6 +200,7 @@ pub fn build_router(state: AppState) -> Router {
             "/organizations/{organization_id}/reports/transactions.csv",
             get(business_payments::transactions_csv),
         )
+        .route("/public/pricing", get(billing::public_pricing))
         .route(
             "/public/payment-links/{slug}",
             get(business_payments::public_link),
@@ -422,6 +423,22 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/admin/organizations/{organization_id}/payouts/resume",
             post(control::payouts_resume),
+        )
+        .route(
+            "/admin/organizations/{organization_id}/plan",
+            get(control::organization_plan).put(control::organization_plan_change),
+        )
+        .route(
+            "/admin/organizations/{organization_id}/plan/overrides",
+            put(control::organization_plan_overrides),
+        )
+        .route(
+            "/admin/organizations/{organization_id}/plan/addons/{addon_code}",
+            put(control::organization_addon),
+        )
+        .route(
+            "/admin/organizations/{organization_id}/hold",
+            put(control::organization_hold),
         )
         .route("/admin/reconciliation", get(control::reconciliation))
         .route("/admin/payouts", get(control::payouts))

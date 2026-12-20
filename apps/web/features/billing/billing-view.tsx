@@ -44,6 +44,8 @@ import { badgeStatus } from "@/features/payments/transactions-view";
 import { browserApi } from "@/lib/api/browser";
 import { formatDate, formatDateTimeEat } from "@/lib/format";
 
+import { featureLabel, feePercent, limitLabel, limitValue } from "./plan-labels";
+
 type Invoice = Schemas["BillingInvoice"];
 type ControlInvoice = Schemas["ControlBillingInvoice"];
 
@@ -92,9 +94,16 @@ export function BillingView({ settingsHref }: { settingsHref: Route }) {
       ),
     onSuccess: (data) => {
       queryClient.setQueryData(key, data);
-      toast.success("Plan saved");
+      toast.success(
+        data.plan.pending_plan_code
+          ? "Your plan changes on the 1st of next month"
+          : `You're on ${data.plan.plan_name}`,
+      );
     },
-    onError: (e) => toast.error(e.message),
+    onError: (e) => {
+      if (!(e instanceof ApiRequestError && e.code === "plan_limit_reached"))
+        toast.error(e.message);
+    },
   });
   const cancel = useMutation({
     mutationFn: async () =>
@@ -105,7 +114,7 @@ export function BillingView({ settingsHref }: { settingsHref: Route }) {
       ),
     onSuccess: (data) => {
       queryClient.setQueryData(key, data);
-      toast.success("Plan cancelled");
+      toast.success("Your plan moves to the free plan on the 1st of next month");
     },
     onError: (e) => toast.error(e.message),
   });
@@ -172,18 +181,22 @@ export function BillingView({ settingsHref }: { settingsHref: Route }) {
         <AlertDescription>{billing.error.message}</AlertDescription>
       </Alert>
     );
-  const { plans, subscription, billed, invoices, hold, hold_after_days } = billing.data;
+  const { plans, billed, invoices, hold, hold_after_days, plan: current, usage } = billing.data;
   const overdue = invoices.filter((i) => i.overdue);
-  const active = subscription?.status === "active" ? subscription.plan_code : null;
+  const active = current.plan_code;
   const owed = invoices.filter((i) => i.status === "open").reduce((n, i) => n + i.amount_minor, 0);
+  const currentPrice = plans.find((p) => p.code === active)?.monthly_amount_minor ?? 0;
+  const pending = current.pending_plan_code
+    ? (plans.find((p) => p.code === current.pending_plan_code)?.name ?? current.pending_plan_code)
+    : null;
 
   return (
     <div className="grid gap-6">
       <PageHeader
         title="Billing"
-        description="Your Kivanta plan and the invoices for it. Plans are billed per calendar month and paid with MTN Mobile Money."
+        description="Your Kivanta plan, what it includes and the invoices for it. Plans are billed per calendar month and paid with MTN Mobile Money."
         actions={
-          active && canManage ? (
+          currentPrice > 0 && canManage && !pending ? (
             <Button variant="outline" onClick={() => setCancelling(true)}>
               Cancel plan
             </Button>
@@ -213,6 +226,40 @@ export function BillingView({ settingsHref }: { settingsHref: Route }) {
           </AlertDescription>
         </Alert>
       ) : null}
+      {pending ? (
+        <Alert>
+          <AlertTitle>
+            Moving to {pending} on {formatDate(current.pending_from)}
+          </AlertTitle>
+          <AlertDescription>
+            You keep {current.plan_name} until then. Nothing is deleted when the plan changes; you
+            can&apos;t add more of anything that is over the new plan&apos;s limits.
+            {canManage ? (
+              <div className="mt-2">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={choose.isPending}
+                  onClick={() => choose.mutate(active)}
+                >
+                  Keep {current.plan_name}
+                </Button>
+              </div>
+            ) : null}
+          </AlertDescription>
+        </Alert>
+      ) : null}
+      {billing.data.hidden_history ? (
+        <Alert>
+          <AlertTitle>Some older history is hidden</AlertTitle>
+          <AlertDescription>
+            Since moving from {billing.data.hidden_history.from_plan_name}, reports, CSV exports and
+            request logs only go back as far as {current.plan_name} allows. Nothing has been
+            deleted: upgrade before {formatDate(billing.data.hidden_history.until)} to see all of it
+            again. After that, request logs older than your plan keeps are removed.
+          </AlertDescription>
+        </Alert>
+      ) : null}
       {billed ? null : (
         <Alert>
           <AlertTitle>No charges in test mode</AlertTitle>
@@ -225,56 +272,132 @@ export function BillingView({ settingsHref }: { settingsHref: Route }) {
           </AlertDescription>
         </Alert>
       )}
-      {invoices.length > 0 ? (
-        <KpiRow
-          items={[
-            { label: "Current plan", value: plans.find((p) => p.code === active)?.name ?? "None" },
-            { label: "To pay", value: <Amount value={owed} size="display" /> },
-          ]}
-        />
-      ) : null}
+      <KpiRow
+        items={[
+          { label: "Current plan", value: current.plan_name },
+          { label: "Collection fee", value: feePercent(current.collection_fee_bps) },
+          {
+            label: "Per month",
+            value: <Amount value={current.monthly_amount_minor} size="display" />,
+          },
+          { label: "To pay", value: <Amount value={owed} size="display" /> },
+        ]}
+      />
+      <Card>
+        <CardHeader>
+          <CardTitle>Usage</CardTitle>
+          <CardDescription>
+            What you use against your plan&apos;s limits. Payments, refunds, customers, reports and
+            your balance are never limited.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <dl className="grid gap-x-8 gap-y-4 sm:grid-cols-2 lg:grid-cols-3">
+            {usage.map((u) => {
+              const full = u.max != null && u.current >= u.max;
+              // Newest items over a lowered limit can't be changed until upgrading or archiving.
+              const readOnly =
+                u.max != null && ["branches", "projects", "team_members"].includes(u.limit)
+                  ? Math.max(0, u.current - u.max)
+                  : 0;
+              return (
+                <div key={u.limit}>
+                  <dt className="text-caption text-muted-foreground">{limitLabel(u.limit)}</dt>
+                  <dd className="mt-0.5 text-ui tabular-nums">
+                    {u.current.toLocaleString("en-UG")} of {limitValue(u.max)}
+                    {full ? (
+                      <>
+                        {" "}
+                        <StatusText tone="blocked">Full</StatusText>
+                      </>
+                    ) : null}
+                    {readOnly > 0 ? (
+                      <span className="block text-caption text-muted-foreground">
+                        {readOnly} newest read-only until you upgrade or archive some
+                      </span>
+                    ) : null}
+                  </dd>
+                </div>
+              );
+            })}
+          </dl>
+          {current.addons.length > 0 ? (
+            <div className="mt-6 grid gap-1">
+              <h3 className="text-caption text-muted-foreground">Add-ons</h3>
+              {current.addons.map((a) => (
+                <p key={a.code} className="text-ui">
+                  {a.quantity} × {a.name} at <Amount value={a.monthly_amount_minor} /> a month each
+                </p>
+              ))}
+            </div>
+          ) : null}
+        </CardContent>
+      </Card>
       <section className="grid gap-3">
         <h2 className="text-heading">Plans</h2>
         <div className="grid gap-4 md:grid-cols-3">
-          {plans.map((plan) => (
-            <Card key={plan.code}>
-              <CardHeader>
-                <CardTitle>{plan.name}</CardTitle>
-                <CardDescription>{plan.description}</CardDescription>
-              </CardHeader>
-              <CardContent className="grid gap-4">
-                <div>
-                  <Amount value={plan.monthly_amount_minor ?? 0} size="heading" />
-                  <span className="text-ui text-muted-foreground"> per month</span>
-                </div>
-                <ul className="grid gap-1 text-ui">
-                  <li>Kivanta&apos;s SMS and email templates</li>
-                  {plan.features?.includes("custom_message_templates") ? (
-                    <li>Your own message templates</li>
-                  ) : null}
-                </ul>
-                {active === plan.code ? (
-                  <StatusText tone="on">Your plan</StatusText>
-                ) : (
+          {plans.map((plan) => {
+            const price = plan.monthly_amount_minor ?? 0;
+            const upgrade = price > currentPrice;
+            return (
+              <Card key={plan.code}>
+                <CardHeader>
+                  <CardTitle>{plan.name}</CardTitle>
+                  <CardDescription>{plan.description}</CardDescription>
+                </CardHeader>
+                <CardContent className="grid gap-4">
                   <div>
-                    <Button
-                      variant="outline"
-                      disabled={!canManage || choose.isPending}
-                      onClick={() => choose.mutate(plan.code)}
-                    >
-                      {active ? "Switch to this plan" : "Choose"}
-                    </Button>
+                    <Amount value={price} size="heading" />
+                    <span className="text-ui text-muted-foreground"> per month</span>
+                    <p className="text-caption text-muted-foreground">
+                      {feePercent(plan.collection_fee_bps)} per collection
+                    </p>
                   </div>
-                )}
-              </CardContent>
-            </Card>
-          ))}
+                  <ul className="grid gap-1 text-ui">
+                    {Object.entries(plan.limits ?? {})
+                      .filter(([k]) =>
+                        [
+                          "branches",
+                          "team_members",
+                          "active_payment_links",
+                          "invoices_per_month",
+                          "included_sms_credits_per_month",
+                        ].includes(k),
+                      )
+                      .map(([k, v]) => (
+                        <li key={k}>
+                          {limitLabel(k)}: {limitValue(v)}
+                        </li>
+                      ))}
+                    {(plan.features ?? []).map((f) => (
+                      <li key={f}>{featureLabel(f)}</li>
+                    ))}
+                  </ul>
+                  {active === plan.code ? (
+                    <StatusText tone="on">Your plan</StatusText>
+                  ) : current.pending_plan_code === plan.code ? (
+                    <StatusText tone="off">From {formatDate(current.pending_from)}</StatusText>
+                  ) : (
+                    <div>
+                      <Button
+                        variant={upgrade ? "default" : "outline"}
+                        disabled={!canManage || choose.isPending}
+                        onClick={() => choose.mutate(plan.code)}
+                      >
+                        {upgrade ? "Upgrade" : "Downgrade"}
+                      </Button>
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
+            );
+          })}
         </div>
-        {active ? (
-          <p className="text-caption text-muted-foreground">
-            A switched plan applies from your next monthly invoice.
-          </p>
-        ) : null}
+        <p className="text-caption text-muted-foreground">
+          Upgrades apply straight away and the difference for the rest of the month goes on your
+          next invoice. Downgrades apply from the 1st of next month. Each payment keeps the fee rate
+          it was created with.
+        </p>
       </section>
       <section className="grid gap-3">
         <h2 className="text-heading">Invoices</h2>
@@ -301,7 +424,8 @@ export function BillingView({ settingsHref }: { settingsHref: Route }) {
           <AlertDialogHeader>
             <AlertDialogTitle>Cancel your plan?</AlertDialogTitle>
             <AlertDialogDescription>
-              No further invoices will be issued. Invoices already issued still need paying.
+              You move to the free plan on the 1st of next month and keep this plan until then.
+              Invoices already issued still need paying.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

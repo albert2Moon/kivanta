@@ -148,3 +148,10 @@ pub async fn control_void(
     billing::control_void(&state.db, current.user.id, invoice_id, input, &current.ctx).await?;
     Ok(StatusCode::NO_CONTENT)
 }
+
+/// Kivanta's plans, fees and add-ons, for the public pricing page. No sign-in.
+#[utoipa::path(get, operation_id = "public_pricing", path = "/v1/public/pricing", tag = "billing",
+    responses((status = 200, body = Data<billing::PublicPricing>)))]
+pub async fn public_pricing() -> Json<Data<billing::PublicPricing>> {
+    Data::new(billing::public_pricing())
+}

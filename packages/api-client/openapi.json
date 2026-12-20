@@ -854,6 +854,76 @@
         ]
       }
     },
+    "/v1/admin/organizations/{organization_id}/hold": {
+      "put": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Fix an organisation's holding period, or (`hold_hours: null`) return it to the earned rule.",
+        "operationId": "control_organization_hold",
+        "parameters": [
+          {
+            "name": "organization_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HoldInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/v1/admin/organizations/{organization_id}/payouts/pause": {
       "post": {
         "tags": [
@@ -937,6 +1007,249 @@
             "description": ""
           },
           "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/v1/admin/organizations/{organization_id}/plan": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "An organisation's plan, overrides, add-ons, usage and holding period.",
+        "operationId": "control_organization_plan",
+        "parameters": [
+          {
+            "name": "organization_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_OrganizationPlan"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Move an organisation to a plan (Enterprise included). Dearer plans apply at\nonce with proration; cheaper ones from the 1st of next month.",
+        "operationId": "control_organization_plan_change",
+        "parameters": [
+          {
+            "name": "organization_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StaffPlanInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/v1/admin/organizations/{organization_id}/plan/addons/{addon_code}": {
+      "put": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Set how many of an add-on an organisation has (0 removes it).",
+        "operationId": "control_organization_addon",
+        "parameters": [
+          {
+            "name": "organization_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "addon_code",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddonInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/v1/admin/organizations/{organization_id}/plan/overrides": {
+      "put": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Replace an organisation's plan overrides (Enterprise terms); an empty body clears them.",
+        "operationId": "control_organization_plan_overrides",
+        "parameters": [
+          {
+            "name": "organization_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OverridesInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
             "description": "",
             "content": {
               "application/json": {
@@ -9509,6 +9822,27 @@
           }
         }
       }
+    },
+    "/v1/public/pricing": {
+      "get": {
+        "tags": [
+          "billing"
+        ],
+        "summary": "Kivanta's plans, fees and add-ons, for the public pricing page. No sign-in.",
+        "operationId": "public_pricing",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_PublicPricing"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -9543,6 +9877,59 @@
           "api_credential",
           "system"
         ]
+      },
+      "AddonConfig": {
+        "type": "object",
+        "required": [
+          "code",
+          "name",
+          "monthly_amount_minor",
+          "plans",
+          "raises"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "monthly_amount_minor": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string"
+          },
+          "plans": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Plans it can be added to."
+          },
+          "raises": {
+            "type": "object",
+            "description": "Limit key → how much one unit adds.",
+            "additionalProperties": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "AddonInput": {
+        "type": "object",
+        "required": [
+          "quantity"
+        ],
+        "properties": {
+          "quantity": {
+            "type": "integer",
+            "format": "int32",
+            "description": "0 removes the add-on."
+          }
+        }
       },
       "AddonQuantity": {
         "type": "object",
@@ -9948,6 +10335,7 @@
         "required": [
           "environment",
           "sms",
+          "sms_included",
           "email"
         ],
         "properties": {
@@ -9960,7 +10348,13 @@
           },
           "sms": {
             "type": "integer",
-            "format": "int32"
+            "format": "int32",
+            "description": "Total SMS credits, included ones among them."
+          },
+          "sms_included": {
+            "type": "integer",
+            "format": "int32",
+            "description": "SMS credits included with the plan this month; used first, gone at month end."
           }
         }
       },
@@ -10102,6 +10496,17 @@
           "billed": {
             "type": "boolean",
             "description": "False until the organisation is verified: nothing is invoiced before."
+          },
+          "hidden_history": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/HiddenHistory",
+                "description": "Set for 30 days after a downgrade that shortened a history window."
+              }
+            ]
           },
           "hold": {
             "oneOf": [
@@ -11320,6 +11725,7 @@
           "kind",
           "delta",
           "reason",
+          "included_delta",
           "created_at"
         ],
         "properties": {
@@ -11335,6 +11741,11 @@
           "id": {
             "type": "string",
             "format": "uuid"
+          },
+          "included_delta": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How much of `delta` was included plan credits."
           },
           "kind": {
             "$ref": "#/components/schemas/CreditKind"
@@ -11355,7 +11766,7 @@
           },
           "reason": {
             "type": "string",
-            "description": "`purchase`, `message`, `refund`, `allocate` (to a project) or `return` (from one)."
+            "description": "`purchase`, `message`, `refund`, `allocate` (to a project), `return` (from one),\n`included_grant` (credits that come with the plan) or `included_expiry`."
           },
           "related_project_id": {
             "type": [
@@ -11782,6 +12193,17 @@
               "billed": {
                 "type": "boolean",
                 "description": "False until the organisation is verified: nothing is invoiced before."
+              },
+              "hidden_history": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/HiddenHistory",
+                    "description": "Set for 30 days after a downgrade that shortened a history window."
+                  }
+                ]
               },
               "hold": {
                 "oneOf": [
@@ -13202,6 +13624,79 @@
           }
         }
       },
+      "Data_OrganizationPlan": {
+        "type": "object",
+        "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "description": "Everything Control shows about an organisation's plan.",
+            "required": [
+              "effective",
+              "usage",
+              "hold",
+              "plans",
+              "addons",
+              "limit_keys",
+              "feature_keys"
+            ],
+            "properties": {
+              "addons": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/AddonConfig"
+                }
+              },
+              "effective": {
+                "$ref": "#/components/schemas/Effective"
+              },
+              "feature_keys": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "hold": {
+                "$ref": "#/components/schemas/HoldStatus"
+              },
+              "limit_keys": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "The limit and feature keys an override can set."
+              },
+              "overrides": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/Overrides",
+                    "description": "What staff have changed, if anything."
+                  }
+                ]
+              },
+              "plans": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/PlanConfig"
+                },
+                "description": "Every plan, staff-only ones included."
+              },
+              "usage": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/Usage"
+                }
+              }
+            }
+          }
+        }
+      },
       "Data_OutboxStats": {
         "type": "object",
         "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
@@ -13972,6 +14467,56 @@
               },
               "status": {
                 "$ref": "#/components/schemas/PaymentStatus"
+              }
+            }
+          }
+        }
+      },
+      "Data_PublicPricing": {
+        "type": "object",
+        "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "description": "What the public pricing page shows, straight from `config/billing-plans.json`.",
+            "required": [
+              "plans",
+              "payout_fee_bands",
+              "addons",
+              "hold_hours_default",
+              "hold_hours_established"
+            ],
+            "properties": {
+              "addons": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/AddonConfig"
+                }
+              },
+              "hold_hours_default": {
+                "type": "integer",
+                "format": "int64",
+                "description": "Holding period for new businesses, and once established."
+              },
+              "hold_hours_established": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "payout_fee_bands": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/PayoutFeeBand"
+                }
+              },
+              "plans": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/PlanConfig"
+                },
+                "description": "Self-serve plans cheapest first, then staff-only ones (Enterprise)."
               }
             }
           }
@@ -14942,6 +15487,7 @@
                 "kind",
                 "delta",
                 "reason",
+                "included_delta",
                 "created_at"
               ],
               "properties": {
@@ -14957,6 +15503,11 @@
                 "id": {
                   "type": "string",
                   "format": "uuid"
+                },
+                "included_delta": {
+                  "type": "integer",
+                  "format": "int32",
+                  "description": "How much of `delta` was included plan credits."
                 },
                 "kind": {
                   "$ref": "#/components/schemas/CreditKind"
@@ -14977,7 +15528,7 @@
                 },
                 "reason": {
                   "type": "string",
-                  "description": "`purchase`, `message`, `refund`, `allocate` (to a project) or `return` (from one)."
+                  "description": "`purchase`, `message`, `refund`, `allocate` (to a project), `return` (from one),\n`included_grant` (credits that come with the plan) or `included_expiry`."
                 },
                 "related_project_id": {
                   "type": [
@@ -17258,6 +17809,83 @@
           }
         }
       },
+      "HiddenHistory": {
+        "type": "object",
+        "description": "History hidden by a recent downgrade: kept, not deleted, and shown again if\nthe organisation moves back up before `until`.",
+        "required": [
+          "from_plan_name",
+          "until"
+        ],
+        "properties": {
+          "from_plan_name": {
+            "type": "string"
+          },
+          "until": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Request logs older than the current plan's window are deleted after this.\nReports and CSV exports keep their data; only the window shrinks."
+          }
+        }
+      },
+      "HoldInput": {
+        "type": "object",
+        "properties": {
+          "hold_hours": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Fix the holding period at this many hours; `null` goes back to the\nearned rule (48, or 24 once established)."
+          },
+          "note": {
+            "type": "string",
+            "description": "Why; required when fixing it."
+          }
+        }
+      },
+      "HoldStatus": {
+        "type": "object",
+        "description": "Why an organisation's holding period is what it is.",
+        "required": [
+          "hold_hours",
+          "fixed_by_staff",
+          "settled_live_minor",
+          "open_risk_flags"
+        ],
+        "properties": {
+          "days_live": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Days since the first successful live payment, if any."
+          },
+          "fixed_by_staff": {
+            "type": "boolean",
+            "description": "Set by staff (fixed until they clear it)."
+          },
+          "hold_hours": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "open_risk_flags": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "settled_live_minor": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "Invitation": {
         "type": "object",
         "required": [
@@ -18345,6 +18973,70 @@
           }
         }
       },
+      "OrganizationPlan": {
+        "type": "object",
+        "description": "Everything Control shows about an organisation's plan.",
+        "required": [
+          "effective",
+          "usage",
+          "hold",
+          "plans",
+          "addons",
+          "limit_keys",
+          "feature_keys"
+        ],
+        "properties": {
+          "addons": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AddonConfig"
+            }
+          },
+          "effective": {
+            "$ref": "#/components/schemas/Effective"
+          },
+          "feature_keys": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "hold": {
+            "$ref": "#/components/schemas/HoldStatus"
+          },
+          "limit_keys": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The limit and feature keys an override can set."
+          },
+          "overrides": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/Overrides",
+                "description": "What staff have changed, if anything."
+              }
+            ]
+          },
+          "plans": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlanConfig"
+            },
+            "description": "Every plan, staff-only ones included."
+          },
+          "usage": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Usage"
+            }
+          }
+        }
+      },
       "OrganizationStatus": {
         "type": "string",
         "enum": [
@@ -18375,6 +19067,95 @@
           },
           "processing": {
             "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "Overrides": {
+        "type": "object",
+        "description": "Staff's per-organisation changes (Enterprise, or a one-off).",
+        "required": [
+          "limits",
+          "features"
+        ],
+        "properties": {
+          "annual_amount_minor": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "collection_fee_bps": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "features": {
+            "type": "object",
+            "description": "Feature key → on or off."
+          },
+          "limits": {
+            "type": "object",
+            "description": "Limit key → value (`null` = unlimited)."
+          },
+          "monthly_amount_minor": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          }
+        }
+      },
+      "OverridesInput": {
+        "type": "object",
+        "properties": {
+          "annual_amount_minor": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "collection_fee_bps": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "features": {
+            "type": "object",
+            "description": "Feature key → on or off. Keys left out keep the plan's value.",
+            "additionalProperties": {
+              "type": "boolean"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "limits": {
+            "type": "object",
+            "description": "Limit key → value (`null` = unlimited). Keys left out keep the plan's value.",
+            "additionalProperties": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "monthly_amount_minor": {
+            "type": [
+              "integer",
+              "null"
+            ],
             "format": "int64"
           }
         }
@@ -18915,6 +19696,26 @@
                 "description": "A change waiting to take effect."
               }
             ]
+          }
+        }
+      },
+      "PayoutFeeBand": {
+        "type": "object",
+        "required": [
+          "fee_minor"
+        ],
+        "properties": {
+          "fee_minor": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "up_to_minor": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Up to and including this payout amount; `None` for everything above."
           }
         }
       },
@@ -19663,6 +20464,47 @@
           },
           "status": {
             "$ref": "#/components/schemas/PaymentStatus"
+          }
+        }
+      },
+      "PublicPricing": {
+        "type": "object",
+        "description": "What the public pricing page shows, straight from `config/billing-plans.json`.",
+        "required": [
+          "plans",
+          "payout_fee_bands",
+          "addons",
+          "hold_hours_default",
+          "hold_hours_established"
+        ],
+        "properties": {
+          "addons": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AddonConfig"
+            }
+          },
+          "hold_hours_default": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Holding period for new businesses, and once established."
+          },
+          "hold_hours_established": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "payout_fee_bands": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PayoutFeeBand"
+            }
+          },
+          "plans": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlanConfig"
+            },
+            "description": "Self-serve plans cheapest first, then staff-only ones (Enterprise)."
           }
         }
       },
@@ -20591,6 +21433,18 @@
           "user_id": {
             "type": "string",
             "format": "uuid"
+          }
+        }
+      },
+      "StaffPlanInput": {
+        "type": "object",
+        "required": [
+          "plan_code"
+        ],
+        "properties": {
+          "plan_code": {
+            "type": "string",
+            "description": "Any plan, staff-only ones (Enterprise) included."
           }
         }
       },

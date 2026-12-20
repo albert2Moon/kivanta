@@ -8924,3 +8924,471 @@ async fn holding_period_is_earned_and_lost(pool: PgPool) {
     subscribe(&pool, &org, "starter").await;
     assert_eq!(hold().await.hold_hours, 24);
 }
+
+#[sqlx::test(migrator = "kivanta_database::MIGRATOR")]
+async fn included_sms_credits_granted_used_first_and_expire(pool: PgPool) {
+    let app = app(pool.clone());
+    let (owner, org) = business(&app, "sms@example.com", "Sms Shop").await;
+    sqlx::query("UPDATE organizations SET verification_status = 'verified' WHERE id = $1::uuid")
+        .bind(&org)
+        .execute(&pool)
+        .await
+        .expect("verify");
+    let base = format!("/v1/organizations/{org}");
+    let december = chrono::NaiveDate::from_ymd_opt(2027, 12, 14).expect("date");
+    let grant = |day| kivanta_payments::plan_limits::grant_included_sms(&pool, day);
+    let balances = |app: &Router| {
+        let app = app.clone();
+        let owner = owner.clone();
+        let base = base.clone();
+        async move {
+            let (_, body) = call(
+                &app,
+                Method::GET,
+                &format!("{base}/credits"),
+                Some(&owner),
+                None,
+            )
+            .await;
+            (
+                body["data"]["balances"]["sms"].as_i64().expect("sms"),
+                body["data"]["balances"]["sms_included"]
+                    .as_i64()
+                    .expect("included"),
+            )
+        }
+    };
+
+    // Starter includes none: nothing is created.
+    assert_eq!(grant(december).await.expect("grant"), 0);
+    assert_eq!(balances(&app).await, (0, 0));
+
+    // Growth includes 200 a month, on top of 10 bought credits.
+    subscribe(&pool, &org, "growth").await;
+    sqlx::query("INSERT INTO credit_accounts (organization_id, environment, kind, balance) VALUES ($1::uuid, 'live', 'sms', 10)")
+        .bind(&org)
+        .execute(&pool)
+        .await
+        .expect("bought");
+    assert_eq!(grant(december).await.expect("grant"), 1);
+    assert_eq!(grant(december).await.expect("again"), 0, "once a month");
+    assert_eq!(balances(&app).await, (210, 200));
+
+    // Messages use the included credits first.
+    let sms = json!({ "channel": "sms", "to": "0772123456", "body": "a".repeat(200) });
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        &format!("{base}/messages"),
+        Some(&owner),
+        Some(sms),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    assert_eq!(balances(&app).await, (208, 198));
+
+    // A refused message gives them back to the included credits.
+    let rows = kivanta_notifications::messages::claim_due(&pool, 10)
+        .await
+        .expect("claim");
+    kivanta_notifications::messages::mark_failed(&pool, &rows[0], "refused")
+        .await
+        .expect("fail");
+    assert_eq!(balances(&app).await, (210, 200));
+
+    // Bought credits are kept apart from included ones (only bought ones can go to a project).
+    let left: i32 = sqlx::query_scalar(
+        "SELECT balance - included FROM credit_accounts WHERE organization_id = $1::uuid AND environment = 'live'",
+    )
+    .bind(&org)
+    .fetch_one(&pool)
+    .await
+    .expect("purchased");
+    assert_eq!(left, 10);
+
+    // Next month: what's left expires and a fresh 200 is granted; bought credits stay.
+    let january = chrono::NaiveDate::from_ymd_opt(2028, 1, 1).expect("date");
+    assert_eq!(grant(january).await.expect("grant"), 1);
+    assert_eq!(balances(&app).await, (210, 200));
+    let reasons: Vec<(String, i32)> = sqlx::query_as(
+        "SELECT reason, delta FROM credit_transactions
+          WHERE organization_id = $1::uuid AND reason LIKE 'included%' ORDER BY created_at, reason",
+    )
+    .bind(&org)
+    .fetch_all(&pool)
+    .await
+    .expect("history");
+    assert_eq!(
+        reasons,
+        vec![
+            ("included_grant".into(), 200),
+            ("included_expiry".into(), -200),
+            ("included_grant".into(), 200),
+        ]
+    );
+
+    // Downgraded to starter: the rest expires and nothing new comes.
+    subscribe(&pool, &org, "starter").await;
+    let february = chrono::NaiveDate::from_ymd_opt(2028, 2, 3).expect("date");
+    assert_eq!(grant(february).await.expect("grant"), 1);
+    assert_eq!(balances(&app).await, (10, 0));
+}
+
+#[sqlx::test(migrator = "kivanta_database::MIGRATOR")]
+async fn control_sets_plan_overrides_addons_and_hold(pool: PgPool) {
+    let app = app(pool.clone());
+    let (owner, org) = business(&app, "ent@example.com", "Big Co").await;
+    let admin = staff(&app, &pool, "admin@example.com", "platform_super_admin").await;
+    let support = staff(&app, &pool, "support@example.com", "platform_support").await;
+    let base = format!("/v1/admin/organizations/{org}");
+    let plan = |token: &str| {
+        let (app, base, token) = (app.clone(), base.clone(), token.to_owned());
+        async move {
+            call(
+                &app,
+                Method::GET,
+                &format!("{base}/plan"),
+                Some(&token),
+                None,
+            )
+            .await
+        }
+    };
+
+    let (status, body) = plan(&admin).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["effective"]["plan_code"], "starter");
+    assert_eq!(body["data"]["hold"]["hold_hours"], 48);
+
+    // Read-only staff can look but not change.
+    let to_growth = json!({ "plan_code": "growth" });
+    let (status, _) = call(
+        &app,
+        Method::PUT,
+        &format!("{base}/plan"),
+        Some(&support),
+        Some(to_growth.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    // A business owner can't use Control.
+    let (status, _) = plan(&owner).await;
+    assert_ne!(status, StatusCode::OK);
+
+    // Add-ons only on growth.
+    let one = json!({ "quantity": 1 });
+    let (status, body) = call(
+        &app,
+        Method::PUT,
+        &format!("{base}/plan/addons/extra_branch"),
+        Some(&admin),
+        Some(one.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    let (status, body) = call(
+        &app,
+        Method::PUT,
+        &format!("{base}/plan"),
+        Some(&admin),
+        Some(to_growth),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    let (_, body) = plan(&admin).await;
+    let growth_branches = body["data"]["effective"]["limits"]["branches"]
+        .as_i64()
+        .expect("branches");
+    let (status, body) = call(
+        &app,
+        Method::PUT,
+        &format!("{base}/plan/addons/extra_branch"),
+        Some(&admin),
+        Some(one),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    let (_, body) = plan(&admin).await;
+    assert_eq!(
+        body["data"]["effective"]["limits"]["branches"],
+        growth_branches + 1
+    );
+    let (status, _) = call(
+        &app,
+        Method::PUT,
+        &format!("{base}/plan/addons/nope"),
+        Some(&admin),
+        Some(json!({ "quantity": 1 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    // Enterprise: staff-only plan with custom terms.
+    let (status, body) = call(
+        &app,
+        Method::PUT,
+        &format!("{base}/plan"),
+        Some(&admin),
+        Some(json!({ "plan_code": "enterprise" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    let terms = json!({
+        "monthly_amount_minor": 500000, "collection_fee_bps": 200,
+        "limits": { "branches": null, "projects": 40 }, "features": { "payout_on_request": true }
+    });
+    let (status, body) = call(
+        &app,
+        Method::PUT,
+        &format!("{base}/plan/overrides"),
+        Some(&admin),
+        Some(terms),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    let (_, body) = plan(&admin).await;
+    let effective = &body["data"]["effective"];
+    assert!(effective.is_object(), "{body}");
+    assert_eq!(effective["plan_code"], "enterprise");
+    assert_eq!(effective["collection_fee_bps"], 200);
+    assert_eq!(effective["limits"]["projects"], 40);
+    assert!(effective["limits"]["branches"].is_null(), "unlimited");
+    assert_eq!(effective["overridden"], true);
+    let bad = json!({ "limits": { "rockets": 1 } });
+    let (status, _) = call(
+        &app,
+        Method::PUT,
+        &format!("{base}/plan/overrides"),
+        Some(&admin),
+        Some(bad),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let (status, _) = call(
+        &app,
+        Method::PUT,
+        &format!("{base}/plan/overrides"),
+        Some(&admin),
+        Some(json!({ "collection_fee_bps": 5000 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+
+    // Holding period: fixed with a note, then back to the earned rule.
+    let (status, _) = call(
+        &app,
+        Method::PUT,
+        &format!("{base}/hold"),
+        Some(&admin),
+        Some(json!({ "hold_hours": 24 })),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "a note is required"
+    );
+    let (status, body) = call(
+        &app,
+        Method::PUT,
+        &format!("{base}/hold"),
+        Some(&admin),
+        Some(json!({ "hold_hours": 24, "note": "long-standing customer" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    let (_, body) = plan(&admin).await;
+    assert_eq!(body["data"]["hold"]["hold_hours"], 24);
+    assert_eq!(body["data"]["hold"]["fixed_by_staff"], true);
+    let (status, _) = call(
+        &app,
+        Method::PUT,
+        &format!("{base}/hold"),
+        Some(&admin),
+        Some(json!({ "hold_hours": null })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (status, _) = call(
+        &app,
+        Method::PUT,
+        &format!("{base}/hold"),
+        Some(&admin),
+        Some(json!({ "hold_hours": null })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    let (_, body) = plan(&admin).await;
+    assert_eq!(body["data"]["hold"]["hold_hours"], 48);
+
+    // Every change is audited.
+    let actions: Vec<String> =
+        sqlx::query_scalar("SELECT action FROM audit_logs WHERE organization_id = $1::uuid")
+            .bind(&org)
+            .fetch_all(&pool)
+            .await
+            .expect("audit");
+    for action in [
+        "billing.plan_chosen",
+        "plan.addon_set",
+        "plan.overrides_set",
+        "settlement.hold_set",
+        "settlement.hold_cleared",
+    ] {
+        assert!(
+            actions.iter().any(|a| a == action),
+            "{action} in {actions:?}"
+        );
+    }
+}
+
+#[sqlx::test(migrator = "kivanta_database::MIGRATOR")]
+async fn items_over_a_downgraded_limit_are_read_only(pool: PgPool) {
+    let app = app(pool.clone());
+    let (owner, org) = business(&app, "down@example.com", "Down Shop").await;
+    subscribe(&pool, &org, "scale").await;
+    let uri = format!("/v1/organizations/{org}/branches");
+    let mut ids = Vec::new();
+    for name in ["Kikuubo", "Ntinda", "Wandegeya"] {
+        let (status, body) = call(
+            &app,
+            Method::POST,
+            &uri,
+            Some(&owner),
+            Some(json!({ "name": name, "location": "Kampala" })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        ids.push(body["data"]["id"].as_str().expect("id").to_owned());
+    }
+    // Down to starter: nothing is deleted.
+    subscribe(&pool, &org, "starter").await;
+    let (_, body) = call(&app, Method::GET, &uri, Some(&owner), None).await;
+    assert_eq!(body["data"].as_array().expect("list").len(), 3, "{body}");
+    let edit = json!({ "name": "Renamed", "location": "Kampala" });
+    // The oldest stays editable; the newer ones are read-only.
+    let (status, body) = call(
+        &app,
+        Method::PATCH,
+        &format!("{uri}/{}", ids[0]),
+        Some(&owner),
+        Some(edit.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (status, body) = call(
+        &app,
+        Method::PATCH,
+        &format!("{uri}/{}", ids[2]),
+        Some(&owner),
+        Some(edit.clone()),
+    )
+    .await;
+    let limit = plan_limit(status, &body);
+    assert_eq!(limit["limit"], "branches");
+    assert_eq!(limit["upgrade_to"], "Growth");
+    assert!(
+        body["error"]["message"]
+            .as_str()
+            .expect("message")
+            .contains("read-only"),
+        "{body}"
+    );
+    // Archiving is always allowed, and gets the organisation back under its limit.
+    for id in &ids[1..] {
+        let (status, body) = call(
+            &app,
+            Method::POST,
+            &format!("{uri}/{id}/status"),
+            Some(&owner),
+            Some(json!({ "status": "archived" })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+    }
+    let (status, body) = call(
+        &app,
+        Method::PATCH,
+        &format!("{uri}/{}", ids[0]),
+        Some(&owner),
+        Some(edit),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+}
+
+#[sqlx::test(migrator = "kivanta_database::MIGRATOR")]
+async fn public_pricing_lists_plans_from_config(pool: PgPool) {
+    let app = app(pool.clone());
+    let (status, body) = call(&app, Method::GET, "/v1/public/pricing", None, None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let codes: Vec<&str> = body["data"]["plans"]
+        .as_array()
+        .expect("plans")
+        .iter()
+        .map(|p| p["code"].as_str().expect("code"))
+        .collect();
+    assert_eq!(codes, ["starter", "growth", "scale", "enterprise"]);
+    assert_eq!(body["data"]["plans"][1]["collection_fee_bps"], 275);
+    assert_eq!(body["data"]["payout_fee_bands"][0]["fee_minor"], 1000);
+    assert_eq!(body["data"]["hold_hours_default"], 48);
+}
+
+#[sqlx::test(migrator = "kivanta_database::MIGRATOR")]
+async fn downgrade_hides_history_for_thirty_days(pool: PgPool) {
+    let app = app(pool.clone());
+    let (owner, org) = business(&app, "hist@example.com", "Hist Shop").await;
+    let billing = format!("/v1/organizations/{org}/billing");
+    let (_, body) = call(&app, Method::GET, &billing, Some(&owner), None).await;
+    assert!(body["data"]["hidden_history"].is_null(), "{body}");
+
+    // Moved from Scale down to Starter 10 days ago.
+    subscribe(&pool, &org, "starter").await;
+    sqlx::query(
+        "INSERT INTO plan_changes (id, organization_id, from_plan, to_plan, changed_at)
+         VALUES ($1, $2::uuid, 'scale', 'starter', now() - interval '10 days')",
+    )
+    .bind(uuid::Uuid::now_v7())
+    .bind(&org)
+    .execute(&pool)
+    .await
+    .expect("change");
+    let (_, body) = call(&app, Method::GET, &billing, Some(&owner), None).await;
+    assert_eq!(
+        body["data"]["hidden_history"]["from_plan_name"], "Scale",
+        "{body}"
+    );
+
+    // Older reports are refused with a note that the data is kept.
+    let today = kivanta_payments::billing::kampala_today();
+    let uri = format!(
+        "/v1/organizations/{org}/reports/daily?from={}&to={today}",
+        today - chrono::Duration::days(120)
+    );
+    let (status, body) = call(&app, Method::GET, &uri, Some(&owner), None).await;
+    plan_limit(status, &body);
+    assert!(
+        body["error"]["message"]
+            .as_str()
+            .expect("msg")
+            .contains("Older history is kept"),
+        "{body}"
+    );
+
+    // Back up: everything shows again and the notice goes.
+    subscribe(&pool, &org, "scale").await;
+    let (status, body) = call(&app, Method::GET, &uri, Some(&owner), None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (_, body) = call(&app, Method::GET, &billing, Some(&owner), None).await;
+    assert!(body["data"]["hidden_history"].is_null(), "{body}");
+
+    // A downgrade more than 30 days ago no longer shows a notice.
+    subscribe(&pool, &org, "starter").await;
+    sqlx::query("UPDATE plan_changes SET changed_at = now() - interval '31 days' WHERE organization_id = $1::uuid")
+        .bind(&org)
+        .execute(&pool)
+        .await
+        .expect("age");
+    let (_, body) = call(&app, Method::GET, &billing, Some(&owner), None).await;
+    assert!(body["data"]["hidden_history"].is_null(), "{body}");
+}

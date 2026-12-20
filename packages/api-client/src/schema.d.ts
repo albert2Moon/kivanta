@@ -244,6 +244,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/organizations/{organization_id}/hold": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Fix an organisation's holding period, or (`hold_hours: null`) return it to the earned rule. */
+        put: operations["control_organization_hold"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/organizations/{organization_id}/payouts/pause": {
         parameters: {
             query?: never;
@@ -272,6 +289,61 @@ export interface paths {
         put?: never;
         /** Resume an organisation's payouts after a staff pause. */
         post: operations["control_payouts_resume"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/organizations/{organization_id}/plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** An organisation's plan, overrides, add-ons, usage and holding period. */
+        get: operations["control_organization_plan"];
+        /**
+         * Move an organisation to a plan (Enterprise included). Dearer plans apply at
+         *     once with proration; cheaper ones from the 1st of next month.
+         */
+        put: operations["control_organization_plan_change"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/organizations/{organization_id}/plan/addons/{addon_code}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set how many of an add-on an organisation has (0 removes it). */
+        put: operations["control_organization_addon"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/organizations/{organization_id}/plan/overrides": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Replace an organisation's plan overrides (Enterprise terms); an empty body clears them. */
+        put: operations["control_organization_plan_overrides"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2392,6 +2464,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/public/pricing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Kivanta's plans, fees and add-ons, for the public pricing page. No sign-in. */
+        get: operations["public_pricing"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2405,6 +2494,25 @@ export interface components {
         AccountType: "developer" | "business";
         /** @enum {string} */
         ActorType: "user" | "api_credential" | "system";
+        AddonConfig: {
+            code: string;
+            /** Format: int64 */
+            monthly_amount_minor: number;
+            name: string;
+            /** @description Plans it can be added to. */
+            plans: string[];
+            /** @description Limit key → how much one unit adds. */
+            raises: {
+                [key: string]: number;
+            };
+        };
+        AddonInput: {
+            /**
+             * Format: int32
+             * @description 0 removes the add-on.
+             */
+            quantity: number;
+        };
         AddonQuantity: {
             code: string;
             /** Format: int64 */
@@ -2547,8 +2655,16 @@ export interface components {
             /** Format: int32 */
             email: number;
             environment: components["schemas"]["Environment"];
-            /** Format: int32 */
+            /**
+             * Format: int32
+             * @description Total SMS credits, included ones among them.
+             */
             sms: number;
+            /**
+             * Format: int32
+             * @description SMS credits included with the plan this month; used first, gone at month end.
+             */
+            sms_included: number;
         };
         /** @description An organisation's billing hold, as shown on its Billing page and in Control. */
         BillingHold: {
@@ -2599,6 +2715,7 @@ export interface components {
         BillingOverview: {
             /** @description False until the organisation is verified: nothing is invoiced before. */
             billed: boolean;
+            hidden_history?: null | components["schemas"]["HiddenHistory"];
             hold?: null | components["schemas"]["BillingHold"];
             /** Format: int64 */
             hold_after_days: number;
@@ -3002,12 +3119,20 @@ export interface components {
             delta: number;
             /** Format: uuid */
             id: string;
+            /**
+             * Format: int32
+             * @description How much of `delta` was included plan credits.
+             */
+            included_delta: number;
             kind: components["schemas"]["CreditKind"];
             /** Format: uuid */
             message_id?: string | null;
             /** Format: uuid */
             purchase_id?: string | null;
-            /** @description `purchase`, `message`, `refund`, `allocate` (to a project) or `return` (from one). */
+            /**
+             * @description `purchase`, `message`, `refund`, `allocate` (to a project), `return` (from one),
+             *     `included_grant` (credits that come with the plan) or `included_expiry`.
+             */
             reason: string;
             /**
              * Format: uuid
@@ -3159,6 +3284,7 @@ export interface components {
             data: {
                 /** @description False until the organisation is verified: nothing is invoiced before. */
                 billed: boolean;
+                hidden_history?: null | components["schemas"]["HiddenHistory"];
                 hold?: null | components["schemas"]["BillingHold"];
                 /** Format: int64 */
                 hold_after_days: number;
@@ -3610,6 +3736,22 @@ export interface components {
             };
         };
         /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
+        Data_OrganizationPlan: {
+            /** @description Everything Control shows about an organisation's plan. */
+            data: {
+                addons: components["schemas"]["AddonConfig"][];
+                effective: components["schemas"]["Effective"];
+                feature_keys: string[];
+                hold: components["schemas"]["HoldStatus"];
+                /** @description The limit and feature keys an override can set. */
+                limit_keys: string[];
+                overrides?: null | components["schemas"]["Overrides"];
+                /** @description Every plan, staff-only ones included. */
+                plans: components["schemas"]["PlanConfig"][];
+                usage: components["schemas"]["Usage"][];
+            };
+        };
+        /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
         Data_OutboxStats: {
             data: {
                 /** Format: int64 */
@@ -3868,6 +4010,23 @@ export interface components {
                 /** Format: uuid */
                 id: string;
                 status: components["schemas"]["PaymentStatus"];
+            };
+        };
+        /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
+        Data_PublicPricing: {
+            /** @description What the public pricing page shows, straight from `config/billing-plans.json`. */
+            data: {
+                addons: components["schemas"]["AddonConfig"][];
+                /**
+                 * Format: int64
+                 * @description Holding period for new businesses, and once established.
+                 */
+                hold_hours_default: number;
+                /** Format: int64 */
+                hold_hours_established: number;
+                payout_fee_bands: components["schemas"]["PayoutFeeBand"][];
+                /** @description Self-serve plans cheapest first, then staff-only ones (Enterprise). */
+                plans: components["schemas"]["PlanConfig"][];
             };
         };
         /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
@@ -4171,12 +4330,20 @@ export interface components {
                 delta: number;
                 /** Format: uuid */
                 id: string;
+                /**
+                 * Format: int32
+                 * @description How much of `delta` was included plan credits.
+                 */
+                included_delta: number;
                 kind: components["schemas"]["CreditKind"];
                 /** Format: uuid */
                 message_id?: string | null;
                 /** Format: uuid */
                 purchase_id?: string | null;
-                /** @description `purchase`, `message`, `refund`, `allocate` (to a project) or `return` (from one). */
+                /**
+                 * @description `purchase`, `message`, `refund`, `allocate` (to a project), `return` (from one),
+                 *     `included_grant` (credits that come with the plan) or `included_expiry`.
+                 */
                 reason: string;
                 /**
                  * Format: uuid
@@ -4891,6 +5058,46 @@ export interface components {
             status: string;
             version: string;
         };
+        /**
+         * @description History hidden by a recent downgrade: kept, not deleted, and shown again if
+         *     the organisation moves back up before `until`.
+         */
+        HiddenHistory: {
+            from_plan_name: string;
+            /**
+             * Format: date-time
+             * @description Request logs older than the current plan's window are deleted after this.
+             *     Reports and CSV exports keep their data; only the window shrinks.
+             */
+            until: string;
+        };
+        HoldInput: {
+            /**
+             * Format: int32
+             * @description Fix the holding period at this many hours; `null` goes back to the
+             *     earned rule (48, or 24 once established).
+             */
+            hold_hours?: number | null;
+            /** @description Why; required when fixing it. */
+            note?: string;
+        };
+        /** @description Why an organisation's holding period is what it is. */
+        HoldStatus: {
+            /**
+             * Format: int64
+             * @description Days since the first successful live payment, if any.
+             */
+            days_live?: number | null;
+            /** @description Set by staff (fixed until they clear it). */
+            fixed_by_staff: boolean;
+            /** Format: int64 */
+            hold_hours: number;
+            note?: string | null;
+            /** Format: int64 */
+            open_risk_flags: number;
+            /** Format: int64 */
+            settled_live_minor: number;
+        };
         Invitation: {
             /** Format: date-time */
             created_at: string;
@@ -5239,6 +5446,19 @@ export interface components {
             organization: components["schemas"]["Organization"];
             role: string;
         };
+        /** @description Everything Control shows about an organisation's plan. */
+        OrganizationPlan: {
+            addons: components["schemas"]["AddonConfig"][];
+            effective: components["schemas"]["Effective"];
+            feature_keys: string[];
+            hold: components["schemas"]["HoldStatus"];
+            /** @description The limit and feature keys an override can set. */
+            limit_keys: string[];
+            overrides?: null | components["schemas"]["Overrides"];
+            /** @description Every plan, staff-only ones included. */
+            plans: components["schemas"]["PlanConfig"][];
+            usage: components["schemas"]["Usage"][];
+        };
         /** @enum {string} */
         OrganizationStatus: "active" | "suspended";
         OutboxStats: {
@@ -5250,6 +5470,35 @@ export interface components {
             pending: number;
             /** Format: int64 */
             processing: number;
+        };
+        /** @description Staff's per-organisation changes (Enterprise, or a one-off). */
+        Overrides: {
+            /** Format: int64 */
+            annual_amount_minor?: number | null;
+            /** Format: int64 */
+            collection_fee_bps?: number | null;
+            /** @description Feature key → on or off. */
+            features: Record<string, never>;
+            /** @description Limit key → value (`null` = unlimited). */
+            limits: Record<string, never>;
+            /** Format: int64 */
+            monthly_amount_minor?: number | null;
+        };
+        OverridesInput: {
+            /** Format: int64 */
+            annual_amount_minor?: number | null;
+            /** Format: int64 */
+            collection_fee_bps?: number | null;
+            /** @description Feature key → on or off. Keys left out keep the plan's value. */
+            features?: {
+                [key: string]: boolean;
+            };
+            /** @description Limit key → value (`null` = unlimited). Keys left out keep the plan's value. */
+            limits?: {
+                [key: string]: number | null;
+            };
+            /** Format: int64 */
+            monthly_amount_minor?: number | null;
         };
         PasswordResetConfirmInput: {
             /** Format: password */
@@ -5428,6 +5677,15 @@ export interface components {
         PayoutAccounts: {
             active?: null | components["schemas"]["PayoutAccount"];
             pending?: null | components["schemas"]["PayoutAccount"];
+        };
+        PayoutFeeBand: {
+            /** Format: int64 */
+            fee_minor: number;
+            /**
+             * Format: int64
+             * @description Up to and including this payout amount; `None` for everything above.
+             */
+            up_to_minor?: number | null;
         };
         /** @enum {string} */
         PayoutStatus: "queued" | "submitted" | "succeeded" | "failed" | "review";
@@ -5681,6 +5939,20 @@ export interface components {
             /** Format: uuid */
             id: string;
             status: components["schemas"]["PaymentStatus"];
+        };
+        /** @description What the public pricing page shows, straight from `config/billing-plans.json`. */
+        PublicPricing: {
+            addons: components["schemas"]["AddonConfig"][];
+            /**
+             * Format: int64
+             * @description Holding period for new businesses, and once established.
+             */
+            hold_hours_default: number;
+            /** Format: int64 */
+            hold_hours_established: number;
+            payout_fee_bands: components["schemas"]["PayoutFeeBand"][];
+            /** @description Self-serve plans cheapest first, then staff-only ones (Enterprise). */
+            plans: components["schemas"]["PlanConfig"][];
         };
         ReadinessChecks: {
             database: string;
@@ -6016,6 +6288,10 @@ export interface components {
             role: string;
             /** Format: uuid */
             user_id: string;
+        };
+        StaffPlanInput: {
+            /** @description Any plan, staff-only ones (Enterprise) included. */
+            plan_code: string;
         };
         /** @enum {string} */
         StaffRole: "platform_super_admin" | "platform_support";
@@ -6770,6 +7046,53 @@ export interface operations {
             };
         };
     };
+    control_organization_hold: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organization_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HoldInput"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     control_payouts_pause: {
         parameters: {
             query?: never;
@@ -6827,6 +7150,161 @@ export interface operations {
                 content?: never;
             };
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    control_organization_plan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organization_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_OrganizationPlan"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    control_organization_plan_change: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organization_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StaffPlanInput"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    control_organization_addon: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organization_id: string;
+                addon_code: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddonInput"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    control_organization_plan_overrides: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organization_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OverridesInput"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -12033,6 +12511,25 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    public_pricing: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_PublicPricing"];
                 };
             };
         };

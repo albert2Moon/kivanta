@@ -1,15 +1,18 @@
 "use client";
 
 import { ApiRequestError } from "@kivanta/api-client";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { MutationCache, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ThemeProvider } from "next-themes";
 import { useState } from "react";
 
+import { notifyPlanLimit } from "@/components/kivanta/plan-limit";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 
 function makeQueryClient() {
   return new QueryClient({
+    // Any action refused for the plan offers an upgrade, wherever it happened.
+    mutationCache: new MutationCache({ onError: (error) => void notifyPlanLimit(error) }),
     defaultOptions: {
       queries: {
         staleTime: 30_000,

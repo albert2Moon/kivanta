@@ -276,7 +276,7 @@ pub async fn queue(
         Channel::Email => CreditKind::Email,
     };
     let pool = credits::pool_for(conn, sender.project_id, sender.environment, kind).await?;
-    credits::change_balance(
+    let included = credits::change_balance(
         conn,
         sender.organization_id,
         sender.environment,
@@ -306,12 +306,13 @@ pub async fn queue(
     .bind(input.template_id)
     .fetch_one(&mut *conn)
     .await?;
-    credits::record(
+    credits::record_included(
         conn,
         sender.organization_id,
         sender.environment,
         kind,
         -credits,
+        included,
         Cause::Message(row.id),
         pool,
     )
