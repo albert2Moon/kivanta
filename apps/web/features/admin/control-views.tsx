@@ -261,6 +261,36 @@ export function StaffControl({
   const [removing, setRemoving] = useState<StaffRow | null>(null);
   const [phoneFor, setPhoneFor] = useState<StaffRow | null>(null);
   const refresh = () => queryClient.invalidateQueries({ queryKey: ["admin", "staff"] });
+  const invitations = useQuery({
+    queryKey: ["admin", "staff", "invitations"],
+    queryFn: async () => unwrap(await browserApi.GET("/v1/admin/staff/invitations")),
+  });
+  const resend = useMutation({
+    mutationFn: async (id: string) =>
+      unwrap(
+        await browserApi.POST("/v1/admin/staff/invitations/{invitation_id}/resend", {
+          params: { path: { invitation_id: id } },
+        }),
+      ),
+    onSuccess: (i) => {
+      toast.success(`Sent again to ${i.email}; the earlier link no longer works`);
+      refresh();
+    },
+    onError: (e) => toast.error(e.message),
+  });
+  const cancelInvite = useMutation({
+    mutationFn: async (id: string) =>
+      ensureOk(
+        await browserApi.DELETE("/v1/admin/staff/invitations/{invitation_id}", {
+          params: { path: { invitation_id: id } },
+        }),
+      ),
+    onSuccess: () => {
+      toast.success("Invitation cancelled");
+      refresh();
+    },
+    onError: (e) => toast.error(e.message),
+  });
   const revoke = useMutation({
     mutationFn: async (row: StaffRow) =>
       ensureOk(
@@ -357,7 +387,7 @@ export function StaffControl({
       {canManage ? (
         <div className="flex justify-end">
           <Button onClick={() => setGrantOpen(true)}>
-            <UserCog data-icon="inline-start" /> Add staff member
+            <UserCog data-icon="inline-start" /> Invite staff member
           </Button>
         </div>
       ) : null}
@@ -366,6 +396,50 @@ export function StaffControl({
       ) : staff.isError ? null : (
         <DataTable columns={columns} data={staff.data} />
       )}
+      {invitations.data && invitations.data.length > 0 ? (
+        <section className="grid gap-3">
+          <h2 className="text-heading">Invitations</h2>
+          <ul className="grid divide-y divide-border rounded-lg border border-border">
+            {invitations.data.map((i) => (
+              <li key={i.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 p-4">
+                <div className="grid min-w-0 flex-1 gap-0.5">
+                  <span className="font-medium break-all">{i.email}</span>
+                  <span className="text-caption text-muted-foreground">
+                    {roleLabel(i.role)} · invited by {i.invited_by_name} ·{" "}
+                    {i.state === "expired"
+                      ? "expired"
+                      : i.sent_at
+                        ? `valid until ${formatDate(i.expires_at)}`
+                        : "sending…"}
+                  </span>
+                </div>
+                <StatusText tone="off">{i.state === "expired" ? "Expired" : "Waiting"}</StatusText>
+                {canManage ? (
+                  <div className="flex gap-2">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={resend.isPending}
+                      onClick={() => resend.mutate(i.id)}
+                    >
+                      Resend
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="text-destructive"
+                      disabled={cancelInvite.isPending}
+                      onClick={() => cancelInvite.mutate(i.id)}
+                    >
+                      Cancel
+                    </Button>
+                  </div>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
       <GrantStaffDialog open={grantOpen} onOpenChange={setGrantOpen} onDone={refresh} />
       <AlertPhoneDialog member={phoneFor} onClose={() => setPhoneFor(null)} onDone={refresh} />
       <AlertDialog open={removing !== null} onOpenChange={(o) => !o && setRemoving(null)}>
@@ -505,12 +579,12 @@ function GrantStaffDialog({
   const grant = useMutation({
     mutationFn: async () =>
       unwrap(
-        await browserApi.POST("/v1/admin/staff", {
+        await browserApi.POST("/v1/admin/staff/invitations", {
           body: { email: email.trim(), role: role as "platform_support" },
         }),
       ),
     onSuccess: () => {
-      toast.success(`${email.trim()} is now ${roleLabel(role)}`);
+      toast.success(`Invitation sent to ${email.trim()}`);
       setEmail("");
       onOpenChange(false);
       onDone();
@@ -520,8 +594,12 @@ function GrantStaffDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Add a staff member</DialogTitle>
-          <DialogDescription>They need a Kivanta account already.</DialogDescription>
+          <DialogTitle>Invite a staff member</DialogTitle>
+          <DialogDescription>
+            They get an email with a link to choose their name and password, then set up two-factor
+            sign-in. The link works once, for 7 days. Someone who already has a Kivanta account
+            signs in with it and accepts.
+          </DialogDescription>
         </DialogHeader>
         <form
           onSubmit={(e) => {
@@ -564,7 +642,7 @@ function GrantStaffDialog({
             </Button>
             <Button type="submit" disabled={!email.trim() || grant.isPending}>
               {grant.isPending ? <Spinner data-icon="inline-start" /> : null}
-              Add staff member
+              Send invitation
             </Button>
           </DialogFooter>
         </form>

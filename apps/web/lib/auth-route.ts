@@ -20,7 +20,8 @@ interface MfaChallengeBody {
  */
 export async function exchangeForSession(
   request: NextRequest,
-  apiPath: "/v1/auth/login" | "/v1/auth/register" | "/v1/auth/login/mfa",
+  apiPath:
+    "/v1/auth/login" | "/v1/auth/register" | "/v1/auth/login/mfa" | "/v1/staff-invitations/join",
   transformBody?: (body: string) => string | null,
 ) {
   if (!isSameOrigin(request)) {

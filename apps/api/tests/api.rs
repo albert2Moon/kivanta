@@ -1774,6 +1774,211 @@ async fn staff_need_two_factor_for_control(pool: PgPool) {
     assert_eq!(body["data"]["user"]["mfa_enabled"], true);
 }
 
+#[sqlx::test(migrator = "kivanta_database::MIGRATOR")]
+async fn staff_join_by_invitation(pool: PgPool) {
+    let app = app(pool.clone());
+    let admin = staff(&app, &pool, "admin@kivanta.test", "platform_super_admin").await;
+    let support = staff(&app, &pool, "support@kivanta.test", "platform_support").await;
+    let base = "/v1/admin/staff/invitations";
+    let invite = |email: &'static str, role: &'static str| {
+        let app = app.clone();
+        let admin = admin.clone();
+        async move {
+            call(
+                &app,
+                Method::POST,
+                base,
+                Some(&admin),
+                Some(json!({ "email": email, "role": role })),
+            )
+            .await
+        }
+    };
+    let link = |id: String| {
+        let pool = pool.clone();
+        async move {
+            let mut conn = pool.acquire().await.expect("conn");
+            kivanta_organizations::staff_invitations::prepare_email(
+                &mut conn,
+                id.parse().expect("uuid"),
+            )
+            .await
+            .expect("prepare")
+            .expect("pending")
+            .token
+        }
+    };
+
+    // Only staff who manage the system can invite.
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        base,
+        Some(&support),
+        Some(json!({ "email": "new@kivanta.test", "role": "platform_support" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, body) = invite("New.Person@Kivanta.test", "platform_support").await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["email"], "new.person@kivanta.test");
+    let id = body["data"]["id"].as_str().expect("id").to_owned();
+    let (status, _) = invite("new.person@kivanta.test", "platform_support").await;
+    assert_eq!(
+        status,
+        StatusCode::CONFLICT,
+        "one pending invitation per address"
+    );
+    let queued: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM outbox_events WHERE topic = 'control.staff_invitation.send_requested'",
+    )
+    .fetch_one(&pool)
+    .await
+    .expect("queued");
+    assert_eq!(queued, 1);
+
+    // Resending replaces the link.
+    let old = link(id.clone()).await;
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &format!("{base}/{id}/resend"),
+        Some(&admin),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let token = link(id.clone()).await;
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        "/v1/staff-invitations/preview",
+        None,
+        Some(json!({ "token": old })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "the old link stops working");
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        "/v1/staff-invitations/preview",
+        None,
+        Some(json!({ "token": token })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["state"], "pending");
+    assert_eq!(body["data"]["account_exists"], false);
+    assert_eq!(body["data"]["role"], "platform_support");
+
+    // The invitee sets their own name and password, and is signed in.
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        "/v1/staff-invitations/join",
+        None,
+        Some(json!({ "token": token, "full_name": "New Person", "password": "short" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let (status, body) = call(&app, Method::POST, "/v1/staff-invitations/join", None,
+        Some(json!({ "token": token, "full_name": "New Person", "password": "correct horse battery staple" }))).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let session = body["data"]["token"].as_str().expect("token").to_owned();
+    assert!(
+        !body["data"]["user"]["email_verified_at"].is_null(),
+        "the link proves the inbox"
+    );
+    let (_, me) = call(&app, Method::GET, "/v1/me", Some(&session), None).await;
+    assert!(
+        me["data"]["platform"]["roles"]
+            .as_array()
+            .expect("roles")
+            .iter()
+            .any(|r| r == "platform_support")
+    );
+    // Control still waits for two-factor.
+    let (status, body) = call(&app, Method::GET, "/v1/admin/staff", Some(&session), None).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(body["error"]["code"], "mfa_required");
+    // The link works once.
+    let (status, _) = call(&app, Method::POST, "/v1/staff-invitations/join", None,
+        Some(json!({ "token": token, "full_name": "Someone", "password": "correct horse battery staple" }))).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+
+    // Someone with an account already signs in and accepts; the email must match.
+    let existing = register(&app, "shopkeeper@example.com").await;
+    let (_, body) = invite("shopkeeper@example.com", "platform_super_admin").await;
+    let token = link(body["data"]["id"].as_str().expect("id").to_owned()).await;
+    let (_, body) = call(
+        &app,
+        Method::POST,
+        "/v1/staff-invitations/preview",
+        None,
+        Some(json!({ "token": token })),
+    )
+    .await;
+    assert_eq!(body["data"]["account_exists"], true);
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        "/v1/staff-invitations/join",
+        None,
+        Some(
+            json!({ "token": token, "full_name": "X", "password": "correct horse battery staple" }),
+        ),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::CONFLICT,
+        "has an account: sign in instead"
+    );
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        "/v1/staff-invitations/accept",
+        Some(&session),
+        Some(json!({ "token": token })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "another address");
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        "/v1/staff-invitations/accept",
+        Some(&existing),
+        Some(json!({ "token": token })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+
+    // Cancelled invitations stop working and leave the list.
+    let (_, body) = invite("gone@kivanta.test", "platform_support").await;
+    let gone = body["data"]["id"].as_str().expect("id").to_owned();
+    let token = link(gone.clone()).await;
+    let (status, _) = call(
+        &app,
+        Method::DELETE,
+        &format!("{base}/{gone}"),
+        Some(&admin),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (_, body) = call(
+        &app,
+        Method::POST,
+        "/v1/staff-invitations/preview",
+        None,
+        Some(json!({ "token": token })),
+    )
+    .await;
+    assert_eq!(body["data"]["state"], "revoked");
+    let (_, body) = call(&app, Method::GET, base, Some(&admin), None).await;
+    assert_eq!(body["data"].as_array().expect("list").len(), 0);
+}
+
 /// Marks two-factor sign-in on, which Control requires.
 async fn mfa_on(pool: &PgPool, user_id: uuid::Uuid) {
     sqlx::query("UPDATE users SET totp_secret = '\\x00', totp_enabled_at = now() WHERE id = $1")

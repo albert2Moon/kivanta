@@ -91,6 +91,41 @@ pub fn invitation(to: &str, details: &InvitationDetails<'_>, link: &str) -> Emai
     }
 }
 
+/// An invitation to Kivanta staff (Control).
+pub fn staff_invitation(
+    to: &str,
+    inviter: &str,
+    role: &str,
+    expires_on: &str,
+    link: &str,
+) -> EmailMessage {
+    let text = format!(
+        "{inviter} invited you to join the Kivanta team as {role}, with access to Kivanta Control.\n\n\
+         Set up your account:\n\n{link}\n\n\
+         You'll choose a password and set up two-factor sign-in with an authenticator app on your phone. \
+         The link works once, until {expires_on}. If you weren't expecting it, you can ignore this email.\n"
+    );
+    EmailMessage {
+        to: to.to_owned(),
+        subject: format!("{inviter} invited you to the Kivanta team"),
+        html_body: Some(layout(
+            "Hi,",
+            &format!(
+                "{} invited you to join the Kivanta team as {}, with access to Kivanta Control. You'll choose a password and set up two-factor sign-in with an authenticator app on your phone.",
+                escape(inviter),
+                escape(role)
+            ),
+            "Set up your account",
+            link,
+            &format!(
+                "The link works once, until {}. If you weren't expecting it, you can ignore this email.",
+                escape(expires_on)
+            ),
+        )),
+        text_body: text,
+    }
+}
+
 pub struct VerificationOutcome<'a> {
     pub organization: &'a str,
     pub approved: bool,

@@ -105,6 +105,12 @@ pub fn build_router(state: AppState) -> Router {
         .route("/invitations/preview", post(invitations::preview))
         .route("/invitations/accept", post(invitations::accept))
         .route(
+            "/staff-invitations/preview",
+            post(invitations::staff_preview),
+        )
+        .route("/staff-invitations/join", post(invitations::staff_join))
+        .route("/staff-invitations/accept", post(invitations::staff_accept))
+        .route(
             "/organizations/{organization_id}/verification",
             get(verification::get),
         )
@@ -342,6 +348,18 @@ pub fn build_router(state: AppState) -> Router {
             post(admin::project_live_access),
         )
         .route("/admin/staff", get(admin::staff).post(admin::grant_staff))
+        .route(
+            "/admin/staff/invitations",
+            get(admin::staff_invitations).post(admin::invite_staff),
+        )
+        .route(
+            "/admin/staff/invitations/{invitation_id}",
+            delete(admin::revoke_staff_invitation),
+        )
+        .route(
+            "/admin/staff/invitations/{invitation_id}/resend",
+            post(admin::resend_staff_invitation),
+        )
         .route("/admin/contact-requests", get(contact::list))
         .route(
             "/admin/contact-requests/open-count",

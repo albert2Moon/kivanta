@@ -59,6 +59,10 @@ pub mod actions {
     pub const PROJECT_LIVE_ENABLED: &str = "project.live_enabled";
     pub const PROJECT_LIVE_DISABLED: &str = "project.live_disabled";
     pub const PLATFORM_ROLE_GRANTED: &str = "platform.role_granted";
+    pub const STAFF_INVITED: &str = "staff.invited";
+    pub const STAFF_INVITATION_RESENT: &str = "staff.invitation_resent";
+    pub const STAFF_INVITATION_REVOKED: &str = "staff.invitation_revoked";
+    pub const STAFF_JOINED: &str = "staff.joined";
     pub const STAFF_ALERT_PHONE_CHANGED: &str = "platform.alert_phone_changed";
     pub const PLATFORM_ROLE_REVOKED: &str = "platform.role_revoked";
     pub const SYSTEM_EVENT_RETRIED: &str = "system.event_retried";

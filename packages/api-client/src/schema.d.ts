@@ -778,6 +778,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/staff/invitations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Pending staff invitations. */
+        get: operations["admin_staff_invitations"];
+        put?: never;
+        /** Invite someone to Kivanta staff. They get an email to set up their account. */
+        post: operations["admin_invite_staff"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/staff/invitations/{invitation_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Cancel a staff invitation; its link stops working. */
+        delete: operations["admin_revoke_staff_invitation"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/staff/invitations/{invitation_id}/resend": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Send a staff invitation again with a new link. */
+        post: operations["admin_resend_staff_invitation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/staff/{user_id}/alert-phone": {
         parameters: {
             query?: never;
@@ -2694,6 +2746,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/staff-invitations/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Accept a staff invitation with the signed-in account (its email must match). */
+        post: operations["staff_invitations_accept"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/staff-invitations/join": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create an account from a staff invitation (name and password) and sign in. */
+        post: operations["staff_invitations_join"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/staff-invitations/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Show a staff invitation before joining. */
+        post: operations["staff_invitations_preview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -4489,6 +4592,43 @@ export interface components {
             };
         };
         /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
+        Data_StaffInvitation: {
+            data: {
+                /** Format: date-time */
+                created_at: string;
+                email: string;
+                /** Format: date-time */
+                expires_at: string;
+                /** Format: uuid */
+                id: string;
+                invited_by_name: string;
+                role: components["schemas"]["StaffRole"];
+                /**
+                 * Format: date-time
+                 * @description Null until the worker has sent the email.
+                 */
+                sent_at?: string | null;
+                state: components["schemas"]["InvitationState"];
+            };
+        };
+        /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
+        Data_StaffInvitationPreview: {
+            /** @description What the invitee sees before joining. */
+            data: {
+                /**
+                 * @description The address already has a Kivanta account: sign in and accept, rather
+                 *     than create one.
+                 */
+                account_exists: boolean;
+                email: string;
+                /** Format: date-time */
+                expires_at: string;
+                invited_by_name: string;
+                role: components["schemas"]["StaffRole"];
+                state: components["schemas"]["InvitationState"];
+            };
+        };
+        /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
         Data_TemplateLibrary: {
             /** @description The templates an organisation can use, and whether it can write its own. */
             data: {
@@ -5082,6 +5222,26 @@ export interface components {
             }[];
         };
         /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
+        Data_Vec_StaffInvitation: {
+            data: {
+                /** Format: date-time */
+                created_at: string;
+                email: string;
+                /** Format: date-time */
+                expires_at: string;
+                /** Format: uuid */
+                id: string;
+                invited_by_name: string;
+                role: components["schemas"]["StaffRole"];
+                /**
+                 * Format: date-time
+                 * @description Null until the worker has sent the email.
+                 */
+                sent_at?: string | null;
+                state: components["schemas"]["InvitationState"];
+            }[];
+        };
+        /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
         Data_Vec_StaffMember: {
             data: {
                 /** @description Phone that gets live alerts by SMS (super admins only). */
@@ -5516,6 +5676,10 @@ export interface components {
         };
         /** @enum {string} */
         InvitationState: "pending" | "accepted" | "revoked" | "expired";
+        InviteStaffInput: {
+            email: string;
+            role: components["schemas"]["StaffRole"];
+        };
         Invoice: {
             /** Format: uuid */
             branch_id?: string | null;
@@ -5583,6 +5747,12 @@ export interface components {
         };
         /** @enum {string} */
         InvoiceStatus: "open" | "paid" | "void";
+        JoinStaffInput: {
+            full_name: string;
+            /** Format: password */
+            password: string;
+            token: string;
+        };
         /** @enum {string} */
         LatePaymentDecision: "keep" | "refund";
         LatePaymentInput: {
@@ -6749,6 +6919,37 @@ export interface components {
             min_amount_minor: number;
             /** Format: int64 */
             multiple: number;
+        };
+        StaffInvitation: {
+            /** Format: date-time */
+            created_at: string;
+            email: string;
+            /** Format: date-time */
+            expires_at: string;
+            /** Format: uuid */
+            id: string;
+            invited_by_name: string;
+            role: components["schemas"]["StaffRole"];
+            /**
+             * Format: date-time
+             * @description Null until the worker has sent the email.
+             */
+            sent_at?: string | null;
+            state: components["schemas"]["InvitationState"];
+        };
+        /** @description What the invitee sees before joining. */
+        StaffInvitationPreview: {
+            /**
+             * @description The address already has a Kivanta account: sign in and accept, rather
+             *     than create one.
+             */
+            account_exists: boolean;
+            email: string;
+            /** Format: date-time */
+            expires_at: string;
+            invited_by_name: string;
+            role: components["schemas"]["StaffRole"];
+            state: components["schemas"]["InvitationState"];
         };
         /** @description A platform staff role assignment. */
         StaffMember: {
@@ -8689,6 +8890,128 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_staff_invitations: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_Vec_StaffInvitation"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_invite_staff: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InviteStaffInput"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_StaffInvitation"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_revoke_staff_invitation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                invitation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_resend_staff_invitation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                invitation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_StaffInvitation"];
                 };
             };
             404: {
@@ -13425,6 +13748,138 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Data_PublicPricing"];
+                };
+            };
+        };
+    };
+    staff_invitations_accept: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TokenInput"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    staff_invitations_join: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JoinStaffInput"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_AuthSession"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invitation no longer valid, or the address already has an account */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    staff_invitations_preview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TokenInput"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_StaffInvitationPreview"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
         };

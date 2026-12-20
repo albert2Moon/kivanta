@@ -77,6 +77,12 @@ impl Registry {
             }),
         );
         handlers.insert(
+            topics::STAFF_INVITATION_SEND_REQUESTED,
+            Arc::new(SendStaffInvitation {
+                mailer: mailer.clone(),
+            }),
+        );
+        handlers.insert(
             topics::VERIFICATION_DECIDED,
             Arc::new(SendVerificationDecision {
                 mailer: mailer.clone(),
@@ -240,6 +246,50 @@ impl Handler for SendInvitation {
             delivered = receipt.delivered_to_provider,
             "invitation email processed"
         );
+        Ok(())
+    }
+}
+
+struct SendStaffInvitation {
+    mailer: Arc<Mailer>,
+}
+
+#[async_trait]
+impl Handler for SendStaffInvitation {
+    async fn handle(&self, event: &ClaimedEvent) -> anyhow::Result<()> {
+        let invitation_id: Uuid = event
+            .payload
+            .get("invitation_id")
+            .and_then(|v| v.as_str())
+            .and_then(|v| v.parse().ok())
+            .context("payload.invitation_id missing")?;
+        let mut conn = self.mailer.pool.acquire().await?;
+        let Some(details) =
+            kivanta_organizations::staff_invitations::prepare_email(&mut conn, invitation_id)
+                .await?
+        else {
+            tracing::info!("staff invitation is no longer pending; nothing to send");
+            return Ok(());
+        };
+        drop(conn);
+        let expires_on = details.expires_at.format("%-d %b %Y").to_string();
+        let role = if details.role.as_str() == "platform_super_admin" {
+            "a super admin"
+        } else {
+            "support staff"
+        };
+        let message = emails::staff_invitation(
+            &details.email,
+            &details.inviter_name,
+            role,
+            &expires_on,
+            &format!(
+                "{}/invitations/staff?token={}",
+                self.mailer.base_url, details.token
+            ),
+        );
+        self.mailer.sender.send_email(&message).await?;
+        tracing::info!("staff invitation email processed");
         Ok(())
     }
 }

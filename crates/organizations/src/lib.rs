@@ -9,6 +9,7 @@ pub mod invitations;
 pub mod members;
 pub mod onboarding;
 pub mod profile;
+pub mod staff_invitations;
 pub mod verification;
 
 use chrono::{DateTime, Utc};

@@ -14,6 +14,9 @@ use kivanta_core::Error;
 use kivanta_organizations::admin::{
     self as org_admin, OrganizationDetail, SuspensionInput, UserDetail,
 };
+use kivanta_organizations::staff_invitations::{
+    self as staff_invites, InviteStaffInput, StaffInvitation,
+};
 use kivanta_outbox::DeadEvent;
 use kivanta_projects::admin::{self as project_admin, LiveAccessInput, ProjectAdminView};
 use serde::{Deserialize, Serialize};
@@ -217,6 +220,62 @@ pub async fn staff(
 ) -> ApiResult<Json<Data<Vec<StaffMember>>>> {
     platform(&state, &current, PlatformPermission::UsersRead).await?;
     Ok(Data::new(kivanta_access::list_staff(&state.db).await?))
+}
+
+/// Pending staff invitations.
+#[utoipa::path(get, operation_id = "admin_staff_invitations", path = "/v1/admin/staff/invitations", tag = "admin",
+    security(("session" = [])),
+    responses((status = 200, body = Data<Vec<StaffInvitation>>), (status = 404, body = ErrorBody)))]
+pub async fn staff_invitations(
+    State(state): State<AppState>,
+    current: CurrentUser,
+) -> ApiResult<Json<Data<Vec<StaffInvitation>>>> {
+    platform(&state, &current, PlatformPermission::UsersRead).await?;
+    Ok(Data::new(staff_invites::list(&state.db).await?))
+}
+
+/// Invite someone to Kivanta staff. They get an email to set up their account.
+#[utoipa::path(post, operation_id = "admin_invite_staff", path = "/v1/admin/staff/invitations", tag = "admin",
+    security(("session" = [])), request_body = InviteStaffInput,
+    responses((status = 200, body = Data<StaffInvitation>), (status = 409, body = ErrorBody), (status = 422, body = ErrorBody)))]
+pub async fn invite_staff(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Json(input): Json<InviteStaffInput>,
+) -> ApiResult<Json<Data<StaffInvitation>>> {
+    platform(&state, &current, PlatformPermission::SystemManage).await?;
+    Ok(Data::new(
+        staff_invites::create(&state.db, current.user.id, input, &current.ctx).await?,
+    ))
+}
+
+/// Send a staff invitation again with a new link.
+#[utoipa::path(post, operation_id = "admin_resend_staff_invitation", path = "/v1/admin/staff/invitations/{invitation_id}/resend", tag = "admin",
+    security(("session" = [])), params(("invitation_id" = Uuid, Path)),
+    responses((status = 200, body = Data<StaffInvitation>), (status = 404, body = ErrorBody)))]
+pub async fn resend_staff_invitation(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path(invitation_id): Path<Uuid>,
+) -> ApiResult<Json<Data<StaffInvitation>>> {
+    platform(&state, &current, PlatformPermission::SystemManage).await?;
+    Ok(Data::new(
+        staff_invites::resend(&state.db, current.user.id, invitation_id, &current.ctx).await?,
+    ))
+}
+
+/// Cancel a staff invitation; its link stops working.
+#[utoipa::path(delete, operation_id = "admin_revoke_staff_invitation", path = "/v1/admin/staff/invitations/{invitation_id}", tag = "admin",
+    security(("session" = [])), params(("invitation_id" = Uuid, Path)),
+    responses((status = 204), (status = 404, body = ErrorBody)))]
+pub async fn revoke_staff_invitation(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path(invitation_id): Path<Uuid>,
+) -> ApiResult<axum::http::StatusCode> {
+    platform(&state, &current, PlatformPermission::SystemManage).await?;
+    staff_invites::revoke(&state.db, current.user.id, invitation_id, &current.ctx).await?;
+    Ok(axum::http::StatusCode::NO_CONTENT)
 }
 
 #[derive(Debug, Deserialize, utoipa::ToSchema)]

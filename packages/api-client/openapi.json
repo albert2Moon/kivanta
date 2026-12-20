@@ -2822,6 +2822,183 @@
         ]
       }
     },
+    "/v1/admin/staff/invitations": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Pending staff invitations.",
+        "operationId": "admin_staff_invitations",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_Vec_StaffInvitation"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Invite someone to Kivanta staff. They get an email to set up their account.",
+        "operationId": "admin_invite_staff",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InviteStaffInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_StaffInvitation"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/v1/admin/staff/invitations/{invitation_id}": {
+      "delete": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Cancel a staff invitation; its link stops working.",
+        "operationId": "admin_revoke_staff_invitation",
+        "parameters": [
+          {
+            "name": "invitation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/v1/admin/staff/invitations/{invitation_id}/resend": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Send a staff invitation again with a new link.",
+        "operationId": "admin_resend_staff_invitation",
+        "parameters": [
+          {
+            "name": "invitation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_StaffInvitation"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/v1/admin/staff/{user_id}/alert-phone": {
       "put": {
         "tags": [
@@ -10482,6 +10659,177 @@
           }
         }
       }
+    },
+    "/v1/staff-invitations/accept": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Accept a staff invitation with the signed-in account (its email must match).",
+        "operationId": "staff_invitations_accept",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TokenInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/v1/staff-invitations/join": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Create an account from a staff invitation (name and password) and sign in.",
+        "operationId": "staff_invitations_join",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JoinStaffInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_AuthSession"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Invitation no longer valid, or the address already has an account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/staff-invitations/preview": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Show a staff invitation before joining.",
+        "operationId": "staff_invitations_preview",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TokenInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_StaffInvitationPreview"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -15940,6 +16288,104 @@
           }
         }
       },
+      "Data_StaffInvitation": {
+        "type": "object",
+        "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "id",
+              "email",
+              "role",
+              "state",
+              "invited_by_name",
+              "created_at",
+              "expires_at"
+            ],
+            "properties": {
+              "created_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "email": {
+                "type": "string"
+              },
+              "expires_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "invited_by_name": {
+                "type": "string"
+              },
+              "role": {
+                "$ref": "#/components/schemas/StaffRole"
+              },
+              "sent_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time",
+                "description": "Null until the worker has sent the email."
+              },
+              "state": {
+                "$ref": "#/components/schemas/InvitationState"
+              }
+            }
+          }
+        }
+      },
+      "Data_StaffInvitationPreview": {
+        "type": "object",
+        "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "description": "What the invitee sees before joining.",
+            "required": [
+              "email",
+              "role",
+              "invited_by_name",
+              "state",
+              "expires_at",
+              "account_exists"
+            ],
+            "properties": {
+              "account_exists": {
+                "type": "boolean",
+                "description": "The address already has a Kivanta account: sign in and accept, rather\nthan create one."
+              },
+              "email": {
+                "type": "string"
+              },
+              "expires_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "invited_by_name": {
+                "type": "string"
+              },
+              "role": {
+                "$ref": "#/components/schemas/StaffRole"
+              },
+              "state": {
+                "$ref": "#/components/schemas/InvitationState"
+              }
+            }
+          }
+        }
+      },
       "Data_TemplateLibrary": {
         "type": "object",
         "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
@@ -17800,6 +18246,64 @@
           }
         }
       },
+      "Data_Vec_StaffInvitation": {
+        "type": "object",
+        "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "email",
+                "role",
+                "state",
+                "invited_by_name",
+                "created_at",
+                "expires_at"
+              ],
+              "properties": {
+                "created_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "email": {
+                  "type": "string"
+                },
+                "expires_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "invited_by_name": {
+                  "type": "string"
+                },
+                "role": {
+                  "$ref": "#/components/schemas/StaffRole"
+                },
+                "sent_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time",
+                  "description": "Null until the worker has sent the email."
+                },
+                "state": {
+                  "$ref": "#/components/schemas/InvitationState"
+                }
+              }
+            }
+          }
+        }
+      },
       "Data_Vec_StaffMember": {
         "type": "object",
         "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
@@ -19154,6 +19658,21 @@
           "expired"
         ]
       },
+      "InviteStaffInput": {
+        "type": "object",
+        "required": [
+          "email",
+          "role"
+        ],
+        "properties": {
+          "email": {
+            "type": "string"
+          },
+          "role": {
+            "$ref": "#/components/schemas/StaffRole"
+          }
+        }
+      },
       "Invoice": {
         "type": "object",
         "required": [
@@ -19350,6 +19869,27 @@
           "paid",
           "void"
         ]
+      },
+      "JoinStaffInput": {
+        "type": "object",
+        "required": [
+          "token",
+          "full_name",
+          "password"
+        ],
+        "properties": {
+          "full_name": {
+            "type": "string"
+          },
+          "password": {
+            "type": "string",
+            "format": "password",
+            "minLength": 12
+          },
+          "token": {
+            "type": "string"
+          }
+        }
       },
       "LatePaymentDecision": {
         "type": "string",
@@ -22795,6 +23335,86 @@
           "multiple": {
             "type": "integer",
             "format": "int64"
+          }
+        }
+      },
+      "StaffInvitation": {
+        "type": "object",
+        "required": [
+          "id",
+          "email",
+          "role",
+          "state",
+          "invited_by_name",
+          "created_at",
+          "expires_at"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "email": {
+            "type": "string"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "invited_by_name": {
+            "type": "string"
+          },
+          "role": {
+            "$ref": "#/components/schemas/StaffRole"
+          },
+          "sent_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Null until the worker has sent the email."
+          },
+          "state": {
+            "$ref": "#/components/schemas/InvitationState"
+          }
+        }
+      },
+      "StaffInvitationPreview": {
+        "type": "object",
+        "description": "What the invitee sees before joining.",
+        "required": [
+          "email",
+          "role",
+          "invited_by_name",
+          "state",
+          "expires_at",
+          "account_exists"
+        ],
+        "properties": {
+          "account_exists": {
+            "type": "boolean",
+            "description": "The address already has a Kivanta account: sign in and accept, rather\nthan create one."
+          },
+          "email": {
+            "type": "string"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "invited_by_name": {
+            "type": "string"
+          },
+          "role": {
+            "$ref": "#/components/schemas/StaffRole"
+          },
+          "state": {
+            "$ref": "#/components/schemas/InvitationState"
           }
         }
       },
