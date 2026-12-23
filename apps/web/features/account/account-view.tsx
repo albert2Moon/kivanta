@@ -8,6 +8,7 @@ import {
   SessionsCard,
   TwoFactorCard,
 } from "@/features/account/account-forms";
+import { EmailPreferencesCard } from "@/features/account/email-preferences-card";
 
 /**
  * The signed-in person's own account (not the organisation's settings).
@@ -23,6 +24,7 @@ export function AccountView({ user, mfaRequired }: { user: User; mfaRequired: bo
       <div className="grid max-w-3xl gap-6">
         <AccountProfileForm user={user} />
         <ChangeEmailCard email={user.email} />
+        <EmailPreferencesCard />
         <section id="security" className="grid scroll-mt-20 gap-6">
           <TwoFactorCard required={mfaRequired} />
           <ChangePasswordForm />

@@ -5551,6 +5551,96 @@
         ]
       }
     },
+    "/v1/me/notifications": {
+      "get": {
+        "tags": [
+          "identity"
+        ],
+        "summary": "Your email preferences for routine emails (only the kinds that apply to\nyou). Security and account emails are always sent.",
+        "operationId": "me_notifications",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_Vec_NotificationPreference"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "identity"
+        ],
+        "summary": "Turn one kind of routine email on or off.",
+        "operationId": "me_set_notification",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NotificationPreferenceInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_Vec_NotificationPreference"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/v1/me/password": {
       "post": {
         "tags": [
@@ -20358,6 +20448,33 @@
           }
         }
       },
+      "Data_Vec_NotificationPreference": {
+        "type": "object",
+        "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "category",
+                "email"
+              ],
+              "properties": {
+                "category": {
+                  "$ref": "#/components/schemas/NotificationCategory"
+                },
+                "email": {
+                  "type": "boolean"
+                }
+              }
+            }
+          }
+        }
+      },
       "Data_Vec_OrganizationAdminView": {
         "type": "object",
         "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
@@ -23660,6 +23777,44 @@
           "body": {
             "type": "string",
             "description": "1–2000 characters. Staff only; never shown to the organisation."
+          }
+        }
+      },
+      "NotificationCategory": {
+        "type": "string",
+        "enum": [
+          "payout_results",
+          "refund_approvals",
+          "work_assignments"
+        ]
+      },
+      "NotificationPreference": {
+        "type": "object",
+        "required": [
+          "category",
+          "email"
+        ],
+        "properties": {
+          "category": {
+            "$ref": "#/components/schemas/NotificationCategory"
+          },
+          "email": {
+            "type": "boolean"
+          }
+        }
+      },
+      "NotificationPreferenceInput": {
+        "type": "object",
+        "required": [
+          "category",
+          "email"
+        ],
+        "properties": {
+          "category": {
+            "$ref": "#/components/schemas/NotificationCategory"
+          },
+          "email": {
+            "type": "boolean"
           }
         }
       },

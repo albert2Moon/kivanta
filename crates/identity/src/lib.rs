@@ -9,6 +9,7 @@
 pub mod account;
 pub mod email_change;
 pub mod mfa;
+pub mod notification_prefs;
 pub mod password;
 pub mod recovery;
 pub mod security_alerts;

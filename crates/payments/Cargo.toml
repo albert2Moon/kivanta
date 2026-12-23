@@ -15,6 +15,7 @@ chrono.workspace = true
 kivanta-access.workspace = true
 kivanta-audit.workspace = true
 kivanta-core.workspace = true
+kivanta-identity.workspace = true
 kivanta-notifications.workspace = true
 kivanta-organizations.workspace = true
 kivanta-outbox.workspace = true

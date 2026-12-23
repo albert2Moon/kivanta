@@ -4,6 +4,7 @@ use kivanta_identity::{
     User,
     account::{self, ChangePasswordInput, ProfileInput, SessionSummary},
     email_change::{self, EmailChange, EmailChangeInput},
+    notification_prefs::{self, NotificationPreference, NotificationPreferenceInput},
 };
 use kivanta_organizations::{Organization, onboarding::OnboardingRecord};
 use serde::Serialize;
@@ -198,4 +199,33 @@ pub async fn cancel_email_change(
 ) -> ApiResult<StatusCode> {
     email_change::cancel_mine(&state.db, current.user.id, &current.ctx).await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Your email preferences for routine emails (only the kinds that apply to
+/// you). Security and account emails are always sent.
+#[utoipa::path(get, operation_id = "me_notifications", path = "/v1/me/notifications", tag = "identity",
+    security(("session" = [])),
+    responses((status = 200, body = Data<Vec<NotificationPreference>>), (status = 401, body = ErrorBody)))]
+pub async fn notifications(
+    State(state): State<AppState>,
+    current: CurrentUser,
+) -> ApiResult<Json<Data<Vec<NotificationPreference>>>> {
+    Ok(Data::new(
+        notification_prefs::list(&state.db, current.user.id).await?,
+    ))
+}
+
+/// Turn one kind of routine email on or off.
+#[utoipa::path(put, operation_id = "me_set_notification", path = "/v1/me/notifications", tag = "identity",
+    security(("session" = [])), request_body = NotificationPreferenceInput,
+    responses((status = 200, body = Data<Vec<NotificationPreference>>), (status = 401, body = ErrorBody),
+        (status = 422, body = ErrorBody)))]
+pub async fn set_notification(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Json(input): Json<NotificationPreferenceInput>,
+) -> ApiResult<Json<Data<Vec<NotificationPreference>>>> {
+    Ok(Data::new(
+        notification_prefs::set(&state.db, current.user.id, input, &current.ctx).await?,
+    ))
 }

@@ -915,13 +915,18 @@ pub async fn assignment_email(
     assigned_to: Uuid,
 ) -> Result<Option<AssignmentEmail>> {
     let mut conn = pool.acquire().await?;
-    let row: Option<(String, String, String)> = sqlx::query_as(
+    let row: Option<(String, String, String)> = sqlx::query_as(&format!(
         "SELECT u.email, u.full_name, b.full_name
            FROM staff_assignments a
            JOIN users u ON u.id = a.assigned_to
            JOIN users b ON b.id = a.assigned_by
-          WHERE a.target_type = $1 AND a.target_id = $2 AND a.assigned_to = $3 AND u.status = 'active'",
-    )
+          WHERE a.target_type = $1 AND a.target_id = $2 AND a.assigned_to = $3 AND u.status = 'active'
+            AND {}",
+        kivanta_identity::notification_prefs::email_allowed_sql(
+            "u.id",
+            kivanta_identity::notification_prefs::NotificationCategory::WorkAssignments,
+        )
+    ))
     .bind(target)
     .bind(id)
     .bind(assigned_to)

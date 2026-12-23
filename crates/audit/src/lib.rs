@@ -27,6 +27,7 @@ pub mod actions {
     pub const USER_LOGGED_IN: &str = "user.logged_in";
     pub const USER_LOGIN_FAILED: &str = "user.login_failed";
     pub const USER_LOGGED_OUT: &str = "user.logged_out";
+    pub const USER_NOTIFICATIONS_UPDATED: &str = "user.notifications_updated";
     pub const USER_MFA_ENABLED: &str = "user.mfa_enabled";
     pub const USER_MFA_DISABLED: &str = "user.mfa_disabled";
     pub const USER_MFA_FAILED: &str = "user.mfa_failed";

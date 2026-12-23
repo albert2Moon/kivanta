@@ -39,6 +39,8 @@ use crate::routes;
         routes::me::cancel_email_change,
         routes::auth::confirm_email_change,
         routes::auth::cancel_email_change,
+        routes::me::notifications,
+        routes::me::set_notification,
         routes::me::sessions,
         routes::me::revoke_session,
         routes::me::revoke_other_sessions,

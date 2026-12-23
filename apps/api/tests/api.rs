@@ -11522,3 +11522,75 @@ async fn owners_require_two_factor_for_their_organisation(pool: PgPool) {
         ["organization.mfa_required", "organization.mfa_not_required"]
     );
 }
+
+#[sqlx::test(migrator = "kivanta_database::MIGRATOR")]
+async fn people_choose_which_routine_emails_they_get(pool: PgPool) {
+    use kivanta_identity::notification_prefs::{NotificationCategory, email_allowed_sql};
+    let app = app(pool.clone());
+    let (owner, _org) = business(&app, "prefs@example.com", "Prefs Shop").await;
+    let url = "/v1/me/notifications";
+
+    // Owners get payout results and refund approvals, all on by default.
+    let (status, body) = call(&app, Method::GET, url, Some(&owner), None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        body["data"],
+        json!([
+            { "category": "payout_results", "email": true },
+            { "category": "refund_approvals", "email": true },
+        ])
+    );
+
+    // Turning one off is kept and audited.
+    let (status, body) = call(
+        &app,
+        Method::PUT,
+        url,
+        Some(&owner),
+        Some(json!({ "category": "payout_results", "email": false })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"][0]["email"], false);
+    assert_eq!(body["data"][1]["email"], true);
+    let audited: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM audit_logs WHERE action = 'user.notifications_updated'",
+    )
+    .fetch_one(&pool)
+    .await
+    .expect("audit");
+    assert_eq!(audited, 1);
+
+    // The worker's recipient queries leave them out of that kind only.
+    let allowed = |category| {
+        let pool = pool.clone();
+        async move {
+            sqlx::query_scalar::<_, bool>(&format!(
+                "SELECT {} FROM users u WHERE u.email = 'prefs@example.com'",
+                email_allowed_sql("u.id", category)
+            ))
+            .fetch_one(&pool)
+            .await
+            .expect("allowed")
+        }
+    };
+    assert!(!allowed(NotificationCategory::PayoutResults).await);
+    assert!(allowed(NotificationCategory::RefundApprovals).await);
+
+    // Kinds that don't apply are refused; staff get work assignments.
+    let (status, _) = call(
+        &app,
+        Method::PUT,
+        url,
+        Some(&owner),
+        Some(json!({ "category": "work_assignments", "email": false })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let admin = staff(&app, &pool, "staff-prefs@kivanta.test", "platform_support").await;
+    let (_, body) = call(&app, Method::GET, url, Some(&admin), None).await;
+    assert_eq!(
+        body["data"],
+        json!([{ "category": "work_assignments", "email": true }])
+    );
+}

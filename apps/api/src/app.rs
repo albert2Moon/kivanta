@@ -75,6 +75,10 @@ pub fn build_router(state: AppState) -> Router {
             post(auth::confirm_email_change),
         )
         .route("/auth/email-change/cancel", post(auth::cancel_email_change))
+        .route(
+            "/me/notifications",
+            get(me::notifications).put(me::set_notification),
+        )
         .route("/me/sessions", get(me::sessions))
         .route(
             "/me/sessions/revoke-others",

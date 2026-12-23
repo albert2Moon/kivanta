@@ -19,7 +19,15 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { cn } from "@/lib/utils";
+import {
+  Field,
+  FieldDescription,
+  FieldGroup,
+  FieldLabel,
+  FieldLegend,
+  FieldSet,
+} from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
@@ -188,6 +196,7 @@ function Shell({
   onClose,
   onSubmit,
   submit,
+  wide = false,
   children,
 }: {
   title: string;
@@ -197,11 +206,15 @@ function Shell({
   onClose: () => void;
   onSubmit: () => void;
   submit: string;
+  /** A wider dialog for long forms; the footer stays in view while scrolling. */
+  wide?: boolean;
   children: React.ReactNode;
 }) {
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto">
+      <DialogContent
+        className={cn("max-h-[90vh] overflow-y-auto", wide && "gap-6 p-6 pb-0 sm:max-w-2xl")}
+      >
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>{description}</DialogDescription>
@@ -220,7 +233,11 @@ function Shell({
               </Alert>
             ) : null}
             {children}
-            <DialogFooter>
+            <DialogFooter
+              className={cn(
+                wide && "sticky bottom-0 -mx-6 border-t border-border bg-popover px-6 py-4",
+              )}
+            >
               <Button type="button" variant="outline" onClick={onClose}>
                 Cancel
               </Button>
@@ -322,58 +339,71 @@ function OverridesDialog({ organizationId, data, queryKey, onClose }: DialogProp
       onClose={onClose}
       submit="Save terms"
       onSubmit={submit}
+      wide
     >
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Field>
-          <FieldLabel htmlFor="ov-monthly">Price per month (UGX)</FieldLabel>
-          <Input
-            id="ov-monthly"
-            inputMode="numeric"
-            value={monthly}
-            onChange={(ev) => setMonthly(ev.target.value)}
-          />
-        </Field>
-        <Field>
-          <FieldLabel htmlFor="ov-fee">Collection fee (basis points)</FieldLabel>
-          <Input
-            id="ov-fee"
-            inputMode="numeric"
-            value={fee}
-            onChange={(ev) => setFee(ev.target.value)}
-          />
-          <FieldDescription>250 is 2.5%.</FieldDescription>
-        </Field>
-      </div>
-      <div className="grid gap-4 sm:grid-cols-2">
-        {data.limit_keys.map((k) => (
-          <Field key={k}>
-            <FieldLabel htmlFor={`ov-${k}`}>{limitLabel(k)}</FieldLabel>
+      <FieldSet>
+        <FieldLegend>Pricing</FieldLegend>
+        <div className="grid items-start gap-4 sm:grid-cols-2">
+          <Field>
+            <FieldLabel htmlFor="ov-monthly">Price per month (UGX)</FieldLabel>
             <Input
-              id={`ov-${k}`}
-              value={limits[k] ?? ""}
-              placeholder={limitValue(data.effective.limits[k])}
-              onChange={(ev) => setLimits((l) => ({ ...l, [k]: ev.target.value }))}
+              id="ov-monthly"
+              inputMode="numeric"
+              value={monthly}
+              onChange={(ev) => setMonthly(ev.target.value)}
             />
           </Field>
-        ))}
-      </div>
-      <div className="grid gap-4 sm:grid-cols-2">
-        {data.feature_keys.map((k) => (
-          <Field key={k}>
-            <FieldLabel htmlFor={`ft-${k}`}>{featureLabel(k)}</FieldLabel>
-            <OptionSelect
-              id={`ft-${k}`}
-              value={features[k] || "plan"}
-              onValueChange={(v) => setFeatures((f) => ({ ...f, [k]: v === "plan" ? "" : v }))}
-              options={[
-                { value: "plan", label: "Plan's own" },
-                { value: "on", label: "On" },
-                { value: "off", label: "Off" },
-              ]}
+          <Field>
+            <FieldLabel htmlFor="ov-fee">Collection fee (basis points)</FieldLabel>
+            <Input
+              id="ov-fee"
+              inputMode="numeric"
+              value={fee}
+              onChange={(ev) => setFee(ev.target.value)}
             />
+            <FieldDescription>250 is 2.5%.</FieldDescription>
           </Field>
-        ))}
-      </div>
+        </div>
+      </FieldSet>
+      <FieldSet>
+        <FieldLegend>Limits</FieldLegend>
+        <FieldDescription>
+          A whole number, or &ldquo;unlimited&rdquo;. The grey value is what applies now.
+        </FieldDescription>
+        <div className="grid items-end gap-x-4 gap-y-5 sm:grid-cols-3">
+          {data.limit_keys.map((k) => (
+            <Field key={k}>
+              <FieldLabel htmlFor={`ov-${k}`}>{limitLabel(k)}</FieldLabel>
+              <Input
+                id={`ov-${k}`}
+                value={limits[k] ?? ""}
+                placeholder={limitValue(data.effective.limits[k])}
+                onChange={(ev) => setLimits((l) => ({ ...l, [k]: ev.target.value }))}
+              />
+            </Field>
+          ))}
+        </div>
+      </FieldSet>
+      <FieldSet>
+        <FieldLegend>Features</FieldLegend>
+        <div className="grid items-end gap-x-4 gap-y-5 sm:grid-cols-2">
+          {data.feature_keys.map((k) => (
+            <Field key={k}>
+              <FieldLabel htmlFor={`ft-${k}`}>{featureLabel(k)}</FieldLabel>
+              <OptionSelect
+                id={`ft-${k}`}
+                value={features[k] || "plan"}
+                onValueChange={(v) => setFeatures((f) => ({ ...f, [k]: v === "plan" ? "" : v }))}
+                options={[
+                  { value: "plan", label: "Plan's own" },
+                  { value: "on", label: "On" },
+                  { value: "off", label: "Off" },
+                ]}
+              />
+            </Field>
+          ))}
+        </div>
+      </FieldSet>
     </Shell>
   );
 }

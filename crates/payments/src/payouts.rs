@@ -928,6 +928,8 @@ pub struct FinishedEmail {
     pub recipients: Vec<(String, String)>,
 }
 
+use kivanta_identity::notification_prefs::{NotificationCategory, email_allowed_sql};
+
 pub async fn finished_email(pool: &PgPool, id: Uuid) -> Result<Option<FinishedEmail>> {
     type Row = (
         Uuid,
@@ -973,11 +975,13 @@ pub async fn finished_email(pool: &PgPool, id: Uuid) -> Result<Option<FinishedEm
     else {
         return Ok(None);
     };
-    let recipients = sqlx::query_as(
+    let recipients = sqlx::query_as(&format!(
         "SELECT u.email, u.full_name FROM organization_members m
            JOIN users u ON u.id = m.user_id JOIN roles r ON r.id = m.role_id
-          WHERE m.organization_id = $1 AND m.status = 'active' AND r.key = 'org_owner'",
-    )
+          WHERE m.organization_id = $1 AND m.status = 'active' AND r.key = 'org_owner'
+            AND {}",
+        email_allowed_sql("u.id", NotificationCategory::PayoutResults)
+    ))
     .bind(org_id)
     .fetch_all(pool)
     .await?;

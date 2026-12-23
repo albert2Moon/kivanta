@@ -1297,14 +1297,19 @@ pub async fn approval_email(pool: &PgPool, refund_id: Uuid) -> Result<Option<App
     else {
         return Ok(None);
     };
-    let recipients = sqlx::query_as(
+    let recipients = sqlx::query_as(&format!(
         "SELECT DISTINCT u.email, u.full_name FROM organization_members m
            JOIN users u ON u.id = m.user_id
            JOIN role_permissions rp ON rp.role_id = m.role_id
           WHERE m.organization_id = $1 AND m.status = 'active' AND u.status = 'active'
             AND rp.permission_key = 'refunds.manage' AND m.user_id IS DISTINCT FROM $2
+            AND {}
           ORDER BY u.email",
-    )
+        kivanta_identity::notification_prefs::email_allowed_sql(
+            "u.id",
+            kivanta_identity::notification_prefs::NotificationCategory::RefundApprovals,
+        )
+    ))
     .bind(organization_id)
     .bind(requested_by)
     .fetch_all(pool)

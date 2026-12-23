@@ -1599,6 +1599,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/me/notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Your email preferences for routine emails (only the kinds that apply to
+         *     you). Security and account emails are always sent.
+         */
+        get: operations["me_notifications"];
+        /** Turn one kind of routine email on or off. */
+        put: operations["me_set_notification"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/me/password": {
         parameters: {
             query?: never;
@@ -5759,6 +5780,13 @@ export interface components {
             }[];
         };
         /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
+        Data_Vec_NotificationPreference: {
+            data: {
+                category: components["schemas"]["NotificationCategory"];
+                email: boolean;
+            }[];
+        };
+        /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
         Data_Vec_OrganizationAdminView: {
             data: {
                 /** Format: int64 */
@@ -6812,6 +6840,16 @@ export interface components {
         NoteInput: {
             /** @description 1–2000 characters. Staff only; never shown to the organisation. */
             body: string;
+        };
+        /** @enum {string} */
+        NotificationCategory: "payout_results" | "refund_approvals" | "work_assignments";
+        NotificationPreference: {
+            category: components["schemas"]["NotificationCategory"];
+            email: boolean;
+        };
+        NotificationPreferenceInput: {
+            category: components["schemas"]["NotificationCategory"];
+            email: boolean;
         };
         NotificationSettings: {
             /**
@@ -11762,6 +11800,72 @@ export interface operations {
                 };
             };
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    me_notifications: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_Vec_NotificationPreference"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    me_set_notification: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NotificationPreferenceInput"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_Vec_NotificationPreference"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
