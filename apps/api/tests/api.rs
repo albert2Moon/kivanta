@@ -10060,3 +10060,176 @@ async fn body_ids(app: &axum::Router, token: &str, path: &str) -> Vec<serde_json
         .map(|m| m["id"].clone())
         .collect()
 }
+
+#[sqlx::test(migrator = "kivanta_database::MIGRATOR")]
+async fn account_profile_password_and_sessions(pool: PgPool) {
+    let app = app(pool.clone());
+    let first = register(&app, "me@example.com").await;
+    let login = |password: &'static str| {
+        let app = app.clone();
+        async move {
+            call(
+                &app,
+                Method::POST,
+                "/v1/auth/login",
+                None,
+                Some(json!({ "email": "me@example.com", "password": password })),
+            )
+            .await
+        }
+    };
+    let (_, body) = login("correct horse battery staple").await;
+    let second = body["data"]["token"].as_str().expect("token").to_owned();
+    let (_, body) = login("correct horse battery staple").await;
+    let third = body["data"]["token"].as_str().expect("token").to_owned();
+
+    // Profile.
+    let (status, body) = call(
+        &app,
+        Method::PATCH,
+        "/v1/me",
+        Some(&first),
+        Some(json!({ "full_name": "  ", "phone": "abc" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    let (status, body) = call(
+        &app,
+        Method::PATCH,
+        "/v1/me",
+        Some(&first),
+        Some(json!({ "full_name": " Amina Nakato ", "phone": "+256 772 123456" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["full_name"], "Amina Nakato");
+    assert_eq!(body["data"]["phone"], "+256 772 123456");
+    let (_, body) = call(
+        &app,
+        Method::PATCH,
+        "/v1/me",
+        Some(&first),
+        Some(json!({ "full_name": "Amina Nakato", "phone": "" })),
+    )
+    .await;
+    assert_eq!(body["data"]["phone"], Value::Null, "empty phone removes it");
+
+    // Sessions: three, the caller's marked current.
+    let (status, body) = call(&app, Method::GET, "/v1/me/sessions", Some(&first), None).await;
+    assert_eq!(status, StatusCode::OK);
+    let list = body["data"].as_array().expect("sessions");
+    assert_eq!(list.len(), 3);
+    assert_eq!(list.iter().filter(|s| s["current"] == true).count(), 1);
+    let other_id = list.iter().find(|s| s["current"] == false).expect("other")["id"]
+        .as_str()
+        .expect("id")
+        .to_owned();
+
+    // Someone else can't sign out my session.
+    let stranger = register(&app, "stranger@example.com").await;
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &format!("/v1/me/sessions/{other_id}/revoke"),
+        Some(&stranger),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &format!("/v1/me/sessions/{other_id}/revoke"),
+        Some(&first),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (_, body) = call(&app, Method::GET, "/v1/me/sessions", Some(&first), None).await;
+    assert_eq!(body["data"].as_array().expect("sessions").len(), 2);
+
+    // Password change: wrong current password, weak new one, then success.
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        "/v1/me/password",
+        Some(&first),
+        Some(json!({ "current_password": "not my password", "new_password": "a brand new long passphrase" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(
+        body["error"]["details"][0]["field"], "current_password",
+        "{body}"
+    );
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        "/v1/me/password",
+        Some(&first),
+        Some(
+            json!({ "current_password": "correct horse battery staple", "new_password": "short" }),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        "/v1/me/password",
+        Some(&first),
+        Some(json!({ "current_password": "correct horse battery staple", "new_password": "a brand new long passphrase" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["other_sessions_signed_out"], 1);
+    let (status, _) = call(&app, Method::GET, "/v1/me", Some(&first), None).await;
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "the session that changed it stays signed in"
+    );
+    for token in [&second, &third] {
+        let (status, _) = call(&app, Method::GET, "/v1/me", Some(token), None).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+    }
+    let (status, _) = login("correct horse battery staple").await;
+    assert_eq!(
+        status,
+        StatusCode::UNAUTHORIZED,
+        "old password no longer works"
+    );
+    let (status, _) = login("a brand new long passphrase").await;
+    assert_eq!(status, StatusCode::OK);
+
+    // Sign out everywhere else.
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        "/v1/me/sessions/revoke-others",
+        Some(&first),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["data"]["signed_out"], 1);
+    let (_, body) = call(&app, Method::GET, "/v1/me/sessions", Some(&first), None).await;
+    assert_eq!(body["data"].as_array().expect("sessions").len(), 1);
+
+    let actions: Vec<String> = sqlx::query_scalar(
+        "SELECT action FROM audit_logs WHERE action IN
+           ('user.profile_updated', 'user.password_changed', 'user.session_revoked', 'user.sessions_revoked')",
+    )
+    .fetch_all(&pool)
+    .await
+    .expect("audit");
+    for a in [
+        "user.profile_updated",
+        "user.password_changed",
+        "user.session_revoked",
+        "user.sessions_revoked",
+    ] {
+        assert!(actions.iter().any(|x| x == a), "{a} audited");
+    }
+}

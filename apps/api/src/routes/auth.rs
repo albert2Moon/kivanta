@@ -40,7 +40,7 @@ pub enum LoginResponse {
     Mfa(MfaChallenge),
 }
 
-fn rate_limit(state: &AppState, key: String) -> Result<(), Error> {
+pub(crate) fn rate_limit(state: &AppState, key: String) -> Result<(), Error> {
     state
         .auth_limiter
         .check(&key)

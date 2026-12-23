@@ -7,6 +7,7 @@ import { PageHeader } from "@/components/kivanta/page-header";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { PaymentKpis } from "@/features/business-payments/transactions-view";
+import { MfaRecommendation } from "@/features/account/mfa-recommendation";
 import { GettingStarted } from "@/features/organizations/getting-started";
 import { VerificationBadge } from "@/features/organizations/status";
 import { getActiveMembership, getSession, serverApi } from "@/lib/api/server";
@@ -59,6 +60,9 @@ export default async function BusinessOverview() {
           </>
         }
       />
+      {session.user.mfa_enabled ? null : (
+        <MfaRecommendation accountHref="/dashboard/business/account" />
+      )}
       {org.verification_status !== "verified" ? (
         <Alert>
           <ShieldCheck />

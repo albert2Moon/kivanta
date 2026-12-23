@@ -1,7 +1,7 @@
 "use client";
 
 import { useQueryClient } from "@tanstack/react-query";
-import { Check, ChevronRight, ChevronsUpDown, LogOut } from "lucide-react";
+import { Check, ChevronRight, ChevronsUpDown, LogOut, UserRound } from "lucide-react";
 import type { Route } from "next";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
@@ -117,7 +117,7 @@ export function AppSidebar({
         {planned.length > 0 ? <ComingSoon items={planned} /> : null}
       </SidebarContent>
       <SidebarFooter className="border-t border-sidebar-border">
-        <NavUser user={user} />
+        <NavUser user={user} section={section} />
       </SidebarFooter>
       <SidebarRail />
     </Sidebar>
@@ -298,7 +298,16 @@ function EnvironmentToggle({ environment }: { environment: "test" | "live" }) {
   );
 }
 
-function NavUser({ user }: { user: { full_name: string; email: string } }) {
+function NavUser({
+  user,
+  section,
+}: {
+  user: { full_name: string; email: string };
+  section: NavSection;
+}) {
+  const accountHref = (
+    section === "admin" ? "/admin/account" : `/dashboard/${section}/account`
+  ) as Route;
   const router = useRouter();
   const queryClient = useQueryClient();
   const logout = async () => {
@@ -329,6 +338,9 @@ function NavUser({ user }: { user: { full_name: string; email: string } }) {
               <DropdownMenuLabel>{user.email}</DropdownMenuLabel>
             </DropdownMenuGroup>
             <DropdownMenuSeparator />
+            <DropdownMenuItem onClick={() => router.push(accountHref)}>
+              <UserRound aria-hidden /> Account
+            </DropdownMenuItem>
             <DropdownMenuItem onClick={logout}>
               <LogOut aria-hidden /> Sign out
             </DropdownMenuItem>

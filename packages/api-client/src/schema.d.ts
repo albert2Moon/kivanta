@@ -1307,7 +1307,8 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        patch?: never;
+        /** Change your name and phone number. */
+        patch: operations["me_update_profile"];
         trace?: never;
     };
     "/v1/me/mfa": {
@@ -1395,6 +1396,74 @@ export interface paths {
          *     `otpauth://` link to show as a QR code.
          */
         post: operations["mfa_setup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Change your password (current password required). Signs out every other session. */
+        post: operations["me_change_password"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Your active sessions (signed-in devices), most recently used first. */
+        get: operations["me_sessions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/sessions/revoke-others": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Sign out every session except this one. */
+        post: operations["me_revoke_other_sessions"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/sessions/{session_id}/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Sign out one of your sessions. */
+        post: operations["me_revoke_session"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3096,6 +3165,12 @@ export interface components {
             /** @description The mobile money number that pays. */
             phone: string;
         };
+        ChangePasswordInput: {
+            /** Format: password */
+            current_password: string;
+            /** Format: password */
+            new_password: string;
+        };
         ChangeRoleInput: {
             role: components["schemas"]["AssignableRole"];
         };
@@ -4212,6 +4287,16 @@ export interface components {
             };
         };
         /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
+        Data_PasswordChanged: {
+            data: {
+                /**
+                 * Format: int64
+                 * @description How many other sessions were signed out.
+                 */
+                other_sessions_signed_out: number;
+            };
+        };
+        /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
         Data_Payment: {
             /** @description A payment as shown to API clients and the dashboard. The payer's number is masked. */
             data: {
@@ -4576,6 +4661,13 @@ export interface components {
             data: {
                 /** Format: int64 */
                 ended: number;
+            };
+        };
+        /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
+        Data_SessionsSignedOut: {
+            data: {
+                /** Format: int64 */
+                signed_out: number;
             };
         };
         /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
@@ -5219,6 +5311,23 @@ export interface components {
                 route: string;
                 /** Format: int32 */
                 status: number;
+            }[];
+        };
+        /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
+        Data_Vec_SessionSummary: {
+            data: {
+                /** Format: date-time */
+                created_at: string;
+                /** @description The session making this request. */
+                current: boolean;
+                /** Format: date-time */
+                expires_at: string;
+                /** Format: uuid */
+                id: string;
+                ip_address?: string | null;
+                /** Format: date-time */
+                last_seen_at?: string | null;
+                user_agent?: string | null;
             }[];
         };
         /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
@@ -6110,6 +6219,13 @@ export interface components {
             /** Format: int64 */
             monthly_amount_minor?: number | null;
         };
+        PasswordChanged: {
+            /**
+             * Format: int64
+             * @description How many other sessions were signed out.
+             */
+            other_sessions_signed_out: number;
+        };
         PasswordResetConfirmInput: {
             /** Format: password */
             password: string;
@@ -6430,6 +6546,11 @@ export interface components {
             variables?: {
                 [key: string]: string;
             };
+        };
+        ProfileInput: {
+            full_name: string;
+            /** @description Optional; an empty string removes it. */
+            phone?: string | null;
         };
         Project: {
             /** Format: date-time */
@@ -6819,9 +6940,28 @@ export interface components {
                 [key: string]: string;
             };
         };
+        /** @description One of the user's active sessions, as shown on their account page. */
+        SessionSummary: {
+            /** Format: date-time */
+            created_at: string;
+            /** @description The session making this request. */
+            current: boolean;
+            /** Format: date-time */
+            expires_at: string;
+            /** Format: uuid */
+            id: string;
+            ip_address?: string | null;
+            /** Format: date-time */
+            last_seen_at?: string | null;
+            user_agent?: string | null;
+        };
         SessionsEnded: {
             /** Format: int64 */
             ended: number;
+        };
+        SessionsSignedOut: {
+            /** Format: int64 */
+            signed_out: number;
         };
         SetPayoutAccountInput: {
             /** @description An MTN MoMo or Airtel Money number, e.g. `0772123456` or `0752123456`. */
@@ -10063,6 +10203,45 @@ export interface operations {
             };
         };
     };
+    me_update_profile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProfileInput"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_User"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     mfa_status: {
         parameters: {
             query?: never;
@@ -10199,6 +10378,142 @@ export interface operations {
                 };
             };
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    me_change_password: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChangePasswordInput"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_PasswordChanged"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    me_sessions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_Vec_SessionSummary"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    me_revoke_other_sessions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_SessionsSignedOut"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    me_revoke_session: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

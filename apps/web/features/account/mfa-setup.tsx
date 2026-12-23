@@ -17,9 +17,10 @@ import { browserApi } from "@/lib/api/browser";
 
 /**
  * Turns on two-factor sign-in with an authenticator app. Kivanta Control
- * requires it: the API refuses every Control request until it is on.
+ * requires it (the API refuses every Control request until it is on); for
+ * business and developer accounts it is recommended, never required.
  */
-export function MfaSetup() {
+export function MfaSetup({ required = true }: { required?: boolean }) {
   const router = useRouter();
   const [code, setCode] = useState("");
   const [recovery, setRecovery] = useState<string[] | null>(null);
@@ -70,9 +71,9 @@ export function MfaSetup() {
       <CardHeader>
         <CardTitle>Turn on two-factor sign-in</CardTitle>
         <CardDescription>
-          Kivanta Control can move money for every business, so staff sign in with a password and a
-          code from an authenticator app (Google Authenticator, Microsoft Authenticator, 1Password
-          or similar).
+          {required
+            ? "Kivanta Control can move money for every business, so staff sign in with a password and a code from an authenticator app (Google Authenticator, Microsoft Authenticator, 1Password or similar)."
+            : "Recommended. Someone who learns your password still can't sign in without a code from your phone. Use any authenticator app (Google Authenticator, Microsoft Authenticator, 1Password or similar)."}
         </CardDescription>
       </CardHeader>
       <CardContent>

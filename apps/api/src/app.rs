@@ -62,7 +62,14 @@ pub fn build_router(state: AppState) -> Router {
             "/auth/password-reset/confirm",
             post(auth::confirm_password_reset),
         )
-        .route("/me", get(me::me))
+        .route("/me", get(me::me).patch(me::update_profile))
+        .route("/me/password", post(me::change_password))
+        .route("/me/sessions", get(me::sessions))
+        .route(
+            "/me/sessions/revoke-others",
+            post(me::revoke_other_sessions),
+        )
+        .route("/me/sessions/{session_id}/revoke", post(me::revoke_session))
         .route("/onboarding", get(onboarding::get).put(onboarding::save))
         .route("/onboarding/complete", post(onboarding::complete))
         .route("/organizations", get(organizations::list))

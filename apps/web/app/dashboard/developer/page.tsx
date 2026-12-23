@@ -7,6 +7,7 @@ import { KpiPending } from "@/components/kivanta/kpi-row";
 import { PageHeader } from "@/components/kivanta/page-header";
 import { StatusText } from "@/components/kivanta/status-text";
 import { TestDataLabel } from "@/components/kivanta/test-mode";
+import { MfaRecommendation } from "@/features/account/mfa-recommendation";
 import { GettingStarted } from "@/features/organizations/getting-started";
 import { getActiveMembership, getSession, serverApi } from "@/lib/api/server";
 
@@ -54,6 +55,9 @@ export default async function DeveloperOverview() {
           </StatusText>
         }
       />
+      {session.user.mfa_enabled ? null : (
+        <MfaRecommendation accountHref="/dashboard/developer/account" />
+      )}
       <div className="grid items-stretch gap-6 xl:grid-cols-[1.25fr_1fr]">
         <GettingStarted
           title="Get ready to accept payments"

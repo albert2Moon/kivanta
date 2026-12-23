@@ -1,13 +1,17 @@
-use axum::extract::State;
+use axum::{extract::State, http::StatusCode};
 use kivanta_access::PlatformAccess;
-use kivanta_identity::User;
+use kivanta_identity::{
+    User,
+    account::{self, ChangePasswordInput, ProfileInput, SessionSummary},
+};
 use kivanta_organizations::{Organization, onboarding::OnboardingRecord};
 use serde::Serialize;
+use uuid::Uuid;
 
 use crate::{
     error::{ApiResult, ErrorBody},
-    extract::{CurrentUser, Json},
-    routes::Data,
+    extract::{CurrentUser, Json, Path},
+    routes::{Data, auth::rate_limit},
     state::AppState,
 };
 
@@ -61,4 +65,96 @@ pub async fn me(
         platform,
         onboarding,
     }))
+}
+
+/// Change your name and phone number.
+#[utoipa::path(patch, operation_id = "me_update_profile", path = "/v1/me", tag = "identity", security(("session" = [])),
+    request_body = ProfileInput,
+    responses((status = 200, body = Data<User>), (status = 401, body = ErrorBody), (status = 422, body = ErrorBody)))]
+pub async fn update_profile(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Json(input): Json<ProfileInput>,
+) -> ApiResult<Json<Data<User>>> {
+    Ok(Data::new(
+        account::update_profile(&state.db, current.user.id, input, &current.ctx).await?,
+    ))
+}
+
+#[derive(Serialize, utoipa::ToSchema)]
+pub struct PasswordChanged {
+    /// How many other sessions were signed out.
+    pub other_sessions_signed_out: u64,
+}
+
+/// Change your password (current password required). Signs out every other session.
+#[utoipa::path(post, operation_id = "me_change_password", path = "/v1/me/password", tag = "identity", security(("session" = [])),
+    request_body = ChangePasswordInput,
+    responses((status = 200, body = Data<PasswordChanged>), (status = 401, body = ErrorBody),
+        (status = 422, body = ErrorBody), (status = 429, body = ErrorBody)))]
+pub async fn change_password(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Json(input): Json<ChangePasswordInput>,
+) -> ApiResult<Json<Data<PasswordChanged>>> {
+    rate_limit(&state, format!("password-change:user:{}", current.user.id))?;
+    let other_sessions_signed_out = account::change_password(
+        &state.db,
+        current.user.id,
+        current.session.id,
+        &input,
+        &current.ctx,
+    )
+    .await?;
+    Ok(Data::new(PasswordChanged {
+        other_sessions_signed_out,
+    }))
+}
+
+/// Your active sessions (signed-in devices), most recently used first.
+#[utoipa::path(get, operation_id = "me_sessions", path = "/v1/me/sessions", tag = "identity", security(("session" = [])),
+    responses((status = 200, body = Data<Vec<SessionSummary>>), (status = 401, body = ErrorBody)))]
+pub async fn sessions(
+    State(state): State<AppState>,
+    current: CurrentUser,
+) -> ApiResult<Json<Data<Vec<SessionSummary>>>> {
+    Ok(Data::new(
+        account::list_sessions(&state.db, current.user.id, current.session.id).await?,
+    ))
+}
+
+/// Sign out one of your sessions.
+#[utoipa::path(post, operation_id = "me_revoke_session", path = "/v1/me/sessions/{session_id}/revoke", tag = "identity",
+    security(("session" = [])), params(("session_id" = Uuid, Path)),
+    responses((status = 204), (status = 401, body = ErrorBody), (status = 404, body = ErrorBody)))]
+pub async fn revoke_session(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path(session_id): Path<Uuid>,
+) -> ApiResult<StatusCode> {
+    account::revoke_session(&state.db, current.user.id, session_id, &current.ctx).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Serialize, utoipa::ToSchema)]
+pub struct SessionsSignedOut {
+    pub signed_out: u64,
+}
+
+/// Sign out every session except this one.
+#[utoipa::path(post, operation_id = "me_revoke_other_sessions", path = "/v1/me/sessions/revoke-others", tag = "identity",
+    security(("session" = [])),
+    responses((status = 200, body = Data<SessionsSignedOut>), (status = 401, body = ErrorBody)))]
+pub async fn revoke_other_sessions(
+    State(state): State<AppState>,
+    current: CurrentUser,
+) -> ApiResult<Json<Data<SessionsSignedOut>>> {
+    let signed_out = account::revoke_other_sessions(
+        &state.db,
+        current.user.id,
+        current.session.id,
+        &current.ctx,
+    )
+    .await?;
+    Ok(Data::new(SessionsSignedOut { signed_out }))
 }
