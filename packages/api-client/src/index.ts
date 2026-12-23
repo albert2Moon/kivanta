@@ -20,6 +20,7 @@ export type CreatedApiKey = Schemas["CreatedApiKey"];
 export type MeResponse = Schemas["MeResponse"];
 export type SessionSummary = Schemas["SessionSummary"];
 export type Refund = Schemas["Refund"];
+export type EmailChange = Schemas["EmailChange"];
 export type OrganizationRefund = Schemas["OrganizationRefund"];
 export type MfaStatus = Schemas["MfaStatus"];
 export type MembershipSummary = Schemas["MembershipSummary"];

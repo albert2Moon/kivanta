@@ -107,6 +107,12 @@ impl Registry {
             }),
         );
         handlers.insert(
+            topics::EMAIL_CHANGE_REQUESTED,
+            Arc::new(SendEmailChange {
+                mailer: mailer.clone(),
+            }),
+        );
+        handlers.insert(
             topics::REFUND_APPROVAL_NEEDED,
             Arc::new(SendRefundApprovalNeeded {
                 mailer: mailer.clone(),
@@ -509,6 +515,50 @@ impl Handler for SendPayoutFinished {
             self.mailer.sender.send_email(&message).await?;
         }
         tracing::info!(recipients = d.recipients.len(), "payout result emailed");
+        Ok(())
+    }
+}
+
+struct SendEmailChange {
+    mailer: Arc<Mailer>,
+}
+
+#[async_trait]
+impl Handler for SendEmailChange {
+    async fn handle(&self, event: &ClaimedEvent) -> anyhow::Result<()> {
+        let id: Uuid = event
+            .payload
+            .get("email_change_id")
+            .and_then(|v| v.as_str())
+            .and_then(|v| v.parse().ok())
+            .context("payload.email_change_id missing")?;
+        // Tokens are created right before sending, so they exist only in the emails.
+        let mut conn = self.mailer.pool.acquire().await?;
+        let Some(m) = kivanta_identity::email_change::prepare_emails(&mut conn, id).await? else {
+            return Ok(());
+        };
+        drop(conn);
+        let base = format!("{}/auth/email-change", self.mailer.base_url);
+        let old = emails::email_change_old(
+            &Recipient {
+                email: &m.old_email,
+                name: &m.full_name,
+            },
+            &m.new_email,
+            &format!("{base}?token={}", m.old_token),
+            &format!("{base}?token={}&action=cancel", m.old_token),
+        );
+        let new = emails::email_change_new(
+            &Recipient {
+                email: &m.new_email,
+                name: &m.full_name,
+            },
+            &m.old_email,
+            &format!("{base}?token={}", m.new_token),
+        );
+        self.mailer.sender.send_email(&old).await?;
+        self.mailer.sender.send_email(&new).await?;
+        tracing::info!("email change confirmations sent");
         Ok(())
     }
 }

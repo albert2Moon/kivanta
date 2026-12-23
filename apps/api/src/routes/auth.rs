@@ -340,3 +340,47 @@ pub async fn confirm_password_reset(
     recovery::confirm_password_reset(&state.db, input, &ctx).await?;
     Ok(StatusCode::NO_CONTENT)
 }
+
+/// Use an email-change link (from the current or the new address). No
+/// sign-in needed: the link is the proof.
+#[utoipa::path(post, operation_id = "auth_confirm_email_change", path = "/v1/auth/email-change/confirm", tag = "auth",
+    request_body = kivanta_identity::email_change::EmailChangeTokenInput,
+    responses((status = 200, body = Data<kivanta_identity::email_change::EmailChangeConfirmed>),
+        (status = 409, body = ErrorBody, description = "Expired or replaced link, or the address is now taken"),
+        (status = 429, body = ErrorBody)))]
+pub async fn confirm_email_change(
+    State(state): State<AppState>,
+    ClientContext(ctx): ClientContext,
+    Json(input): Json<kivanta_identity::email_change::EmailChangeTokenInput>,
+) -> ApiResult<Json<Data<kivanta_identity::email_change::EmailChangeConfirmed>>> {
+    rate_limit(
+        &state,
+        format!(
+            "email-change:ip:{}",
+            ctx.ip_address.as_deref().unwrap_or("unknown")
+        ),
+    )?;
+    Ok(Data::new(
+        kivanta_identity::email_change::confirm(&state.db, &input.token, &ctx).await?,
+    ))
+}
+
+/// Cancel an email change with the link sent to the current address.
+#[utoipa::path(post, operation_id = "auth_cancel_email_change", path = "/v1/auth/email-change/cancel", tag = "auth",
+    request_body = kivanta_identity::email_change::EmailChangeTokenInput,
+    responses((status = 204), (status = 409, body = ErrorBody), (status = 429, body = ErrorBody)))]
+pub async fn cancel_email_change(
+    State(state): State<AppState>,
+    ClientContext(ctx): ClientContext,
+    Json(input): Json<kivanta_identity::email_change::EmailChangeTokenInput>,
+) -> ApiResult<StatusCode> {
+    rate_limit(
+        &state,
+        format!(
+            "email-change:ip:{}",
+            ctx.ip_address.as_deref().unwrap_or("unknown")
+        ),
+    )?;
+    kivanta_identity::email_change::cancel_by_token(&state.db, &input.token, &ctx).await?;
+    Ok(StatusCode::NO_CONTENT)
+}

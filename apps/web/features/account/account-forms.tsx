@@ -40,7 +40,7 @@ function errorText(err: unknown, fallback: string) {
   return err instanceof Error ? err.message : fallback;
 }
 
-/** Name and phone number. Email changes are not available yet. */
+/** Name and phone number. The sign-in email has its own card. */
 export function AccountProfileForm({ user }: { user: User }) {
   const router = useRouter();
   const [name, setName] = useState(user.full_name);
@@ -102,13 +102,6 @@ export function AccountProfileForm({ user }: { user: User }) {
               />
               {errors.phone ? <FieldError>{errors.phone}</FieldError> : null}
             </Field>
-            <Field>
-              <FieldLabel htmlFor="account-email">Email</FieldLabel>
-              <Input id="account-email" value={user.email} disabled readOnly />
-              <FieldDescription>
-                You sign in with this address. To change it, contact Kivanta support.
-              </FieldDescription>
-            </Field>
             <div>
               <Button type="submit" disabled={save.isPending || !changed}>
                 {save.isPending ? <Spinner data-icon="inline-start" /> : null}
@@ -117,6 +110,162 @@ export function AccountProfileForm({ user }: { user: User }) {
             </div>
           </FieldGroup>
         </form>
+      </CardContent>
+    </Card>
+  );
+}
+
+const emailChangeKey = ["me", "email-change"] as const;
+
+/**
+ * Change the sign-in email. Both the current and the new address must
+ * confirm by email within 24 hours before it changes.
+ */
+export function ChangeEmailCard({ email }: { email: string }) {
+  const queryClient = useQueryClient();
+  const pending = useQuery({
+    queryKey: emailChangeKey,
+    queryFn: async () => unwrap(await browserApi.GET("/v1/me/email-change")),
+  });
+  const [open, setOpen] = useState(false);
+  const [newEmail, setNewEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const refresh = () => void queryClient.invalidateQueries({ queryKey: emailChangeKey });
+  const request = useMutation({
+    mutationFn: async () =>
+      unwrap(
+        await browserApi.POST("/v1/me/email-change", {
+          body: { new_email: newEmail, password },
+        }),
+      ),
+    onSuccess: () => {
+      setOpen(false);
+      setNewEmail("");
+      setPassword("");
+      toast.success("Check both inboxes to confirm the change");
+      refresh();
+    },
+  });
+  const cancel = useMutation({
+    mutationFn: async () => unwrap(await browserApi.DELETE("/v1/me/email-change")),
+    onSuccess: () => {
+      toast.success("Email change cancelled");
+      refresh();
+    },
+    onError: (e) => toast.error(e.message),
+  });
+  const errors = fieldErrors(request.error);
+  const change = pending.data;
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Sign-in email</CardTitle>
+        <CardDescription>
+          You sign in with <span className="font-medium text-foreground">{email}</span>. Kivanta
+          also sends your security and billing emails here.
+        </CardDescription>
+        {!open && !change ? (
+          <CardAction>
+            <Button variant="outline" onClick={() => setOpen(true)}>
+              Change email
+            </Button>
+          </CardAction>
+        ) : null}
+      </CardHeader>
+      <CardContent className="grid gap-4">
+        {change ? (
+          <Alert>
+            <AlertTitle>Changing to {change.new_email}</AlertTitle>
+            <AlertDescription className="grid gap-3">
+              <span>
+                Both addresses need to confirm by {formatDateTime(change.expires_at)}. We sent a
+                link to each.
+              </span>
+              <ul className="grid gap-1">
+                <li>
+                  <StatusText tone={change.old_confirmed ? "on" : "off"}>
+                    {email}: {change.old_confirmed ? "confirmed" : "waiting"}
+                  </StatusText>
+                </li>
+                <li>
+                  <StatusText tone={change.new_confirmed ? "on" : "off"}>
+                    {change.new_email}: {change.new_confirmed ? "confirmed" : "waiting"}
+                  </StatusText>
+                </li>
+              </ul>
+              <span className="flex flex-wrap gap-2">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={cancel.isPending}
+                  onClick={() => cancel.mutate()}
+                >
+                  Cancel change
+                </Button>
+                <Button size="sm" variant="ghost" onClick={() => setOpen(true)}>
+                  Use a different address
+                </Button>
+              </span>
+            </AlertDescription>
+          </Alert>
+        ) : null}
+        {open ? (
+          <form
+            noValidate
+            onSubmit={(e) => {
+              e.preventDefault();
+              request.mutate();
+            }}
+          >
+            <FieldGroup>
+              {request.isError ? (
+                <Alert variant="destructive">
+                  <AlertDescription>
+                    {errorText(request.error, "The change couldn't be started.")}
+                  </AlertDescription>
+                </Alert>
+              ) : null}
+              <Field data-invalid={errors.new_email ? true : undefined}>
+                <FieldLabel htmlFor="email-new">New email</FieldLabel>
+                <Input
+                  id="email-new"
+                  type="email"
+                  autoComplete="email"
+                  value={newEmail}
+                  onChange={(e) => setNewEmail(e.target.value)}
+                  aria-invalid={errors.new_email ? true : undefined}
+                />
+                {errors.new_email ? <FieldError>{errors.new_email}</FieldError> : null}
+              </Field>
+              <Field data-invalid={errors.password ? true : undefined}>
+                <FieldLabel htmlFor="email-password">Password</FieldLabel>
+                <Input
+                  id="email-password"
+                  type="password"
+                  autoComplete="current-password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  aria-invalid={errors.password ? true : undefined}
+                />
+                <FieldDescription>
+                  We&apos;ll email a confirmation link to {email} and to the new address. It changes
+                  once both are confirmed.
+                </FieldDescription>
+                {errors.password ? <FieldError>{errors.password}</FieldError> : null}
+              </Field>
+              <div className="flex flex-wrap gap-2">
+                <Button type="submit" disabled={request.isPending || !newEmail || !password}>
+                  {request.isPending ? <Spinner data-icon="inline-start" /> : null}
+                  Send confirmation links
+                </Button>
+                <Button type="button" variant="ghost" onClick={() => setOpen(false)}>
+                  Cancel
+                </Button>
+              </div>
+            </FieldGroup>
+          </form>
+        ) : null}
       </CardContent>
     </Card>
   );

@@ -64,6 +64,17 @@ pub fn build_router(state: AppState) -> Router {
         )
         .route("/me", get(me::me).patch(me::update_profile))
         .route("/me/password", post(me::change_password))
+        .route(
+            "/me/email-change",
+            get(me::email_change_status)
+                .post(me::request_email_change)
+                .delete(me::cancel_email_change),
+        )
+        .route(
+            "/auth/email-change/confirm",
+            post(auth::confirm_email_change),
+        )
+        .route("/auth/email-change/cancel", post(auth::cancel_email_change))
         .route("/me/sessions", get(me::sessions))
         .route(
             "/me/sessions/revoke-others",

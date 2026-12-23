@@ -3,6 +3,7 @@ use kivanta_access::PlatformAccess;
 use kivanta_identity::{
     User,
     account::{self, ChangePasswordInput, ProfileInput, SessionSummary},
+    email_change::{self, EmailChange, EmailChangeInput},
 };
 use kivanta_organizations::{Organization, onboarding::OnboardingRecord};
 use serde::Serialize;
@@ -157,4 +158,44 @@ pub async fn revoke_other_sessions(
     )
     .await?;
     Ok(Data::new(SessionsSignedOut { signed_out }))
+}
+
+/// Change your sign-in email (password required). Both the current and the new
+/// address get a confirmation link; the email changes once both are used
+/// within 24 hours. Replaces any pending change.
+#[utoipa::path(post, operation_id = "me_request_email_change", path = "/v1/me/email-change", tag = "identity", security(("session" = [])),
+    request_body = EmailChangeInput,
+    responses((status = 202, body = Data<EmailChange>), (status = 401, body = ErrorBody),
+        (status = 422, body = ErrorBody), (status = 429, body = ErrorBody)))]
+pub async fn request_email_change(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Json(input): Json<EmailChangeInput>,
+) -> ApiResult<(StatusCode, Json<Data<EmailChange>>)> {
+    rate_limit(&state, format!("email-change:user:{}", current.user.id))?;
+    let change = email_change::request(&state.db, current.user.id, &input, &current.ctx).await?;
+    Ok((StatusCode::ACCEPTED, Data::new(change)))
+}
+
+/// Your pending email change, or `null`.
+#[utoipa::path(get, operation_id = "me_email_change", path = "/v1/me/email-change", tag = "identity", security(("session" = [])),
+    responses((status = 200, body = Data<Option<EmailChange>>), (status = 401, body = ErrorBody)))]
+pub async fn email_change_status(
+    State(state): State<AppState>,
+    current: CurrentUser,
+) -> ApiResult<Json<Data<Option<EmailChange>>>> {
+    Ok(Data::new(
+        email_change::pending(&state.db, current.user.id).await?,
+    ))
+}
+
+/// Cancel your pending email change.
+#[utoipa::path(delete, operation_id = "me_cancel_email_change", path = "/v1/me/email-change", tag = "identity", security(("session" = [])),
+    responses((status = 204), (status = 401, body = ErrorBody), (status = 404, body = ErrorBody)))]
+pub async fn cancel_email_change(
+    State(state): State<AppState>,
+    current: CurrentUser,
+) -> ApiResult<StatusCode> {
+    email_change::cancel_mine(&state.db, current.user.id, &current.ctx).await?;
+    Ok(StatusCode::NO_CONTENT)
 }

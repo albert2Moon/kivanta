@@ -3,6 +3,7 @@ import type { User } from "@kivanta/api-client";
 import { PageHeader } from "@/components/kivanta/page-header";
 import {
   AccountProfileForm,
+  ChangeEmailCard,
   ChangePasswordForm,
   SessionsCard,
   TwoFactorCard,
@@ -21,6 +22,7 @@ export function AccountView({ user, mfaRequired }: { user: User; mfaRequired: bo
       />
       <div className="grid max-w-3xl gap-6">
         <AccountProfileForm user={user} />
+        <ChangeEmailCard email={user.email} />
         <section id="security" className="grid scroll-mt-20 gap-6">
           <TwoFactorCard required={mfaRequired} />
           <ChangePasswordForm />

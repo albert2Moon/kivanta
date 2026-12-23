@@ -294,7 +294,7 @@ function InvoiceSheet({
 }
 
 const lateState: Record<string, string> = {
-  kept: "Kept as a normal payment.",
+  kept: "Kept as a normal payment. You can still refund all or part of it from Transactions.",
   refunding: "Refund on its way to the payer.",
   refunded: "Refunded to the payer in full.",
   refund_failed:

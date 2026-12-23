@@ -7775,6 +7775,23 @@ async fn invoices_paid_after_voiding_are_kept_or_refunded(pool: PgPool) {
     .await;
     assert_eq!(status, StatusCode::CONFLICT);
 
+    // An undecided late payment must be decided on its invoice first.
+    let (status, body) = idem_call(
+        &app,
+        &format!("/v1/organizations/{org}/payments/{first_payment}/refunds"),
+        &owner,
+        "late-1",
+        json!({}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert!(
+        body["error"]["message"]
+            .as_str()
+            .expect("message")
+            .contains("invoice")
+    );
+
     // Refund from held money; MTN refuses, so the money comes back as available.
     let (_, gross, fee, net): (i64, i64, i64, i64) = sqlx::query_as(
         "SELECT 0::bigint, gross_minor, fee_minor, net_minor FROM settlement_items WHERE payment_id = $1::uuid",
@@ -7884,6 +7901,38 @@ async fn invoices_paid_after_voiding_are_kept_or_refunded(pool: PgPool) {
     )
     .await;
     assert_eq!(status, StatusCode::CONFLICT, "refunded only once");
+
+    // Once kept, a late payment is a normal payment: refundable in part.
+    let (_, second_payment) = voided[1].clone();
+    let (status, body) = idem_call(
+        &app,
+        &format!("/v1/organizations/{org}/payments/{second_payment}/refunds"),
+        &owner,
+        "kept-1",
+        json!({ "amount_minor": 5_000 }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    assert_eq!(body["data"]["status"], "queued");
+    let (_, body) = call(
+        &app,
+        Method::GET,
+        &format!("/v1/organizations/{org}/payments/{first_payment}"),
+        Some(&owner),
+        None,
+    )
+    .await;
+    let statuses: Vec<&str> = body["data"]["refunds"]
+        .as_array()
+        .expect("refunds")
+        .iter()
+        .map(|r| r["status"].as_str().expect("status"))
+        .collect();
+    assert_eq!(
+        statuses,
+        ["failed", "succeeded"],
+        "invoice refunds show on the payment"
+    );
 }
 
 #[sqlx::test(migrator = "kivanta_database::MIGRATOR")]
@@ -10727,4 +10776,175 @@ async fn developers_refund_with_the_api_and_get_webhooks(pool: PgPool) {
         body["data"]["status"], "queued",
         "single owner: no second approver"
     );
+}
+
+#[sqlx::test(migrator = "kivanta_database::MIGRATOR")]
+async fn email_change_needs_both_addresses(pool: PgPool) {
+    let app = app(pool.clone());
+    let token = register(&app, "old@example.com").await;
+    register(&app, "taken@example.com").await;
+    let ask = |body: Value| {
+        let app = app.clone();
+        let token = token.clone();
+        async move {
+            call(
+                &app,
+                Method::POST,
+                "/v1/me/email-change",
+                Some(&token),
+                Some(body),
+            )
+            .await
+        }
+    };
+    let (status, _) =
+        ask(json!({ "new_email": "new@example.com", "password": "wrong password!!" })).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let (status, _) = ask(
+        json!({ "new_email": "Taken@Example.com", "password": "correct horse battery staple" }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "address in use");
+    let (status, _) =
+        ask(json!({ "new_email": "OLD@example.com", "password": "correct horse battery staple" }))
+            .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "same address");
+
+    // Ask, then ask again: only the latest change and its links count.
+    let (status, _) = ask(
+        json!({ "new_email": "first@example.com", "password": "correct horse battery staple" }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::ACCEPTED);
+    let (status, body) = ask(
+        json!({ "new_email": " New@Example.com ", "password": "correct horse battery staple" }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+    assert_eq!(body["data"]["new_email"], "new@example.com");
+    let id: uuid::Uuid = body["data"]["id"]
+        .as_str()
+        .expect("id")
+        .parse()
+        .expect("uuid");
+    assert_eq!(
+        outbox_count(&pool, "identity.email_change.requested").await,
+        2
+    );
+    let mut conn = pool.acquire().await.expect("conn");
+    let stale = kivanta_identity::email_change::prepare_emails(&mut conn, id)
+        .await
+        .expect("prepare")
+        .expect("pending");
+    let m = kivanta_identity::email_change::prepare_emails(&mut conn, id)
+        .await
+        .expect("prepare")
+        .expect("pending");
+    drop(conn);
+    assert_eq!(
+        (m.old_email.as_str(), m.new_email.as_str()),
+        ("old@example.com", "new@example.com")
+    );
+    let confirm = |t: String| {
+        let app = app.clone();
+        async move {
+            call(
+                &app,
+                Method::POST,
+                "/v1/auth/email-change/confirm",
+                None,
+                Some(json!({ "token": t })),
+            )
+            .await
+        }
+    };
+    let (status, _) = confirm(stale.new_token.clone()).await;
+    assert_eq!(
+        status,
+        StatusCode::CONFLICT,
+        "a resend replaces earlier links"
+    );
+
+    // The new address alone isn't enough.
+    let (status, body) = confirm(m.new_token.clone()).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["address"], "new");
+    assert_eq!(body["data"]["completed"], false);
+    let (_, body) = call(&app, Method::GET, "/v1/me", Some(&token), None).await;
+    assert_eq!(body["data"]["user"]["email"], "old@example.com");
+    let (_, body) = call(&app, Method::GET, "/v1/me/email-change", Some(&token), None).await;
+    assert_eq!(body["data"]["new_confirmed"], true);
+    assert_eq!(body["data"]["old_confirmed"], false);
+
+    // The current address confirms: the email changes and counts as verified.
+    let (status, body) = confirm(m.old_token.clone()).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["completed"], true);
+    let (_, body) = call(&app, Method::GET, "/v1/me", Some(&token), None).await;
+    assert_eq!(body["data"]["user"]["email"], "new@example.com");
+    assert!(body["data"]["user"]["email_verified_at"].is_string());
+    let (_, body) = call(&app, Method::GET, "/v1/me/email-change", Some(&token), None).await;
+    assert_eq!(body["data"], Value::Null);
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        "/v1/auth/login",
+        None,
+        Some(json!({ "email": "new@example.com", "password": "correct horse battery staple" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "signs in with the new address");
+
+    // "This wasn't me": the current address cancels with its link.
+    let (status, body) = ask(
+        json!({ "new_email": "attacker@example.com", "password": "correct horse battery staple" }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+    let id: uuid::Uuid = body["data"]["id"]
+        .as_str()
+        .expect("id")
+        .parse()
+        .expect("uuid");
+    let mut conn = pool.acquire().await.expect("conn");
+    let m = kivanta_identity::email_change::prepare_emails(&mut conn, id)
+        .await
+        .expect("prepare")
+        .expect("pending");
+    drop(conn);
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        "/v1/auth/email-change/cancel",
+        None,
+        Some(json!({ "token": m.new_token })),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::CONFLICT,
+        "only the current address can cancel by link"
+    );
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        "/v1/auth/email-change/cancel",
+        None,
+        Some(json!({ "token": m.old_token.clone() })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (status, _) = confirm(m.old_token).await;
+    assert_eq!(status, StatusCode::CONFLICT, "cancelled links stop working");
+    let (_, body) = call(&app, Method::GET, "/v1/me", Some(&token), None).await;
+    assert_eq!(body["data"]["user"]["email"], "new@example.com");
+    let (status, _) = call(
+        &app,
+        Method::DELETE,
+        "/v1/me/email-change",
+        Some(&token),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
 }

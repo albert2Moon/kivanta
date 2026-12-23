@@ -3902,6 +3902,101 @@
         ]
       }
     },
+    "/v1/auth/email-change/cancel": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Cancel an email change with the link sent to the current address.",
+        "operationId": "auth_cancel_email_change",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmailChangeTokenInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/auth/email-change/confirm": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Use an email-change link (from the current or the new address). No\nsign-in needed: the link is the proof.",
+        "operationId": "auth_confirm_email_change",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmailChangeTokenInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_EmailChangeConfirmed"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Expired or replaced link, or the address is now taken",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/auth/email-verification/confirm": {
       "post": {
         "tags": [
@@ -4509,6 +4604,143 @@
             }
           },
           "422": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/v1/me/email-change": {
+      "get": {
+        "tags": [
+          "identity"
+        ],
+        "summary": "Your pending email change, or `null`.",
+        "operationId": "me_email_change",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_Option_EmailChange"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "identity"
+        ],
+        "summary": "Change your sign-in email (password required). Both the current and the new\naddress get a confirmation link; the email changes once both are used\nwithin 24 hours. Replaces any pending change.",
+        "operationId": "me_request_email_change",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmailChangeInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_EmailChange"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "identity"
+        ],
+        "summary": "Cancel your pending email change.",
+        "operationId": "me_cancel_email_change",
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
             "description": "",
             "content": {
               "application/json": {
@@ -14705,6 +14937,83 @@
           }
         }
       },
+      "Data_EmailChange": {
+        "type": "object",
+        "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "description": "A pending email change, as the account page shows it.",
+            "required": [
+              "id",
+              "new_email",
+              "old_confirmed",
+              "new_confirmed",
+              "expires_at",
+              "created_at"
+            ],
+            "properties": {
+              "created_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "expires_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "new_confirmed": {
+                "type": "boolean",
+                "description": "The new address confirmed."
+              },
+              "new_email": {
+                "type": "string"
+              },
+              "old_confirmed": {
+                "type": "boolean",
+                "description": "The current address confirmed."
+              }
+            }
+          }
+        }
+      },
+      "Data_EmailChangeConfirmed": {
+        "type": "object",
+        "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "description": "After a link is used.",
+            "required": [
+              "address",
+              "completed",
+              "new_email"
+            ],
+            "properties": {
+              "address": {
+                "type": "string",
+                "description": "`old` (the current address) or `new`."
+              },
+              "completed": {
+                "type": "boolean",
+                "description": "Both addresses have confirmed and the sign-in email has changed."
+              },
+              "new_email": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      },
       "Data_Invitation": {
         "type": "object",
         "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
@@ -15521,6 +15830,59 @@
                 "format": "date-time"
               }
             }
+          }
+        }
+      },
+      "Data_Option_EmailChange": {
+        "type": "object",
+        "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "object",
+                "description": "A pending email change, as the account page shows it.",
+                "required": [
+                  "id",
+                  "new_email",
+                  "old_confirmed",
+                  "new_confirmed",
+                  "expires_at",
+                  "created_at"
+                ],
+                "properties": {
+                  "created_at": {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  "expires_at": {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  "id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "new_confirmed": {
+                    "type": "boolean",
+                    "description": "The new address confirmed."
+                  },
+                  "new_email": {
+                    "type": "string"
+                  },
+                  "old_confirmed": {
+                    "type": "boolean",
+                    "description": "The current address confirmed."
+                  }
+                }
+              }
+            ]
           }
         }
       },
@@ -20253,6 +20615,92 @@
             "type": "string"
           },
           "plan_name": {
+            "type": "string"
+          }
+        }
+      },
+      "EmailChange": {
+        "type": "object",
+        "description": "A pending email change, as the account page shows it.",
+        "required": [
+          "id",
+          "new_email",
+          "old_confirmed",
+          "new_confirmed",
+          "expires_at",
+          "created_at"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "new_confirmed": {
+            "type": "boolean",
+            "description": "The new address confirmed."
+          },
+          "new_email": {
+            "type": "string"
+          },
+          "old_confirmed": {
+            "type": "boolean",
+            "description": "The current address confirmed."
+          }
+        }
+      },
+      "EmailChangeConfirmed": {
+        "type": "object",
+        "description": "After a link is used.",
+        "required": [
+          "address",
+          "completed",
+          "new_email"
+        ],
+        "properties": {
+          "address": {
+            "type": "string",
+            "description": "`old` (the current address) or `new`."
+          },
+          "completed": {
+            "type": "boolean",
+            "description": "Both addresses have confirmed and the sign-in email has changed."
+          },
+          "new_email": {
+            "type": "string"
+          }
+        }
+      },
+      "EmailChangeInput": {
+        "type": "object",
+        "required": [
+          "new_email",
+          "password"
+        ],
+        "properties": {
+          "new_email": {
+            "type": "string"
+          },
+          "password": {
+            "type": "string",
+            "format": "password"
+          }
+        }
+      },
+      "EmailChangeTokenInput": {
+        "type": "object",
+        "required": [
+          "token"
+        ],
+        "properties": {
+          "token": {
             "type": "string"
           }
         }

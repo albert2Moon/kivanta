@@ -23,6 +23,8 @@ pub mod topics {
     pub const USER_REGISTERED: &str = "identity.user.registered";
     pub const EMAIL_VERIFICATION_REQUESTED: &str = "identity.email_verification.requested";
     pub const PASSWORD_RESET_REQUESTED: &str = "identity.password_reset.requested";
+    /// Send the two confirmation emails for an email change. Payload: `{ "email_change_id": … }`.
+    pub const EMAIL_CHANGE_REQUESTED: &str = "identity.email_change.requested";
     pub const ORGANIZATION_CREATED: &str = "organizations.organization.created";
     pub const API_KEY_CREATED: &str = "projects.api_key.created";
     /// Send (or resend) an invitation email. Payload: `{ "invitation_id": … }`.

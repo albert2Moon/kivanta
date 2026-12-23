@@ -1096,6 +1096,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/auth/email-change/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Cancel an email change with the link sent to the current address. */
+        post: operations["auth_cancel_email_change"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/email-change/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Use an email-change link (from the current or the new address). No
+         *     sign-in needed: the link is the proof.
+         */
+        post: operations["auth_confirm_email_change"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/auth/email-verification/confirm": {
         parameters: {
             query?: never;
@@ -1309,6 +1346,29 @@ export interface paths {
         head?: never;
         /** Change your name and phone number. */
         patch: operations["me_update_profile"];
+        trace?: never;
+    };
+    "/v1/me/email-change": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Your pending email change, or `null`. */
+        get: operations["me_email_change"];
+        put?: never;
+        /**
+         * Change your sign-in email (password required). Both the current and the new
+         *     address get a confirmation link; the email changes once both are used
+         *     within 24 hours. Replaces any pending change.
+         */
+        post: operations["me_request_email_change"];
+        /** Cancel your pending email change. */
+        delete: operations["me_cancel_email_change"];
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/v1/me/mfa": {
@@ -4020,6 +4080,34 @@ export interface components {
             };
         };
         /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
+        Data_EmailChange: {
+            /** @description A pending email change, as the account page shows it. */
+            data: {
+                /** Format: date-time */
+                created_at: string;
+                /** Format: date-time */
+                expires_at: string;
+                /** Format: uuid */
+                id: string;
+                /** @description The new address confirmed. */
+                new_confirmed: boolean;
+                new_email: string;
+                /** @description The current address confirmed. */
+                old_confirmed: boolean;
+            };
+        };
+        /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
+        Data_EmailChangeConfirmed: {
+            /** @description After a link is used. */
+            data: {
+                /** @description `old` (the current address) or `new`. */
+                address: string;
+                /** @description Both addresses have confirmed and the sign-in email has changed. */
+                completed: boolean;
+                new_email: string;
+            };
+        };
+        /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
         Data_Invitation: {
             data: {
                 /** Format: date-time */
@@ -4289,6 +4377,22 @@ export interface components {
                 status: components["schemas"]["OnboardingStatus"];
                 /** Format: date-time */
                 updated_at: string;
+            };
+        };
+        /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
+        Data_Option_EmailChange: {
+            data: null | {
+                /** Format: date-time */
+                created_at: string;
+                /** Format: date-time */
+                expires_at: string;
+                /** Format: uuid */
+                id: string;
+                /** @description The new address confirmed. */
+                new_confirmed: boolean;
+                new_email: string;
+                /** @description The current address confirmed. */
+                old_confirmed: boolean;
             };
         };
         /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
@@ -5809,6 +5913,36 @@ export interface components {
             pending_plan_code?: string | null;
             plan_code: string;
             plan_name: string;
+        };
+        /** @description A pending email change, as the account page shows it. */
+        EmailChange: {
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            expires_at: string;
+            /** Format: uuid */
+            id: string;
+            /** @description The new address confirmed. */
+            new_confirmed: boolean;
+            new_email: string;
+            /** @description The current address confirmed. */
+            old_confirmed: boolean;
+        };
+        /** @description After a link is used. */
+        EmailChangeConfirmed: {
+            /** @description `old` (the current address) or `new`. */
+            address: string;
+            /** @description Both addresses have confirmed and the sign-in email has changed. */
+            completed: boolean;
+            new_email: string;
+        };
+        EmailChangeInput: {
+            new_email: string;
+            /** Format: password */
+            password: string;
+        };
+        EmailChangeTokenInput: {
+            token: string;
         };
         /** @enum {string} */
         EndpointStatus: "active" | "disabled";
@@ -9989,6 +10123,83 @@ export interface operations {
             };
         };
     };
+    auth_cancel_email_change: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmailChangeTokenInput"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    auth_confirm_email_change: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmailChangeTokenInput"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_EmailChangeConfirmed"];
+                };
+            };
+            /** @description Expired or replaced link, or the address is now taken */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     auth_confirm_email: {
         parameters: {
             query?: never;
@@ -10471,6 +10682,113 @@ export interface operations {
                 };
             };
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    me_email_change: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_Option_EmailChange"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    me_request_email_change: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmailChangeInput"];
+            };
+        };
+        responses: {
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_EmailChange"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    me_cancel_email_change: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

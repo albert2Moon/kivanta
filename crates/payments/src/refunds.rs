@@ -856,10 +856,11 @@ const REFUND_SELECT: &str =
    LEFT JOIN users u ON u.id = r.requested_by
    LEFT JOIN users d ON d.id = r.decided_by";
 
-/// A payment's refunds, oldest first. The caller has checked access to the payment.
+/// A payment's refunds (including a late invoice payment's), oldest first.
+/// The caller has checked access to the payment.
 pub(crate) async fn for_payment(pool: &PgPool, payment_id: Uuid) -> Result<Vec<Refund>> {
     let rows: Vec<RefundRow> = sqlx::query_as(&format!(
-        "{REFUND_SELECT} WHERE r.payment_id = $1 AND r.invoice_id IS NULL ORDER BY r.created_at"
+        "{REFUND_SELECT} WHERE r.payment_id = $1 ORDER BY r.created_at"
     ))
     .bind(payment_id)
     .fetch_all(pool)
@@ -912,7 +913,8 @@ async fn request(
     type Pay = (String, String, bool);
     let payment: Option<Pay> = sqlx::query_as(
         "SELECT p.status, p.source,
-                EXISTS (SELECT 1 FROM invoices i WHERE i.late_payment_id = p.id)
+                EXISTS (SELECT 1 FROM invoices i WHERE i.late_payment_id = p.id
+                         AND i.late_payment_state IN ('awaiting', 'refunding', 'refund_failed'))
            FROM payments p WHERE p.id = $1 AND p.organization_id = $2 FOR UPDATE OF p",
     )
     .bind(payment_id)
@@ -930,7 +932,7 @@ async fn request(
     }
     if late {
         return Err(Error::PreconditionFailed(
-            "this payment reached an invoice after it was voided; keep or refund it from the invoice"
+            "this payment reached an invoice after it was voided; choose keep or refund on the invoice first (once kept, it can be refunded here)"
                 .into(),
         ));
     }

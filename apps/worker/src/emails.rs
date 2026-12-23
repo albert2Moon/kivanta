@@ -385,6 +385,59 @@ pub fn payout_finished(to: &Recipient<'_>, c: &PayoutFinished<'_>, link: &str) -
     }
 }
 
+/// To the current address: confirm or cancel a change of sign-in email.
+pub fn email_change_old(
+    to: &Recipient<'_>,
+    new_email: &str,
+    confirm: &str,
+    cancel: &str,
+) -> EmailMessage {
+    let first = first_name(to.name);
+    let body = format!(
+        "Someone signed in to your Kivanta account asked to change its sign-in email from this address to {new_email}. It changes only once this address and the new one both confirm, within 24 hours."
+    );
+    let footer = "If this wasn't you, cancel the change and then change your password.";
+    EmailMessage {
+        to: to.email.to_owned(),
+        subject: "Confirm changing your Kivanta sign-in email".into(),
+        text_body: format!(
+            "Hi {first},\n\n{body}\n\nConfirm the change:\n{confirm}\n\nThis wasn't me, cancel it:\n{cancel}\n\n{footer}\n"
+        ),
+        html_body: Some(layout(
+            &format!("Hi {},", escape(first)),
+            &format!(
+                "{}<br><br>Wasn't you? <a href=\"{}\">Cancel the change</a>.",
+                escape(&body),
+                escape(cancel)
+            ),
+            "Confirm the change",
+            confirm,
+            footer,
+        )),
+    }
+}
+
+/// To the new address: confirm it can receive Kivanta email.
+pub fn email_change_new(to: &Recipient<'_>, old_email: &str, confirm: &str) -> EmailMessage {
+    let first = first_name(to.name);
+    let body = format!(
+        "Confirm this address to make it the sign-in email for your Kivanta account (instead of {old_email}). Your current address must confirm too, within 24 hours."
+    );
+    let footer = "If you didn't ask for this, ignore this email; nothing changes.";
+    EmailMessage {
+        to: to.email.to_owned(),
+        subject: "Confirm your new Kivanta sign-in email".into(),
+        text_body: format!("Hi {first},\n\n{body}\n\n{confirm}\n\n{footer}\n"),
+        html_body: Some(layout(
+            &format!("Hi {},", escape(first)),
+            &escape(&body),
+            "Confirm this address",
+            confirm,
+            footer,
+        )),
+    }
+}
+
 pub struct RefundApproval<'a> {
     /// The business, or "Project (Organisation)".
     pub payee: &'a str,
@@ -556,6 +609,38 @@ mod tests {
         assert_eq!(msg.subject, "We couldn't verify Shop yet");
         assert!(msg.text_body.contains("TIN <expired>"));
         assert!(msg.html_body.expect("html").contains("TIN &lt;expired&gt;"));
+    }
+
+    #[test]
+    fn email_change_emails_go_to_each_address() {
+        let to = Recipient {
+            email: "old@example.com",
+            name: "Ann Owner",
+        };
+        let old = email_change_old(
+            &to,
+            "new@example.com",
+            "https://x/c?token=a",
+            "https://x/c?token=a&action=cancel",
+        );
+        assert_eq!(old.to, "old@example.com");
+        assert!(old.text_body.contains("new@example.com"));
+        assert!(old.text_body.contains("action=cancel"));
+        assert!(
+            old.html_body
+                .expect("html")
+                .contains("token=a&amp;action=cancel")
+        );
+        let new = email_change_new(
+            &Recipient {
+                email: "new@example.com",
+                name: "Ann Owner",
+            },
+            "old@example.com",
+            "https://x/c?token=b",
+        );
+        assert_eq!(new.to, "new@example.com");
+        assert!(new.text_body.contains("https://x/c?token=b"));
     }
 
     #[test]
