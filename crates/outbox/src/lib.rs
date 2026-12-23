@@ -37,6 +37,9 @@ pub mod topics {
     pub const PAYOUT_ACCOUNT_CHANGED: &str = "payouts.payout_account.changed";
     /// A payout reached a final state (paid or refused); owners are emailed.
     pub const PAYOUT_FINISHED: &str = "payouts.payout.finished";
+    /// A refund is waiting for approval; the other owners and admins are
+    /// emailed. Payload: `{ "refund_id": … }`.
+    pub const REFUND_APPROVAL_NEEDED: &str = "payments.refund.approval_needed";
     /// Something about money needs Kivanta staff (see `kivanta_payments::alerts`).
     pub const STAFF_ALERT: &str = "control.alert.raised";
 }

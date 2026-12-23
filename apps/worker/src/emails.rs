@@ -385,6 +385,52 @@ pub fn payout_finished(to: &Recipient<'_>, c: &PayoutFinished<'_>, link: &str) -
     }
 }
 
+pub struct RefundApproval<'a> {
+    /// The business, or "Project (Organisation)".
+    pub payee: &'a str,
+    pub amount: &'a str,
+    pub payer: &'a str,
+    pub description: &'a str,
+    /// `None` when asked with an API key.
+    pub requested_by: Option<&'a str>,
+    pub reason: Option<&'a str>,
+    pub test: bool,
+}
+
+pub fn refund_approval_needed(
+    to: &Recipient<'_>,
+    c: &RefundApproval<'_>,
+    link: &str,
+) -> EmailMessage {
+    let first = first_name(to.name);
+    let test = if c.test { " (test)" } else { "" };
+    let who = match c.requested_by {
+        Some(name) => format!("{name} asked"),
+        None => "An API key asked".to_owned(),
+    };
+    let reason = c
+        .reason
+        .map(|r| format!(" Reason given: {r}."))
+        .unwrap_or_default();
+    let body = format!(
+        "{who} to refund {} to {} for \"{}\" ({}).{reason} Large refunds need a second owner or admin, so the money is set aside and nothing is sent until you approve or reject it on Transactions.",
+        c.amount, c.payer, c.description, c.payee
+    );
+    let footer = "You get this email because you can approve refunds for this Kivanta account.";
+    EmailMessage {
+        to: to.email.to_owned(),
+        subject: format!("Refund of {} waiting for your approval{test}", c.amount),
+        text_body: format!("Hi {first},\n\n{body}\n\n{link}\n\n{footer}\n"),
+        html_body: Some(layout(
+            &format!("Hi {},", escape(first)),
+            &escape(&body),
+            "Review refund",
+            link,
+            footer,
+        )),
+    }
+}
+
 pub struct StaffAlert<'a> {
     pub title: &'a str,
     pub detail: &'a str,
@@ -510,6 +556,35 @@ mod tests {
         assert_eq!(msg.subject, "We couldn't verify Shop yet");
         assert!(msg.text_body.contains("TIN <expired>"));
         assert!(msg.html_body.expect("html").contains("TIN &lt;expired&gt;"));
+    }
+
+    #[test]
+    fn refund_approval_names_requester_and_escapes() {
+        let msg = refund_approval_needed(
+            &Recipient {
+                email: "admin@example.com",
+                name: "Ann Admin",
+            },
+            &RefundApproval {
+                payee: "Shop",
+                amount: "UGX 600,000",
+                payer: "256*******456",
+                description: "Order <1>",
+                requested_by: Some("Olga Owner"),
+                reason: None,
+                test: true,
+            },
+            "https://app.example/dashboard/business/transactions",
+        );
+        assert_eq!(
+            msg.subject,
+            "Refund of UGX 600,000 waiting for your approval (test)"
+        );
+        assert!(
+            msg.text_body
+                .contains("Olga Owner asked to refund UGX 600,000")
+        );
+        assert!(msg.html_body.expect("html").contains("Order &lt;1&gt;"));
     }
 
     #[test]

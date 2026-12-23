@@ -10440,6 +10440,20 @@ async fn payments_are_refunded_in_full_or_part_with_approval(pool: PgPool) {
     assert_eq!(status, StatusCode::CREATED, "{body}");
     assert_eq!(body["data"]["status"], "awaiting_approval");
     let waiting = body["data"]["id"].as_str().expect("id").to_owned();
+    let email = kivanta_payments::refunds::approval_email(&pool, waiting.parse().expect("uuid"))
+        .await
+        .expect("approval email")
+        .expect("awaiting");
+    assert_eq!(
+        email.recipients,
+        vec![("admin@example.com".to_owned(), "Test User".to_owned())],
+        "every other owner or admin, never the requester"
+    );
+    assert_eq!(email.amount_minor, 550_000);
+    assert_eq!(
+        outbox_count(&pool, "payments.refund.approval_needed").await,
+        1
+    );
     let decide = |id: &str| format!("/v1/organizations/{org}/refunds/{id}/decision");
     let (status, _) = call(
         &app,
@@ -10472,6 +10486,13 @@ async fn payments_are_refunded_in_full_or_part_with_approval(pool: PgPool) {
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["data"]["status"], "rejected");
+    assert!(
+        kivanta_payments::refunds::approval_email(&pool, waiting.parse().expect("uuid"))
+            .await
+            .expect("approval email")
+            .is_none(),
+        "nothing to send once decided"
+    );
     held_matches_ledger(pool.clone()).await;
     let (status, body) = idem_call(&app, &refund_uri(&large), &owner, "r-5", json!({})).await;
     assert_eq!(status, StatusCode::CREATED, "{body}");

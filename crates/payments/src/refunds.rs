@@ -979,6 +979,19 @@ async fn request(
             .metadata(json!({ "payment_id": payment_id, "awaiting_approval": awaiting })),
     )
     .await?;
+    if awaiting {
+        kivanta_outbox::enqueue(
+            &mut *tx,
+            kivanta_outbox::NewEvent {
+                topic: kivanta_outbox::topics::REFUND_APPROVAL_NEEDED,
+                aggregate_type: "refund",
+                aggregate_id: id,
+                organization_id: Some(organization_id),
+                payload: json!({ "refund_id": id }),
+            },
+        )
+        .await?;
+    }
     tx.commit().await?;
     Ok((one(pool, id).await?, true))
 }
@@ -1216,6 +1229,96 @@ pub async fn decide_refund(
         }
     }
     one(pool, refund_id).await
+}
+
+/// What the "refund waiting for approval" email says, and who gets it.
+#[derive(Debug, Clone)]
+pub struct ApprovalEmail {
+    pub organization_name: String,
+    /// `business` or `developer`.
+    pub organization_kind: String,
+    pub project_name: Option<String>,
+    pub environment: Environment,
+    pub amount_minor: i64,
+    /// Masked, e.g. `256*******456`.
+    pub payer: String,
+    pub payment_description: String,
+    /// `None` when asked with an API key.
+    pub requested_by_name: Option<String>,
+    pub reason: Option<String>,
+    /// (email, full name) of every active owner or admin except the requester.
+    pub recipients: Vec<(String, String)>,
+}
+
+/// `None` once the refund no longer awaits approval (nothing to send).
+pub async fn approval_email(pool: &PgPool, refund_id: Uuid) -> Result<Option<ApprovalEmail>> {
+    type Row = (
+        Uuid,
+        String,
+        String,
+        Option<String>,
+        Environment,
+        i64,
+        String,
+        String,
+        Option<Uuid>,
+        Option<String>,
+        Option<String>,
+    );
+    let row: Option<Row> = sqlx::query_as(
+        "SELECT o.id, o.name, o.kind, pr.name, r.environment, r.amount_minor,
+                '256*******' || right(r.msisdn, 3), p.description, r.requested_by, u.full_name,
+                r.reason
+           FROM refunds r
+           JOIN organizations o ON o.id = r.organization_id
+           JOIN payments p ON p.id = r.payment_id
+           LEFT JOIN projects pr ON pr.id = p.project_id
+           LEFT JOIN users u ON u.id = r.requested_by
+          WHERE r.id = $1 AND r.status = 'awaiting_approval'",
+    )
+    .bind(refund_id)
+    .fetch_optional(pool)
+    .await?;
+    let Some((
+        organization_id,
+        organization_name,
+        organization_kind,
+        project_name,
+        environment,
+        amount_minor,
+        payer,
+        payment_description,
+        requested_by,
+        requested_by_name,
+        reason,
+    )) = row
+    else {
+        return Ok(None);
+    };
+    let recipients = sqlx::query_as(
+        "SELECT DISTINCT u.email, u.full_name FROM organization_members m
+           JOIN users u ON u.id = m.user_id
+           JOIN role_permissions rp ON rp.role_id = m.role_id
+          WHERE m.organization_id = $1 AND m.status = 'active' AND u.status = 'active'
+            AND rp.permission_key = 'refunds.manage' AND m.user_id IS DISTINCT FROM $2
+          ORDER BY u.email",
+    )
+    .bind(organization_id)
+    .bind(requested_by)
+    .fetch_all(pool)
+    .await?;
+    Ok(Some(ApprovalEmail {
+        organization_name,
+        organization_kind,
+        project_name,
+        environment,
+        amount_minor,
+        payer,
+        payment_description,
+        requested_by_name,
+        reason,
+        recipients,
+    }))
 }
 
 // ---- Control ------------------------------------------------------------------------

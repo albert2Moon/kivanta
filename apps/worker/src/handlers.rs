@@ -107,6 +107,12 @@ impl Registry {
             }),
         );
         handlers.insert(
+            topics::REFUND_APPROVAL_NEEDED,
+            Arc::new(SendRefundApprovalNeeded {
+                mailer: mailer.clone(),
+            }),
+        );
+        handlers.insert(
             topics::STAFF_ALERT,
             Arc::new(SendStaffAlert { mailer, providers }),
         );
@@ -503,6 +509,57 @@ impl Handler for SendPayoutFinished {
             self.mailer.sender.send_email(&message).await?;
         }
         tracing::info!(recipients = d.recipients.len(), "payout result emailed");
+        Ok(())
+    }
+}
+
+struct SendRefundApprovalNeeded {
+    mailer: Arc<Mailer>,
+}
+
+#[async_trait]
+impl Handler for SendRefundApprovalNeeded {
+    async fn handle(&self, event: &ClaimedEvent) -> anyhow::Result<()> {
+        let id: Uuid = event
+            .payload
+            .get("refund_id")
+            .and_then(|v| v.as_str())
+            .and_then(|v| v.parse().ok())
+            .context("payload.refund_id missing")?;
+        // Already approved or rejected: nothing to ask for.
+        let Some(d) = kivanta_payments::refunds::approval_email(&self.mailer.pool, id).await?
+        else {
+            return Ok(());
+        };
+        let section = if d.organization_kind == "business" {
+            "business"
+        } else {
+            "developer"
+        };
+        let link = format!("{}/dashboard/{section}/transactions", self.mailer.base_url);
+        let payee = match &d.project_name {
+            Some(project) => format!("{project} ({})", d.organization_name),
+            None => d.organization_name.clone(),
+        };
+        let amount = ugx(d.amount_minor);
+        let content = emails::RefundApproval {
+            payee: &payee,
+            amount: &amount,
+            payer: &d.payer,
+            description: &d.payment_description,
+            requested_by: d.requested_by_name.as_deref(),
+            reason: d.reason.as_deref(),
+            test: d.environment == kivanta_projects::Environment::Sandbox,
+        };
+        for (email, name) in &d.recipients {
+            let message =
+                emails::refund_approval_needed(&Recipient { email, name }, &content, &link);
+            self.mailer.sender.send_email(&message).await?;
+        }
+        tracing::info!(
+            recipients = d.recipients.len(),
+            "refund approval request emailed"
+        );
         Ok(())
     }
 }
