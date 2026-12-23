@@ -8,5 +8,11 @@ export default async function DeveloperSettingsPage() {
   if (!session) redirect("/auth/login");
   const membership = await getActiveMembership(session, "developer");
   if (!membership) redirect("/onboarding");
-  return <OrganizationSettings membership={membership} title="Settings" />;
+  return (
+    <OrganizationSettings
+      membership={membership}
+      ownMfaEnabled={session.user.mfa_enabled}
+      title="Settings"
+    />
+  );
 }

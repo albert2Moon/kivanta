@@ -89,6 +89,10 @@ pub fn build_router(state: AppState) -> Router {
             get(organizations::get).patch(organizations::update_profile),
         )
         .route(
+            "/organizations/{organization_id}/security",
+            get(organizations::security).put(organizations::update_security),
+        )
+        .route(
             "/organizations/{organization_id}/members",
             get(organizations::members),
         )

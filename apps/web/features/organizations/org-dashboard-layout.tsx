@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 
 import { DashboardShell } from "@/components/layout/dashboard-shell";
+import { MfaSetup } from "@/features/account/mfa-setup";
 import { publicEnv } from "@/lib/public-env";
 import { OrgProvider } from "@/features/organizations/org-context";
 import { type OrganizationKind, getActiveMembership, getSession } from "@/lib/api/server";
@@ -22,6 +23,7 @@ export async function OrgDashboardLayout({
   const membership = await getActiveMembership(session, kind);
   if (!membership) redirect("/onboarding");
 
+  const blocked = membership.organization.mfa_required && !session.user.mfa_enabled;
   const organizations = session.memberships
     .filter((m) => m.organization.kind === kind)
     .map((m) => ({ id: m.organization.id, name: m.organization.name, role: m.role }));
@@ -31,7 +33,7 @@ export async function OrgDashboardLayout({
       <DashboardShell
         section={kind}
         breadcrumbRoot={membership.organization.name}
-        permissions={membership.permissions}
+        permissions={blocked ? [] : membership.permissions}
         user={session.user}
         organizations={organizations}
         activeOrganizationId={membership.organization.id}
@@ -48,7 +50,14 @@ export async function OrgDashboardLayout({
           ) : undefined
         }
       >
-        {children}
+        {/* The API refuses this organisation until two-factor is on; set it up first. */}
+        {blocked ? (
+          <MfaSetup
+            description={`${membership.organization.name} requires two-factor sign-in for every member. Set it up with any authenticator app (Google Authenticator, Microsoft Authenticator, 1Password or similar) to continue. It takes about two minutes.`}
+          />
+        ) : (
+          children
+        )}
       </DashboardShell>
     </OrgProvider>
   );

@@ -11307,3 +11307,151 @@ async fn control_cases_assignments_and_notes(pool: PgPool) {
     .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
+
+#[sqlx::test(migrator = "kivanta_database::MIGRATOR")]
+async fn owners_require_two_factor_for_their_organisation(pool: PgPool) {
+    let app = app(pool.clone());
+    let (owner, org) = business(&app, "owner@example.com", "Shop").await;
+    let member = register(&app, "cashier@example.com").await;
+    let id_of = |email: &'static str| {
+        let pool = pool.clone();
+        async move {
+            sqlx::query_scalar::<_, uuid::Uuid>("SELECT id FROM users WHERE email = $1")
+                .bind(email)
+                .fetch_one(&pool)
+                .await
+                .expect("user")
+        }
+    };
+    let owner_id = id_of("owner@example.com").await;
+    let member_id = id_of("cashier@example.com").await;
+    sqlx::query(
+        "INSERT INTO organization_members (organization_id, user_id, role_id, status)
+         SELECT $1, $2, id, 'active' FROM roles WHERE key = 'org_admin'",
+    )
+    .bind(uuid::Uuid::parse_str(&org).expect("org"))
+    .bind(member_id)
+    .execute(&pool)
+    .await
+    .expect("member");
+    let url = format!("/v1/organizations/{org}/security");
+    let on = json!({ "mfa_required": true });
+
+    // Admins can't change it; owners need their own two-factor first.
+    let (status, _) = call(&app, Method::PUT, &url, Some(&member), Some(on.clone())).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, body) = call(&app, Method::PUT, &url, Some(&owner), Some(on.clone())).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    mfa_on(&pool, owner_id).await;
+    let (status, body) = call(&app, Method::PUT, &url, Some(&owner), Some(on.clone())).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["mfa_required"], true);
+    // Saving again changes nothing and doesn't email twice.
+    call(&app, Method::PUT, &url, Some(&owner), Some(on.clone())).await;
+    assert_eq!(
+        outbox_count(&pool, "organizations.organization.mfa_required").await,
+        1
+    );
+    let email =
+        kivanta_organizations::security::mfa_required_email(&pool, org.parse().expect("org"))
+            .await
+            .expect("email")
+            .expect("required");
+    assert_eq!(
+        email.recipients,
+        vec![("cashier@example.com".to_owned(), "Test User".to_owned())]
+    );
+
+    let (_, body) = call(&app, Method::GET, &url, Some(&owner), None).await;
+    assert_eq!(body["data"]["active_members"], 2);
+    assert_eq!(body["data"]["members_without_mfa"], 1);
+    let (_, body) = call(
+        &app,
+        Method::GET,
+        &format!("/v1/organizations/{org}/members"),
+        Some(&owner),
+        None,
+    )
+    .await;
+    let cashier = body["data"]
+        .as_array()
+        .expect("members")
+        .iter()
+        .find(|m| m["email"] == "cashier@example.com")
+        .cloned()
+        .expect("cashier");
+    assert_eq!(cashier["mfa_enabled"], false);
+
+    // The member without two-factor is refused everywhere in the organisation,
+    // but still signs in and sees why.
+    for path in [
+        format!("/v1/organizations/{org}"),
+        format!("/v1/organizations/{org}/payments"),
+    ] {
+        let (status, body) = call(&app, Method::GET, &path, Some(&member), None).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{path}");
+        assert_eq!(body["error"]["code"], "mfa_required", "{path}");
+    }
+    let (status, body) = call(&app, Method::GET, "/v1/me", Some(&member), None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        body["data"]["memberships"][0]["organization"]["mfa_required"],
+        true
+    );
+    mfa_on(&pool, member_id).await;
+    let (status, _) = call(
+        &app,
+        Method::GET,
+        &format!("/v1/organizations/{org}"),
+        Some(&member),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
+    // Nobody can turn two-factor off while it is required.
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        "/v1/me/mfa/disable",
+        Some(&member),
+        Some(json!({ "password": "correct horse battery staple", "code": "000000" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert!(
+        body["error"]["message"]
+            .as_str()
+            .expect("message")
+            .contains("Shop requires two-factor")
+    );
+
+    // Turning it off is audited and lets everyone back in.
+    let (status, body) = call(
+        &app,
+        Method::PUT,
+        &url,
+        Some(&owner),
+        Some(json!({ "mfa_required": false })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["mfa_required"], false);
+    assert!(
+        kivanta_organizations::security::mfa_required_email(&pool, org.parse().expect("org"))
+            .await
+            .expect("email")
+            .is_none(),
+        "no email once it's off again"
+    );
+    let actions: Vec<String> = sqlx::query_scalar(
+        "SELECT action FROM audit_logs WHERE action LIKE 'organization.mfa%' ORDER BY occurred_at",
+    )
+    .fetch_all(&pool)
+    .await
+    .expect("audit");
+    assert_eq!(
+        actions,
+        ["organization.mfa_required", "organization.mfa_not_required"]
+    );
+}

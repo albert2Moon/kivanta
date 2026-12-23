@@ -590,6 +590,32 @@ pub fn refund_approval_needed(
     }
 }
 
+pub struct MfaRequired<'a> {
+    pub organization: &'a str,
+    pub required_by: &'a str,
+}
+
+pub fn mfa_required(to: &Recipient<'_>, m: &MfaRequired<'_>, link: &str) -> EmailMessage {
+    let first = first_name(to.name);
+    let body = format!(
+        "{} now requires two-factor sign-in for everyone in {}. The next time you open its dashboard you'll be asked to set it up with an authenticator app (about two minutes). Until then you can't use {}; API keys keep working.",
+        m.required_by, m.organization, m.organization
+    );
+    let footer = "You get this email because you are a member of this Kivanta account.";
+    EmailMessage {
+        to: to.email.to_owned(),
+        subject: format!("{} now requires two-factor sign-in", m.organization),
+        text_body: format!("Hi {first},\n\n{body}\n\n{link}\n\n{footer}\n"),
+        html_body: Some(layout(
+            &format!("Hi {},", escape(first)),
+            &escape(&body),
+            "Set up two-factor",
+            link,
+            footer,
+        )),
+    }
+}
+
 pub struct WorkAssigned<'a> {
     pub title: &'a str,
     pub assigned_by: &'a str,
@@ -835,6 +861,32 @@ mod tests {
                 .contains("Olga Owner asked to refund UGX 600,000")
         );
         assert!(msg.html_body.expect("html").contains("Order &lt;1&gt;"));
+    }
+
+    #[test]
+    fn mfa_required_names_the_organisation() {
+        let msg = mfa_required(
+            &Recipient {
+                email: "cashier@example.com",
+                name: "Joy Cashier",
+            },
+            &MfaRequired {
+                organization: "Mama <Nalongo>",
+                required_by: "Olga Owner",
+            },
+            "https://app.example/dashboard/business",
+        );
+        assert_eq!(
+            msg.subject,
+            "Mama <Nalongo> now requires two-factor sign-in"
+        );
+        assert!(msg.text_body.starts_with("Hi Joy,"));
+        assert!(msg.text_body.contains("Olga Owner now requires"));
+        assert!(
+            msg.html_body
+                .expect("html")
+                .contains("Mama &lt;Nalongo&gt;")
+        );
     }
 
     #[test]

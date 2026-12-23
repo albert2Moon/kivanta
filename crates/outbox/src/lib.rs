@@ -29,6 +29,9 @@ pub mod topics {
     /// Payload: `{ "user_id", "kind", "at", "ip_address", "user_agent" }`.
     pub const SECURITY_ALERT: &str = "identity.security_alert";
     pub const ORGANIZATION_CREATED: &str = "organizations.organization.created";
+    /// An owner started requiring two-factor; members without it are emailed.
+    /// Payload: `{ "organization_id": … }`.
+    pub const ORGANIZATION_MFA_REQUIRED: &str = "organizations.organization.mfa_required";
     pub const API_KEY_CREATED: &str = "projects.api_key.created";
     /// Send (or resend) an invitation email. Payload: `{ "invitation_id": … }`.
     pub const INVITATION_SEND_REQUESTED: &str = "organizations.invitation.send_requested";

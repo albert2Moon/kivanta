@@ -9,6 +9,7 @@ pub mod invitations;
 pub mod members;
 pub mod onboarding;
 pub mod profile;
+pub mod security;
 pub mod staff_invitations;
 pub mod verification;
 
@@ -57,10 +58,12 @@ pub struct Organization {
     pub verification_status: VerificationStatus,
     #[schema(value_type = std::collections::HashMap<String, String>)]
     pub profile: Value,
+    /// Owners require two-factor sign-in for every member.
+    pub mfa_required: bool,
     pub created_at: DateTime<Utc>,
 }
 
-pub(crate) const ORG_COLUMNS: &str = "o.id, o.name, o.slug, o.kind, o.country_code, o.status, o.verification_status, o.profile, o.created_at";
+pub(crate) const ORG_COLUMNS: &str = "o.id, o.name, o.slug, o.kind, o.country_code, o.status, o.verification_status, o.profile, o.mfa_required_at IS NOT NULL AS mfa_required, o.created_at";
 
 /// An organization together with the caller's role in it.
 #[derive(Debug, Clone, Serialize, sqlx::FromRow, utoipa::ToSchema)]
@@ -180,6 +183,8 @@ pub struct Member {
     pub email: String,
     pub role: String,
     pub status: String,
+    /// Two-factor sign-in is on for this member.
+    pub mfa_enabled: bool,
     pub joined_at: DateTime<Utc>,
 }
 
@@ -187,7 +192,7 @@ pub async fn list_members(pool: &PgPool, access: &MembershipAccess) -> Result<Ve
     access.require(Permission::MembersRead)?;
     Ok(sqlx::query_as::<_, Member>(
         "SELECT u.id AS user_id, u.full_name, u.email, r.key AS role, m.status,
-                m.created_at AS joined_at
+                u.totp_enabled_at IS NOT NULL AS mfa_enabled, m.created_at AS joined_at
            FROM organization_members m
            JOIN users u ON u.id = m.user_id
            JOIN roles r ON r.id = m.role_id

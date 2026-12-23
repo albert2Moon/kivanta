@@ -125,6 +125,12 @@ impl Registry {
             }),
         );
         handlers.insert(
+            topics::ORGANIZATION_MFA_REQUIRED,
+            Arc::new(SendMfaRequired {
+                mailer: mailer.clone(),
+            }),
+        );
+        handlers.insert(
             topics::WORK_ASSIGNED,
             Arc::new(SendWorkAssigned {
                 mailer: mailer.clone(),
@@ -677,6 +683,47 @@ impl Handler for SendRefundApprovalNeeded {
         tracing::info!(
             recipients = d.recipients.len(),
             "refund approval request emailed"
+        );
+        Ok(())
+    }
+}
+
+struct SendMfaRequired {
+    mailer: Arc<Mailer>,
+}
+
+#[async_trait]
+impl Handler for SendMfaRequired {
+    async fn handle(&self, event: &ClaimedEvent) -> anyhow::Result<()> {
+        let id: Uuid = event
+            .payload
+            .get("organization_id")
+            .and_then(|v| v.as_str())
+            .and_then(|v| v.parse().ok())
+            .context("payload.organization_id missing")?;
+        // Turned off again before the email went: nothing to say.
+        let Some(d) =
+            kivanta_organizations::security::mfa_required_email(&self.mailer.pool, id).await?
+        else {
+            return Ok(());
+        };
+        let section = if d.organization_kind == "business" {
+            "business"
+        } else {
+            "developer"
+        };
+        let link = format!("{}/dashboard/{section}", self.mailer.base_url);
+        let content = emails::MfaRequired {
+            organization: &d.organization_name,
+            required_by: &d.required_by_name,
+        };
+        for (email, name) in &d.recipients {
+            let message = emails::mfa_required(&Recipient { email, name }, &content, &link);
+            self.mailer.sender.send_email(&message).await?;
+        }
+        tracing::info!(
+            recipients = d.recipients.len(),
+            "two-factor requirement emailed"
         );
         Ok(())
     }

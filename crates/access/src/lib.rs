@@ -140,8 +140,9 @@ pub async fn load_membership(
 }
 
 /// Authorises `user_id` for `permission` within `organization_id`.
-/// Non-members get `NotFound("organization")`; members lacking the permission get
-/// `Forbidden`.
+/// Non-members get `NotFound("organization")`; members without two-factor in an
+/// organisation that requires it get `MfaRequired`; members lacking the
+/// permission get `Forbidden`.
 pub async fn require_org_permission(
     pool: &PgPool,
     user_id: Uuid,
@@ -151,6 +152,18 @@ pub async fn require_org_permission(
     let access = load_membership(pool, user_id, organization_id)
         .await?
         .ok_or(Error::NotFound("organization"))?;
+    // The owner requires two-factor for everyone: set it up first (Account page).
+    let blocked: bool = sqlx::query_scalar(
+        "SELECT o.mfa_required_at IS NOT NULL AND u.totp_enabled_at IS NULL
+           FROM organizations o, users u WHERE o.id = $1 AND u.id = $2",
+    )
+    .bind(organization_id)
+    .bind(user_id)
+    .fetch_one(pool)
+    .await?;
+    if blocked {
+        return Err(Error::MfaRequired);
+    }
     access.require(permission)?;
     Ok(access)
 }

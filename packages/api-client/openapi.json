@@ -10051,6 +10051,138 @@
         ]
       }
     },
+    "/v1/organizations/{organization_id}/security": {
+      "get": {
+        "tags": [
+          "organizations"
+        ],
+        "summary": "Two-factor requirement and how many active members still lack two-factor.",
+        "operationId": "organizations_security",
+        "parameters": [
+          {
+            "name": "organization_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_SecuritySettings"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "organizations"
+        ],
+        "summary": "Require two-factor sign-in for every member (owners only). Turning it on\nneeds your own two-factor; members without it are emailed and must set it\nup before using the organisation. API keys are not affected.",
+        "operationId": "organizations_update_security",
+        "parameters": [
+          {
+            "name": "organization_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SecurityInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_Organization"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/v1/organizations/{organization_id}/settlement": {
       "get": {
         "tags": [
@@ -17119,6 +17251,7 @@
               "status",
               "verification_status",
               "profile",
+              "mfa_required",
               "created_at"
             ],
             "properties": {
@@ -17135,6 +17268,10 @@
               },
               "kind": {
                 "$ref": "#/components/schemas/OrganizationKind"
+              },
+              "mfa_required": {
+                "type": "boolean",
+                "description": "Owners require two-factor sign-in for every member."
               },
               "name": {
                 "type": "string"
@@ -18532,6 +18669,51 @@
                   "type": "string"
                 },
                 "description": "Names of the fields that changed; empty when nothing did. Never values."
+              }
+            }
+          }
+        }
+      },
+      "Data_SecuritySettings": {
+        "type": "object",
+        "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "description": "Who is affected: active members and whether each has two-factor on.",
+            "required": [
+              "mfa_required",
+              "active_members",
+              "members_without_mfa"
+            ],
+            "properties": {
+              "active_members": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "members_without_mfa": {
+                "type": "integer",
+                "format": "int64",
+                "description": "Active members who haven't turned on two-factor yet."
+              },
+              "mfa_required": {
+                "type": "boolean"
+              },
+              "mfa_required_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              },
+              "mfa_required_by_name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             }
           }
@@ -19999,6 +20181,7 @@
                 "email",
                 "role",
                 "status",
+                "mfa_enabled",
                 "joined_at"
               ],
               "properties": {
@@ -20011,6 +20194,10 @@
                 "joined_at": {
                   "type": "string",
                   "format": "date-time"
+                },
+                "mfa_enabled": {
+                  "type": "boolean",
+                  "description": "Two-factor sign-in is on for this member."
                 },
                 "role": {
                   "type": "string"
@@ -22858,6 +23045,7 @@
           "email",
           "role",
           "status",
+          "mfa_enabled",
           "joined_at"
         ],
         "properties": {
@@ -22870,6 +23058,10 @@
           "joined_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "mfa_enabled": {
+            "type": "boolean",
+            "description": "Two-factor sign-in is on for this member."
           },
           "role": {
             "type": "string"
@@ -23623,6 +23815,7 @@
           "status",
           "verification_status",
           "profile",
+          "mfa_required",
           "created_at"
         ],
         "properties": {
@@ -23639,6 +23832,10 @@
           },
           "kind": {
             "$ref": "#/components/schemas/OrganizationKind"
+          },
+          "mfa_required": {
+            "type": "boolean",
+            "description": "Owners require two-factor sign-in for every member."
           },
           "name": {
             "type": "string"
@@ -26199,6 +26396,54 @@
               "type": "string"
             },
             "description": "Names of the fields that changed; empty when nothing did. Never values."
+          }
+        }
+      },
+      "SecurityInput": {
+        "type": "object",
+        "required": [
+          "mfa_required"
+        ],
+        "properties": {
+          "mfa_required": {
+            "type": "boolean",
+            "description": "Require two-factor sign-in for every member."
+          }
+        }
+      },
+      "SecuritySettings": {
+        "type": "object",
+        "description": "Who is affected: active members and whether each has two-factor on.",
+        "required": [
+          "mfa_required",
+          "active_members",
+          "members_without_mfa"
+        ],
+        "properties": {
+          "active_members": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "members_without_mfa": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Active members who haven't turned on two-factor yet."
+          },
+          "mfa_required": {
+            "type": "boolean"
+          },
+          "mfa_required_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "mfa_required_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       },

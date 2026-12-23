@@ -59,7 +59,8 @@ pub async fn organization_detail(pool: &PgPool, id: Uuid) -> Result<Organization
     .fetch_one(pool)
     .await?;
     let members = sqlx::query_as::<_, Member>(
-        "SELECT u.id AS user_id, u.full_name, u.email, r.key AS role, m.status, m.created_at AS joined_at
+        "SELECT u.id AS user_id, u.full_name, u.email, r.key AS role, m.status,
+                u.totp_enabled_at IS NOT NULL AS mfa_enabled, m.created_at AS joined_at
            FROM organization_members m JOIN users u ON u.id = m.user_id JOIN roles r ON r.id = m.role_id
           WHERE m.organization_id = $1 ORDER BY m.created_at",
     )

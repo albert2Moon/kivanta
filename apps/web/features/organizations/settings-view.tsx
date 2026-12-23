@@ -12,6 +12,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { ProfileForm } from "@/features/organizations/profile-form";
+import { SecurityCard } from "@/features/organizations/security-card";
 import { VerificationBadge } from "@/features/organizations/status";
 import { AuditTable } from "@/features/organizations/tables";
 import { serverApi } from "@/lib/api/server";
@@ -31,9 +32,11 @@ const profileLabels: Record<string, string> = {
 export async function OrganizationSettings({
   membership,
   title,
+  ownMfaEnabled,
 }: {
   membership: MembershipSummary;
   title: string;
+  ownMfaEnabled: boolean;
 }) {
   const org = membership.organization;
   const isBusiness = org.kind === "business";
@@ -112,6 +115,15 @@ export async function OrganizationSettings({
             </dl>
           </CardContent>
         </Card>
+        {can("members.read") ? (
+          <SecurityCard
+            organizationId={org.id}
+            isOwner={membership.role === "org_owner"}
+            ownMfaEnabled={ownMfaEnabled}
+            accountHref={`/dashboard/${org.kind}/account`}
+            teamHref={`/dashboard/${org.kind}/team`}
+          />
+        ) : null}
         {audit ? (
           <section className="grid gap-3">
             <SectionTitle

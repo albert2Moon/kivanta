@@ -2598,6 +2598,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/organizations/{organization_id}/security": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Two-factor requirement and how many active members still lack two-factor. */
+        get: operations["organizations_security"];
+        /**
+         * Require two-factor sign-in for every member (owners only). Turning it on
+         *     needs your own two-factor; members without it are emailed and must set it
+         *     up before using the organisation. API keys are not affected.
+         */
+        put: operations["organizations_update_security"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/organizations/{organization_id}/settlement": {
         parameters: {
             query?: never;
@@ -4727,6 +4749,8 @@ export interface components {
                 /** Format: uuid */
                 id: string;
                 kind: components["schemas"]["OrganizationKind"];
+                /** @description Owners require two-factor sign-in for every member. */
+                mfa_required: boolean;
                 name: string;
                 profile: {
                     [key: string]: string;
@@ -5185,6 +5209,23 @@ export interface components {
             data: {
                 /** @description Names of the fields that changed; empty when nothing did. Never values. */
                 changed: string[];
+            };
+        };
+        /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
+        Data_SecuritySettings: {
+            /** @description Who is affected: active members and whether each has two-factor on. */
+            data: {
+                /** Format: int64 */
+                active_members: number;
+                /**
+                 * Format: int64
+                 * @description Active members who haven't turned on two-factor yet.
+                 */
+                members_without_mfa: number;
+                mfa_required: boolean;
+                /** Format: date-time */
+                mfa_required_at?: string | null;
+                mfa_required_by_name?: string | null;
             };
         };
         /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
@@ -5665,6 +5706,8 @@ export interface components {
                 full_name: string;
                 /** Format: date-time */
                 joined_at: string;
+                /** @description Two-factor sign-in is on for this member. */
+                mfa_enabled: boolean;
                 role: string;
                 status: string;
                 /** Format: uuid */
@@ -6568,6 +6611,8 @@ export interface components {
             full_name: string;
             /** Format: date-time */
             joined_at: string;
+            /** @description Two-factor sign-in is on for this member. */
+            mfa_enabled: boolean;
             role: string;
             status: string;
             /** Format: uuid */
@@ -6823,6 +6868,8 @@ export interface components {
             /** Format: uuid */
             id: string;
             kind: components["schemas"]["OrganizationKind"];
+            /** @description Owners require two-factor sign-in for every member. */
+            mfa_required: boolean;
             name: string;
             profile: {
                 [key: string]: string;
@@ -7673,6 +7720,24 @@ export interface components {
         SavedCredentials: {
             /** @description Names of the fields that changed; empty when nothing did. Never values. */
             changed: string[];
+        };
+        SecurityInput: {
+            /** @description Require two-factor sign-in for every member. */
+            mfa_required: boolean;
+        };
+        /** @description Who is affected: active members and whether each has two-factor on. */
+        SecuritySettings: {
+            /** Format: int64 */
+            active_members: number;
+            /**
+             * Format: int64
+             * @description Active members who haven't turned on two-factor yet.
+             */
+            members_without_mfa: number;
+            mfa_required: boolean;
+            /** Format: date-time */
+            mfa_required_at?: string | null;
+            mfa_required_by_name?: string | null;
         };
         SendMessageInput: {
             /**
@@ -14377,6 +14442,92 @@ export interface operations {
                 };
             };
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    organizations_security: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organization_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_SecuritySettings"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    organizations_update_security: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organization_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SecurityInput"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_Organization"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

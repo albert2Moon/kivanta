@@ -5,7 +5,7 @@ import type { ColumnDef } from "@tanstack/react-table";
 import { ScrollText, Users } from "lucide-react";
 
 import { DataTable, type Density } from "@/components/kivanta/data-table";
-import { StateLabel } from "@/components/kivanta/status-text";
+import { StateLabel, StatusText } from "@/components/kivanta/status-text";
 import {
   Empty,
   EmptyDescription,
@@ -27,6 +27,15 @@ const memberColumns: ColumnDef<Member, unknown>[] = [
     cell: ({ row }) => <span className="text-muted-foreground">{row.original.email}</span>,
   },
   { accessorKey: "role", header: "Role", cell: ({ row }) => roleLabel(row.original.role) },
+  {
+    accessorKey: "mfa_enabled",
+    header: "Two-factor",
+    cell: ({ row }) => (
+      <StatusText tone={row.original.mfa_enabled ? "on" : "off"}>
+        {row.original.mfa_enabled ? "On" : "Off"}
+      </StatusText>
+    ),
+  },
   {
     accessorKey: "status",
     header: "Status",

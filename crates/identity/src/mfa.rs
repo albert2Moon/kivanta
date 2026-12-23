@@ -432,6 +432,20 @@ pub async fn disable(
     if !crate::password::verify_password(&input.password, &hash) {
         return Err(Error::validation("password", "that password isn't right"));
     }
+    let required: Option<String> = sqlx::query_scalar(
+        "SELECT o.name FROM organization_members m JOIN organizations o ON o.id = m.organization_id
+          WHERE m.user_id = $1 AND m.status = 'active' AND o.deleted_at IS NULL
+            AND o.mfa_required_at IS NOT NULL
+          ORDER BY o.name LIMIT 1",
+    )
+    .bind(user_id)
+    .fetch_optional(pool)
+    .await?;
+    if let Some(name) = required {
+        return Err(Error::PreconditionFailed(format!(
+            "{name} requires two-factor sign-in, so it has to stay on"
+        )));
+    }
     let mut tx = pool.begin().await?;
     check(&mut tx, key, user_id, &input.code, ctx).await?;
     sqlx::query(

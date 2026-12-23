@@ -73,6 +73,8 @@ pub mod actions {
     pub const PLATFORM_ROLE_REVOKED: &str = "platform.role_revoked";
     pub const SYSTEM_EVENT_RETRIED: &str = "system.event_retried";
     pub const ORGANIZATION_UPDATED: &str = "organization.updated";
+    pub const ORGANIZATION_MFA_REQUIRED: &str = "organization.mfa_required";
+    pub const ORGANIZATION_MFA_NOT_REQUIRED: &str = "organization.mfa_not_required";
     pub const BRANCH_CREATED: &str = "branch.created";
     pub const BRANCH_UPDATED: &str = "branch.updated";
     pub const BRANCH_ARCHIVED: &str = "branch.archived";

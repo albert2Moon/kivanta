@@ -42,6 +42,7 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Switch } from "@/components/ui/switch";
 import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -216,28 +217,26 @@ function ReceiptSettings({ creditsHref }: { creditsHref: Route }) {
         </CardDescription>
       </CardHeader>
       <CardContent className="grid gap-4">
-        <div className="flex items-center justify-between gap-4">
-          {settings.isPending ? (
-            <Skeleton className="h-6 w-24" />
-          ) : (
-            <StatusText tone={on ? "on" : "off"}>{on ? "On" : "Off"}</StatusText>
-          )}
-          <Button
-            variant="outline"
-            disabled={!canManage || settings.isPending || update.isPending}
-            onClick={async () => {
-              try {
-                await update.mutateAsync({ ...settings.data!, sms_receipts: !on });
-                toast.success(on ? "Receipts turned off" : "Receipts turned on");
-              } catch (err) {
-                toast.error(err instanceof Error ? err.message : "Couldn't save the setting.");
-              }
-            }}
-          >
-            {update.isPending ? <Spinner data-icon="inline-start" /> : null}
-            {on ? "Turn off" : "Turn on"}
-          </Button>
-        </div>
+        {settings.isPending ? (
+          <Skeleton className="h-6 w-48" />
+        ) : (
+          <Field orientation="horizontal">
+            <Switch
+              id="sms-receipts"
+              checked={on}
+              disabled={!canManage || update.isPending}
+              onCheckedChange={async (checked) => {
+                try {
+                  await update.mutateAsync({ ...settings.data!, sms_receipts: checked });
+                  toast.success(checked ? "Receipts turned on" : "Receipts turned off");
+                } catch (err) {
+                  toast.error(err instanceof Error ? err.message : "Couldn't save the setting.");
+                }
+              }}
+            />
+            <FieldLabel htmlFor="sms-receipts">Send SMS receipts to payers</FieldLabel>
+          </Field>
+        )}
         <MessagePreviewPanel
           scope={{ organizationId: organization.id }}
           request={{ automatic: "payment_receipt" }}
@@ -283,23 +282,24 @@ function ReminderSettings() {
         </CardDescription>
       </CardHeader>
       <CardContent className="grid gap-4">
-        <div className="flex items-center justify-between gap-4">
-          {settings.isPending ? (
-            <Skeleton className="h-6 w-24" />
-          ) : (
-            <StatusText tone={on ? "on" : "off"}>{on ? "On" : "Off"}</StatusText>
-          )}
-          <Button
-            variant="outline"
-            disabled={!canManage || settings.isPending || update.isPending}
-            onClick={() =>
-              save({ invoice_reminders: !on }, on ? "Reminders turned off" : "Reminders turned on")
-            }
-          >
-            {update.isPending ? <Spinner data-icon="inline-start" /> : null}
-            {on ? "Turn off" : "Turn on"}
-          </Button>
-        </div>
+        {settings.isPending ? (
+          <Skeleton className="h-6 w-48" />
+        ) : (
+          <Field orientation="horizontal">
+            <Switch
+              id="invoice-reminders"
+              checked={on}
+              disabled={!canManage || update.isPending}
+              onCheckedChange={(checked) =>
+                save(
+                  { invoice_reminders: checked },
+                  checked ? "Reminders turned on" : "Reminders turned off",
+                )
+              }
+            />
+            <FieldLabel htmlFor="invoice-reminders">Send automatic invoice reminders</FieldLabel>
+          </Field>
+        )}
         <Field>
           <FieldLabel htmlFor="reminder-template">Wording</FieldLabel>
           <OptionSelect

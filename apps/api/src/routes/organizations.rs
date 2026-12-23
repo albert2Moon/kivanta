@@ -339,3 +339,44 @@ pub async fn set_branch_status(
         branches::set_status(&state.db, &access, branch_id, input, &current.ctx).await?,
     ))
 }
+
+/// Two-factor requirement and how many active members still lack two-factor.
+#[utoipa::path(get, operation_id = "organizations_security", path = "/v1/organizations/{organization_id}/security", tag = "organizations",
+    security(("session" = [])), params(("organization_id" = Uuid, Path)),
+    responses((status = 200, body = Data<kivanta_organizations::security::SecuritySettings>), (status = 403, body = ErrorBody), (status = 404, body = ErrorBody)))]
+pub async fn security(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path(organization_id): Path<Uuid>,
+) -> ApiResult<Json<Data<kivanta_organizations::security::SecuritySettings>>> {
+    let access = manage_access(&state, &current, organization_id, Permission::MembersRead).await?;
+    Ok(Data::new(
+        kivanta_organizations::security::settings(&state.db, &access).await?,
+    ))
+}
+
+/// Require two-factor sign-in for every member (owners only). Turning it on
+/// needs your own two-factor; members without it are emailed and must set it
+/// up before using the organisation. API keys are not affected.
+#[utoipa::path(put, operation_id = "organizations_update_security", path = "/v1/organizations/{organization_id}/security", tag = "organizations",
+    security(("session" = [])), params(("organization_id" = Uuid, Path)),
+    request_body = kivanta_organizations::security::SecurityInput,
+    responses((status = 200, body = Data<Organization>), (status = 403, body = ErrorBody), (status = 404, body = ErrorBody), (status = 409, body = ErrorBody)))]
+pub async fn update_security(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path(organization_id): Path<Uuid>,
+    Json(input): Json<kivanta_organizations::security::SecurityInput>,
+) -> ApiResult<Json<Data<Organization>>> {
+    let access = manage_access(
+        &state,
+        &current,
+        organization_id,
+        Permission::OrganizationUpdate,
+    )
+    .await?;
+    Ok(Data::new(
+        kivanta_organizations::security::set_mfa_required(&state.db, &access, input, &current.ctx)
+            .await?,
+    ))
+}

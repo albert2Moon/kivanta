@@ -56,6 +56,8 @@ use crate::routes;
         routes::organizations::change_member_role,
         routes::organizations::remove_member,
         routes::organizations::update_profile,
+        routes::organizations::security,
+        routes::organizations::update_security,
         routes::organizations::list_branches,
         routes::organizations::create_branch,
         routes::organizations::update_branch,
