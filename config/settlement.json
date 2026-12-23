@@ -8,6 +8,7 @@
   "minimum_payout_minor": 10000,
   "payout_account_change_delay_hours": 48,
   "scheduled_payout_hour_eat": 9,
+  "refund_approval_threshold_minor": 500000,
   "mtn_payout_fee_tiers_live": null,
   "airtel_payout_fee_tiers_live": null
 }

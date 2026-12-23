@@ -31,10 +31,11 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useActiveMembership } from "@/features/organizations/org-context";
+import { useActiveMembership, useCan } from "@/features/organizations/org-context";
 import { EnvironmentBadge } from "@/features/organizations/status";
 import { ProjectPicker } from "@/features/payments/project-picker";
 import { usePaymentDetail, usePayments } from "@/features/payments/queries";
+import { RefundApprovals, RefundForm, RefundList } from "@/features/payments/refunds";
 import { useProjects } from "@/features/projects/queries";
 import { formatDateTime } from "@/lib/format";
 
@@ -51,6 +52,7 @@ const evidenceLabel: Record<string, string> = {
 
 export function TransactionsView() {
   const { organization } = useActiveMembership();
+  const canRefund = useCan("refunds.manage");
   const projects = useProjects(organization.id);
   const [projectId, setProjectId] = useState<string>("");
   const [environment, setEnvironment] = useState("all");
@@ -114,6 +116,7 @@ export function TransactionsView() {
         label={<TestDataLabel />}
         description="Payments requested with your API keys. A payment is only marked successful once the provider confirms it."
       />
+      <RefundApprovals organizationId={organization.id} canDecide={canRefund} />
       {projects.data && projects.data.length > 0 ? (
         <div className="flex flex-wrap gap-3">
           <div className="w-64">
@@ -185,8 +188,26 @@ function PaymentSheet({
   paymentId: string | null;
   onClose: () => void;
 }) {
+  const { organization } = useActiveMembership();
+  const canRefund = useCan("refunds.manage");
   const detail = usePaymentDetail(projectId, paymentId);
-  return <PaymentDetailSheet paymentId={paymentId} detail={detail.data} onClose={onClose} />;
+  return (
+    <PaymentDetailSheet
+      paymentId={paymentId}
+      detail={detail.data}
+      onClose={onClose}
+      refundAction={
+        canRefund && detail.data ? (
+          <RefundForm
+            key={detail.data.payment.id}
+            organizationId={organization.id}
+            payment={detail.data.payment}
+            refunds={detail.data.refunds}
+          />
+        ) : null
+      }
+    />
+  );
 }
 
 /** A payment's figures and status history, in a side sheet. */
@@ -194,10 +215,13 @@ export function PaymentDetailSheet({
   paymentId,
   detail,
   onClose,
+  refundAction,
 }: {
   paymentId: string | null;
   detail: PaymentDetail | undefined;
   onClose: () => void;
+  /** Shown under the figures, e.g. the refund form for owners and admins. */
+  refundAction?: React.ReactNode;
 }) {
   const payment = detail?.payment;
   return (
@@ -246,6 +270,8 @@ export function PaymentDetailSheet({
                 </dd>
               </div>
             </dl>
+            {refundAction}
+            <RefundList refunds={detail?.refunds ?? []} />
             <section className="grid gap-2">
               <h3 className="text-heading">History</h3>
               <ol className="grid gap-3 border-l border-border pl-4">

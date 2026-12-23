@@ -860,6 +860,8 @@ pub struct PaymentEvent {
 pub struct PaymentDetail {
     pub payment: Payment,
     pub events: Vec<PaymentEvent>,
+    /// Refunds of this payment, oldest first.
+    pub refunds: Vec<crate::refunds::Refund>,
 }
 
 /// Dashboard: one payment with its status history.
@@ -893,6 +895,7 @@ pub async fn detail_of(pool: &PgPool, row: &PaymentRow) -> Result<PaymentDetail>
     Ok(PaymentDetail {
         payment: row.view(),
         events,
+        refunds: crate::refunds::for_payment(pool, row.id).await?,
     })
 }
 

@@ -15,6 +15,7 @@ use kivanta_payments::{
         RotatedSecret, WebhookEndpoint,
     },
     engine::{self, CreatePaymentInput, Payment, PaymentDetail},
+    refunds::{self, Refund, RefundInput},
 };
 use kivanta_projects::Environment;
 use kivanta_providers::ProviderId;
@@ -272,5 +273,57 @@ pub async fn list_deliveries(
     let access = project_access(&state, &current, project_id, Permission::WebhooksRead).await?;
     Ok(Data::new(
         deliveries::list_for_endpoint(&state.db, &access, project_id, endpoint_id).await?,
+    ))
+}
+
+/// Refund all or part of a successful payment.
+///
+/// Leave out `amount_minor` to refund everything not yet refunded. Requires an
+/// `Idempotency-Key` header. The payer gets the amount back from the payee's
+/// balance; the network's transfer fee is also taken from it. Refunds above
+/// Kivanta's approval threshold start `awaiting_approval` until an owner or
+/// admin approves them in the dashboard. You get `refund.succeeded` or
+/// `refund.failed` webhooks when the network answers.
+#[utoipa::path(post, operation_id = "payments_refund", path = "/v1/payments/{payment_id}/refunds", tag = "payments",
+    security(("api_key" = [])), request_body = RefundInput,
+    params(("payment_id" = Uuid, Path),
+        ("Idempotency-Key" = String, Header, description = "1–255 visible ASCII characters, unique per refund")),
+    responses(
+        (status = 201, body = Data<Refund>, description = "Created (queued or awaiting approval)"),
+        (status = 200, body = Data<Refund>, description = "Replay of an earlier request with the same key"),
+        (status = 404, body = ErrorBody),
+        (status = 409, body = ErrorBody, description = "Not refundable now: not succeeded, already refunded in full, balance too low, or key reused for a different refund"),
+        (status = 422, body = ErrorBody),
+        (status = 401, body = ErrorBody),
+    ))]
+pub async fn refund(
+    State(state): State<AppState>,
+    ApiKeyAuth(principal): ApiKeyAuth,
+    Path(payment_id): Path<Uuid>,
+    headers: HeaderMap,
+    Json(input): Json<RefundInput>,
+) -> ApiResult<(StatusCode, Json<Data<Refund>>)> {
+    let key = headers.get("idempotency-key").and_then(|v| v.to_str().ok());
+    let (refund, created) =
+        refunds::request_from_api(&state.db, &principal, payment_id, input, key).await?;
+    let status = if created {
+        StatusCode::CREATED
+    } else {
+        StatusCode::OK
+    };
+    Ok((status, Data::new(refund)))
+}
+
+/// A payment's refunds, oldest first.
+#[utoipa::path(get, operation_id = "payments_refunds", path = "/v1/payments/{payment_id}/refunds", tag = "payments",
+    security(("api_key" = [])), params(("payment_id" = Uuid, Path)),
+    responses((status = 200, body = Data<Vec<Refund>>), (status = 404, body = ErrorBody), (status = 401, body = ErrorBody)))]
+pub async fn refunds_list(
+    State(state): State<AppState>,
+    ApiKeyAuth(principal): ApiKeyAuth,
+    Path(payment_id): Path<Uuid>,
+) -> ApiResult<Json<Data<Vec<Refund>>>> {
+    Ok(Data::new(
+        refunds::list_for_api(&state.db, &principal, payment_id).await?,
     ))
 }

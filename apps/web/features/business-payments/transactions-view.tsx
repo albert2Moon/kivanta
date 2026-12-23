@@ -29,7 +29,8 @@ import {
   useBusinessPayments,
   usePaymentSummary,
 } from "@/features/business-payments/queries";
-import { useActiveMembership } from "@/features/organizations/org-context";
+import { useActiveMembership, useCan } from "@/features/organizations/org-context";
+import { RefundApprovals, RefundForm } from "@/features/payments/refunds";
 import { PaymentDetailSheet, badgeStatus } from "@/features/payments/transactions-view";
 import { formatDateTime } from "@/lib/format";
 
@@ -71,6 +72,7 @@ export function PaymentKpis({ organizationId }: { organizationId: string }) {
 export function BusinessTransactionsView() {
   const { organization } = useActiveMembership();
   const verified = organization.verification_status === "verified";
+  const canRefund = useCan("refunds.manage");
   const branches = useBranches(organization.id);
   const [filter, setFilter] = useState({ branch: "all", status: "all" });
   const [openId, setOpenId] = useState<string | null>(null);
@@ -148,6 +150,7 @@ export function BusinessTransactionsView() {
         }
       />
       <PaymentKpis organizationId={organization.id} />
+      <RefundApprovals organizationId={organization.id} canDecide={canRefund} />
       <div className="flex flex-wrap gap-3">
         {branches.data && branches.data.length > 0 ? (
           <div className="w-56">
@@ -210,7 +213,21 @@ export function BusinessTransactionsView() {
           }
         />
       )}
-      <PaymentDetailSheet paymentId={openId} detail={detail.data} onClose={() => setOpenId(null)} />
+      <PaymentDetailSheet
+        paymentId={openId}
+        detail={detail.data}
+        onClose={() => setOpenId(null)}
+        refundAction={
+          canRefund && detail.data ? (
+            <RefundForm
+              key={detail.data.payment.id}
+              organizationId={organization.id}
+              payment={detail.data.payment}
+              refunds={detail.data.refunds}
+            />
+          ) : null
+        }
+      />
     </div>
   );
 }

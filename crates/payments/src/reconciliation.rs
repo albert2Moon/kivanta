@@ -150,7 +150,7 @@ async fn ledger_checks(pool: &PgPool, environment: Environment) -> Result<Vec<Ch
     .await?;
     let held = sum(
         pool,
-        "SELECT COALESCE(SUM(net_minor), 0)::bigint FROM settlement_items
+        "SELECT COALESCE(SUM(net_minor - refunded_minor), 0)::bigint FROM settlement_items
           WHERE environment = $1 AND released_at IS NULL",
         environment,
     )

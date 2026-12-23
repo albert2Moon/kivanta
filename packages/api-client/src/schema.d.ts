@@ -2197,6 +2197,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/organizations/{organization_id}/payments/{payment_id}/refunds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Refund all or part of a successful payment of this organisation (business
+         *     or any of its projects). Owners and admins. Requires an `Idempotency-Key`.
+         *     Refunds above the approval threshold start `awaiting_approval`.
+         */
+        post: operations["organization_refund_payment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/organizations/{organization_id}/payout-account": {
         parameters: {
             query?: never;
@@ -2305,6 +2326,43 @@ export interface paths {
         post?: never;
         /** Return what is left and let the project share the organisation's credits again. */
         delete: operations["project_credits_close"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/organizations/{organization_id}/refunds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The organisation's newest payment refunds; those awaiting approval first. */
+        get: operations["organization_refunds"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/organizations/{organization_id}/refunds/{refund_id}/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve (send) or reject a refund awaiting approval. The person who asked
+         *     for it can reject (cancel) it but not approve it.
+         */
+        post: operations["organization_decide_refund"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -2480,6 +2538,32 @@ export interface paths {
         get: operations["payments_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payments/{payment_id}/refunds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A payment's refunds, oldest first. */
+        get: operations["payments_refunds"];
+        put?: never;
+        /**
+         * Refund all or part of a successful payment.
+         * @description Leave out `amount_minor` to refund everything not yet refunded. Requires an
+         *     `Idempotency-Key` header. The payer gets the amount back from the payee's
+         *     balance; the network's transfer fee is also taken from it. Refunds above
+         *     Kivanta's approval threshold start `awaiting_approval` until an owner or
+         *     admin approves them in the dashboard. You get `refund.succeeded` or
+         *     `refund.failed` webhooks when the network answers.
+         */
+        post: operations["payments_refund"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3402,13 +3486,16 @@ export interface components {
             failure_reason?: string | null;
             /** Format: uuid */
             id: string;
-            /** Format: uuid */
-            invoice_id: string;
+            /**
+             * Format: uuid
+             * @description Set for refunds of a payment made after its invoice was voided.
+             */
+            invoice_id?: string | null;
             /**
              * Format: int32
              * @description Shown as `INV-0001`.
              */
-            invoice_number: number;
+            invoice_number?: number | null;
             /** @description Masked, e.g. `256*******456`. */
             msisdn: string;
             /** Format: int64 */
@@ -3416,9 +3503,14 @@ export interface components {
             /** Format: uuid */
             organization_id: string;
             organization_name: string;
+            /** Format: uuid */
+            payment_id: string;
             provider_reference?: string | null;
             requested_by_name: string;
-            /** @description `queued`, `submitted`, `succeeded`, `failed` or `review`. */
+            /**
+             * @description `awaiting_approval`, `queued`, `submitted`, `succeeded`, `failed`,
+             *     `review` or `rejected`.
+             */
             status: string;
         };
         CountRule: {
@@ -4340,6 +4432,8 @@ export interface components {
             data: {
                 events: components["schemas"]["PaymentEvent"][];
                 payment: components["schemas"]["Payment"];
+                /** @description Refunds of this payment, oldest first. */
+                refunds: components["schemas"]["Refund"][];
             };
         };
         /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
@@ -4626,6 +4720,37 @@ export interface components {
             };
         };
         /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
+        Data_Refund: {
+            /** @description A refund of (part of) a payment. */
+            data: {
+                /** @description Sent back to the payer. */
+                amount: components["schemas"]["Money"];
+                /** Format: date-time */
+                completed_at?: string | null;
+                /** Format: date-time */
+                created_at: string;
+                /** @description Who approved or rejected it, for refunds that needed approval. */
+                decided_by_name?: string | null;
+                failure_reason?: string | null;
+                /** Format: uuid */
+                id: string;
+                /** @description The network's transfer fee, paid from the payee's available money. */
+                network_fee: components["schemas"]["Money"];
+                /** Format: uuid */
+                payment_id: string;
+                /** @description The network's transaction id, once it confirms the refund. */
+                provider_reference?: string | null;
+                reason?: string | null;
+                /** @description The team member who asked; `None` when it was asked with an API key. */
+                requested_by_name?: string | null;
+                /**
+                 * @description `awaiting_approval`, `queued`, `submitted`, `succeeded`, `failed`,
+                 *     `review` (Kivanta is confirming it with the network) or `rejected`.
+                 */
+                status: string;
+            };
+        };
+        /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
         Data_RefundRecheckResult: {
             data: {
                 /** @description `succeeded`, `failed`, or still `review`. */
@@ -4886,13 +5011,16 @@ export interface components {
                 failure_reason?: string | null;
                 /** Format: uuid */
                 id: string;
-                /** Format: uuid */
-                invoice_id: string;
+                /**
+                 * Format: uuid
+                 * @description Set for refunds of a payment made after its invoice was voided.
+                 */
+                invoice_id?: string | null;
                 /**
                  * Format: int32
                  * @description Shown as `INV-0001`.
                  */
-                invoice_number: number;
+                invoice_number?: number | null;
                 /** @description Masked, e.g. `256*******456`. */
                 msisdn: string;
                 /** Format: int64 */
@@ -4900,9 +5028,14 @@ export interface components {
                 /** Format: uuid */
                 organization_id: string;
                 organization_name: string;
+                /** Format: uuid */
+                payment_id: string;
                 provider_reference?: string | null;
                 requested_by_name: string;
-                /** @description `queued`, `submitted`, `succeeded`, `failed` or `review`. */
+                /**
+                 * @description `awaiting_approval`, `queued`, `submitted`, `succeeded`, `failed`,
+                 *     `review` or `rejected`.
+                 */
                 status: string;
             }[];
         };
@@ -5169,6 +5302,19 @@ export interface components {
             }[];
         };
         /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
+        Data_Vec_OrganizationRefund: {
+            data: (components["schemas"]["Refund"] & {
+                environment: components["schemas"]["Environment"];
+                /** @description Masked, e.g. `256*******456`. */
+                payer: string;
+                payment_description: string;
+                /** Format: uuid */
+                project_id?: string | null;
+                /** @description Set when the signed-in user asked for it (and so can't approve it). */
+                requested_by_you: boolean;
+            })[];
+        };
+        /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
         Data_Vec_Payment: {
             data: {
                 amount: components["schemas"]["Money"];
@@ -5288,6 +5434,36 @@ export interface components {
                  * @description SMS credits set aside; absent when the project shares the organisation's.
                  */
                 sms?: number | null;
+            }[];
+        };
+        /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
+        Data_Vec_Refund: {
+            data: {
+                /** @description Sent back to the payer. */
+                amount: components["schemas"]["Money"];
+                /** Format: date-time */
+                completed_at?: string | null;
+                /** Format: date-time */
+                created_at: string;
+                /** @description Who approved or rejected it, for refunds that needed approval. */
+                decided_by_name?: string | null;
+                failure_reason?: string | null;
+                /** Format: uuid */
+                id: string;
+                /** @description The network's transfer fee, paid from the payee's available money. */
+                network_fee: components["schemas"]["Money"];
+                /** Format: uuid */
+                payment_id: string;
+                /** @description The network's transaction id, once it confirms the refund. */
+                provider_reference?: string | null;
+                reason?: string | null;
+                /** @description The team member who asked; `None` when it was asked with an API key. */
+                requested_by_name?: string | null;
+                /**
+                 * @description `awaiting_approval`, `queued`, `submitted`, `succeeded`, `failed`,
+                 *     `review` (Kivanta is confirming it with the network) or `rejected`.
+                 */
+                status: string;
             }[];
         };
         /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
@@ -6178,6 +6354,17 @@ export interface components {
             plans: components["schemas"]["PlanConfig"][];
             usage: components["schemas"]["Usage"][];
         };
+        /** @description A refund in an organisation's list, with the payment it belongs to. */
+        OrganizationRefund: components["schemas"]["Refund"] & {
+            environment: components["schemas"]["Environment"];
+            /** @description Masked, e.g. `256*******456`. */
+            payer: string;
+            payment_description: string;
+            /** Format: uuid */
+            project_id?: string | null;
+            /** @description Set when the signed-in user asked for it (and so can't approve it). */
+            requested_by_you: boolean;
+        };
         /** @enum {string} */
         OrganizationStatus: "active" | "suspended";
         OutboxStats: {
@@ -6290,6 +6477,8 @@ export interface components {
         PaymentDetail: {
             events: components["schemas"]["PaymentEvent"][];
             payment: components["schemas"]["Payment"];
+            /** @description Refunds of this payment, oldest first. */
+            refunds: components["schemas"]["Refund"][];
         };
         PaymentEvent: {
             /** Format: date-time */
@@ -6747,6 +6936,52 @@ export interface components {
         RecoveryCodes: {
             recovery_codes: string[];
         };
+        /** @description A refund of (part of) a payment. */
+        Refund: {
+            /** @description Sent back to the payer. */
+            amount: components["schemas"]["Money"];
+            /** Format: date-time */
+            completed_at?: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** @description Who approved or rejected it, for refunds that needed approval. */
+            decided_by_name?: string | null;
+            failure_reason?: string | null;
+            /** Format: uuid */
+            id: string;
+            /** @description The network's transfer fee, paid from the payee's available money. */
+            network_fee: components["schemas"]["Money"];
+            /** Format: uuid */
+            payment_id: string;
+            /** @description The network's transaction id, once it confirms the refund. */
+            provider_reference?: string | null;
+            reason?: string | null;
+            /** @description The team member who asked; `None` when it was asked with an API key. */
+            requested_by_name?: string | null;
+            /**
+             * @description `awaiting_approval`, `queued`, `submitted`, `succeeded`, `failed`,
+             *     `review` (Kivanta is confirming it with the network) or `rejected`.
+             */
+            status: string;
+        };
+        /**
+         * @description Approve or reject a refund that is awaiting approval.
+         * @enum {string}
+         */
+        RefundDecision: "approve" | "reject";
+        RefundDecisionInput: {
+            decision: components["schemas"]["RefundDecision"];
+        };
+        /** @description Ask for a refund. Leave `amount_minor` out to refund everything not yet refunded. */
+        RefundInput: {
+            /**
+             * Format: int64
+             * @description UGX, at most the amount not yet refunded. Default: all of it.
+             */
+            amount_minor?: number | null;
+            /** @description Why, for your records (at most 200 characters). Not sent to the payer. */
+            reason?: string | null;
+        };
         RefundRecheckResult: {
             /** @description `succeeded`, `failed`, or still `review`. */
             status: string;
@@ -7002,10 +7237,6 @@ export interface components {
             rules: components["schemas"]["SettlementRules"];
         };
         SettlementRules: {
-            /**
-             * @description Airtel's live transfer fees by amount, from Kivanta's agreement with
-             *     Airtel. `null` until known: live Airtel payouts are refused.
-             */
             airtel_payout_fee_tiers_live?: components["schemas"]["FeeTier"][] | null;
             /**
              * Format: int64
@@ -7048,6 +7279,13 @@ export interface components {
              * @description How long a new payout number waits before it is used.
              */
             payout_account_change_delay_hours: number;
+            /**
+             * Format: int64
+             * @description Airtel's live transfer fees by amount, from Kivanta's agreement with
+             *     Airtel. `null` until known: live Airtel payouts are refused.
+             *     Refunds above this (UGX) wait for a second owner or admin to approve.
+             */
+            refund_approval_threshold_minor: number;
             /**
              * Format: int64
              * @description Hour of the day (East Africa Time) when scheduled payouts are queued.
@@ -12536,6 +12774,76 @@ export interface operations {
             };
         };
     };
+    organization_refund_payment: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 1–255 visible ASCII characters, unique per refund */
+                "Idempotency-Key": string;
+            };
+            path: {
+                organization_id: string;
+                payment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RefundInput"];
+            };
+        };
+        responses: {
+            /** @description Replay */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_Refund"];
+                };
+            };
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_Refund"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     payout_account_get: {
         parameters: {
             query?: {
@@ -12827,6 +13135,88 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Data_ProjectCredits"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    organization_refunds: {
+        parameters: {
+            query?: {
+                /** @description Only refunds with this status, e.g. `awaiting_approval`. */
+                status?: string | null;
+            };
+            header?: never;
+            path: {
+                organization_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_Vec_OrganizationRefund"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    organization_decide_refund: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organization_id: string;
+                refund_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RefundDecisionInput"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_Refund"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
             404: {
@@ -13272,6 +13662,114 @@ export interface operations {
                 };
             };
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    payments_refunds: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                payment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_Vec_Refund"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    payments_refund: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 1–255 visible ASCII characters, unique per refund */
+                "Idempotency-Key": string;
+            };
+            path: {
+                payment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RefundInput"];
+            };
+        };
+        responses: {
+            /** @description Replay of an earlier request with the same key */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_Refund"];
+                };
+            };
+            /** @description Created (queued or awaiting approval) */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_Refund"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not refundable now: not succeeded, already refunded in full, balance too low, or key reused for a different refund */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

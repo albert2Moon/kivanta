@@ -252,6 +252,48 @@ export default function DocumentationPage() {
       ),
     },
     {
+      id: "refunds",
+      label: "Refunds",
+      content: (
+        <>
+          <p>
+            Refund all or part of a <code>succeeded</code> payment, more than once up to its amount.
+            Send an <code>Idempotency-Key</code>; leave out <code>amount_minor</code> to refund
+            everything not yet refunded.
+          </p>
+          <CodeBlock className="mt-3">{`POST /v1/payments/{id}/refunds
+Authorization: Bearer kv_test_...
+Idempotency-Key: refund-order-1042
+Content-Type: application/json
+
+{ "amount_minor": 15000, "reason": "One pair returned" }`}</CodeBlock>
+          <ul>
+            <li>
+              The payer gets the amount back from your project&apos;s balance. The network&apos;s
+              transfer fee is also taken from it, and Kivanta returns its fee on the refunded part.
+            </li>
+            <li>
+              Refunds over UGX 500,000 start <code>awaiting_approval</code> until an owner or admin
+              approves them in the dashboard.
+            </li>
+            <li>
+              Statuses: <code>queued</code> and <code>submitted</code> (on the way),{" "}
+              <code>succeeded</code>, <code>failed</code> (the money is back in your balance),{" "}
+              <code>rejected</code> (not approved) and <code>review</code> (Kivanta is confirming it
+              with the network).
+            </li>
+            <li>
+              A refund fails with <code>409</code> if the payment isn&apos;t <code>succeeded</code>,
+              is already refunded in full, or your available balance is too low.
+            </li>
+            <li>
+              List a payment&apos;s refunds with <code>GET /v1/payments/{"{id}"}/refunds</code>.
+            </li>
+          </ul>
+        </>
+      ),
+    },
+    {
       id: "webhooks",
       label: "Webhooks",
       content: (
@@ -264,6 +306,10 @@ export default function DocumentationPage() {
             <li>
               <code>payment.succeeded</code>, <code>payment.failed</code>,{" "}
               <code>payment.expired</code>, <code>payment.cancelled</code>
+            </li>
+            <li>
+              <code>refund.succeeded</code>, <code>refund.failed</code> (also sent when a refund is
+              rejected): <code>data</code> is the refund
             </li>
           </ul>
           <CodeBlock className="mt-3">{`POST /kivanta/webhooks

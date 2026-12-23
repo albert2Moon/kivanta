@@ -176,6 +176,18 @@ pub fn build_router(state: AppState) -> Router {
             get(business_payments::get_payment),
         )
         .route(
+            "/organizations/{organization_id}/payments/{payment_id}/refunds",
+            post(business_payments::refund_payment),
+        )
+        .route(
+            "/organizations/{organization_id}/refunds",
+            get(business_payments::list_refunds),
+        )
+        .route(
+            "/organizations/{organization_id}/refunds/{refund_id}/decision",
+            post(business_payments::decide_refund),
+        )
+        .route(
             "/organizations/{organization_id}/payment-summary",
             get(business_payments::summary),
         )
@@ -301,6 +313,10 @@ pub fn build_router(state: AppState) -> Router {
             post(notifications::africastalking_report),
         )
         .route("/payments/{payment_id}", get(payments::get))
+        .route(
+            "/payments/{payment_id}/refunds",
+            get(payments::refunds_list).post(payments::refund),
+        )
         .route(
             "/provider-callbacks/{provider}",
             post(payments::provider_callback),

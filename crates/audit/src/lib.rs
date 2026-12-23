@@ -80,6 +80,12 @@ pub mod actions {
     pub const INVOICE_CREATED: &str = "invoice.created";
     pub const INVOICE_VOIDED: &str = "invoice.voided";
     pub const INVOICE_REMINDER_SENT: &str = "invoice.reminder_sent";
+    pub const REFUND_REQUESTED: &str = "refund.requested";
+    pub const REFUND_APPROVED: &str = "refund.approved";
+    pub const REFUND_REJECTED: &str = "refund.rejected";
+    pub const REFUND_SUCCEEDED: &str = "refund.succeeded";
+    pub const REFUND_FAILED: &str = "refund.failed";
+    pub const REFUND_REVIEW: &str = "refund.review";
     pub const INVOICE_LATE_PAYMENT_KEPT: &str = "invoice.late_payment_kept";
     pub const INVOICE_LATE_PAYMENT_REFUND_REQUESTED: &str = "invoice.late_payment_refund_requested";
     pub const INVOICE_LATE_PAYMENT_REFUNDED: &str = "invoice.late_payment_refunded";
@@ -150,6 +156,10 @@ pub struct AuditEvent {
 impl AuditEvent {
     pub fn by_user(user_id: Uuid, action: &'static str) -> Self {
         Self::new(ActorType::User, Some(user_id), action)
+    }
+
+    pub fn by_api_credential(credential_id: Uuid, action: &'static str) -> Self {
+        Self::new(ActorType::ApiCredential, Some(credential_id), action)
     }
 
     pub fn by_system(action: &'static str) -> Self {

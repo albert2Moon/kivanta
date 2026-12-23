@@ -16,6 +16,7 @@ use kivanta_payments::{
         PublicPayment,
     },
     refunds::{self, LatePaymentInput},
+    refunds::{OrganizationRefund, Refund, RefundDecisionInput, RefundInput, RefundListQuery},
     reports::{self, DailyReport, ReportRange},
 };
 use uuid::Uuid;
@@ -465,5 +466,78 @@ pub async fn transactions_csv(
             (axum::http::header::CACHE_CONTROL, "no-store".to_owned()),
         ],
         csv,
+    ))
+}
+
+// ---- Refunds --------------------------------------------------------------------------
+
+/// Refund all or part of a successful payment of this organisation (business
+/// or any of its projects). Owners and admins. Requires an `Idempotency-Key`.
+/// Refunds above the approval threshold start `awaiting_approval`.
+#[utoipa::path(post, operation_id = "organization_refund_payment", path = "/v1/organizations/{organization_id}/payments/{payment_id}/refunds", tag = "business-payments",
+    security(("session" = [])), params(("organization_id" = Uuid, Path), ("payment_id" = Uuid, Path),
+        ("Idempotency-Key" = String, Header, description = "1–255 visible ASCII characters, unique per refund")),
+    request_body = RefundInput,
+    responses((status = 201, body = Data<Refund>), (status = 200, body = Data<Refund>, description = "Replay"),
+        (status = 403, body = ErrorBody), (status = 404, body = ErrorBody), (status = 409, body = ErrorBody),
+        (status = 422, body = ErrorBody)))]
+pub async fn refund_payment(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path((organization_id, payment_id)): Path<(Uuid, Uuid)>,
+    headers: HeaderMap,
+    Json(input): Json<RefundInput>,
+) -> ApiResult<(StatusCode, Json<Data<Refund>>)> {
+    let access = access(&state, &current, organization_id, Permission::RefundsManage).await?;
+    let key = headers.get("idempotency-key").and_then(|v| v.to_str().ok());
+    let (refund, created) =
+        refunds::request_from_dashboard(&state.db, &access, payment_id, input, key, &current.ctx)
+            .await?;
+    let status = if created {
+        StatusCode::CREATED
+    } else {
+        StatusCode::OK
+    };
+    Ok((status, Data::new(refund)))
+}
+
+/// The organisation's newest payment refunds; those awaiting approval first.
+#[utoipa::path(get, operation_id = "organization_refunds", path = "/v1/organizations/{organization_id}/refunds", tag = "business-payments",
+    security(("session" = [])), params(("organization_id" = Uuid, Path), RefundListQuery),
+    responses((status = 200, body = Data<Vec<OrganizationRefund>>), (status = 403, body = ErrorBody)))]
+pub async fn list_refunds(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path(organization_id): Path<Uuid>,
+    Query(query): Query<RefundListQuery>,
+) -> ApiResult<Json<Data<Vec<OrganizationRefund>>>> {
+    let access = access(
+        &state,
+        &current,
+        organization_id,
+        Permission::TransactionsRead,
+    )
+    .await?;
+    Ok(Data::new(
+        refunds::list_for_organization(&state.db, &access, query.status.as_deref()).await?,
+    ))
+}
+
+/// Approve (send) or reject a refund awaiting approval. The person who asked
+/// for it can reject (cancel) it but not approve it.
+#[utoipa::path(post, operation_id = "organization_decide_refund", path = "/v1/organizations/{organization_id}/refunds/{refund_id}/decision", tag = "business-payments",
+    security(("session" = [])), params(("organization_id" = Uuid, Path), ("refund_id" = Uuid, Path)),
+    request_body = RefundDecisionInput,
+    responses((status = 200, body = Data<Refund>), (status = 403, body = ErrorBody), (status = 404, body = ErrorBody),
+        (status = 409, body = ErrorBody)))]
+pub async fn decide_refund(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path((organization_id, refund_id)): Path<(Uuid, Uuid)>,
+    Json(input): Json<RefundDecisionInput>,
+) -> ApiResult<Json<Data<Refund>>> {
+    let access = access(&state, &current, organization_id, Permission::RefundsManage).await?;
+    Ok(Data::new(
+        refunds::decide_refund(&state.db, &access, refund_id, input, &current.ctx).await?,
     ))
 }

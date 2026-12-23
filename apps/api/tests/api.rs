@@ -10233,3 +10233,477 @@ async fn account_profile_password_and_sessions(pool: PgPool) {
         assert!(actions.iter().any(|x| x == a), "{a} audited");
     }
 }
+
+async fn idem_call(
+    app: &Router,
+    uri: &str,
+    token: &str,
+    idem: &str,
+    body: Value,
+) -> (StatusCode, Value) {
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri(uri)
+        .header("authorization", format!("Bearer {token}"))
+        .header("idempotency-key", idem)
+        .header("content-type", "application/json")
+        .body(Body::from(body.to_string()))
+        .expect("request");
+    let res = app.clone().oneshot(req).await.expect("response");
+    let status = res.status();
+    let bytes = res.into_body().collect().await.expect("body").to_bytes();
+    (
+        status,
+        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+    )
+}
+
+#[sqlx::test(migrator = "kivanta_database::MIGRATOR")]
+async fn payments_are_refunded_in_full_or_part_with_approval(pool: PgPool) {
+    use kivanta_projects::Environment;
+
+    let fake = std::sync::Arc::new(FakeProvider::default());
+    let providers = fake_providers(&fake);
+    let app = app_with(pool.clone(), fake_providers(&fake));
+    let mtn = std::sync::Arc::new(FakePayouts::default());
+    let adapter = {
+        let mtn = mtn.clone();
+        move |e: Environment, _: kivanta_providers::ProviderId| {
+            (e == Environment::Sandbox)
+                .then(|| mtn.clone() as std::sync::Arc<dyn kivanta_providers::PayoutProvider>)
+        }
+    };
+    let sum = |pool: PgPool, name: &'static str| async move {
+        sqlx::query_scalar::<_, i64>(
+            "SELECT COALESCE(SUM(amount_minor), 0)::bigint FROM ledger_entries WHERE account = $1",
+        )
+        .bind(name)
+        .fetch_one(&pool)
+        .await
+        .expect("sum")
+    };
+    let held_matches_ledger = |pool: PgPool| async move {
+        let (held, ledger): (i64, i64) = sqlx::query_as(
+            "SELECT (SELECT COALESCE(SUM(net_minor - refunded_minor), 0)::bigint
+                       FROM settlement_items WHERE released_at IS NULL),
+                    (SELECT COALESCE(SUM(amount_minor), 0)::bigint
+                       FROM ledger_entries WHERE account = 'payee_pending')",
+        )
+        .fetch_one(&pool)
+        .await
+        .expect("held");
+        assert_eq!(held, ledger, "held money matches the ledger");
+    };
+
+    let (owner, org) = business(&app, "shop@example.com", "Shop").await;
+    let (_, link) = invite(&app, &pool, &owner, &org, "admin@example.com", "org_admin").await;
+    let admin = register(&app, "admin@example.com").await;
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        "/v1/invitations/accept",
+        Some(&admin),
+        Some(json!({ "token": link })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let member = register(&app, "outsider@example.com").await;
+
+    // Two successful dashboard payments: UGX 100,000 and UGX 600,000.
+    let payments = format!("/v1/organizations/{org}/payments");
+    let mut ids = Vec::new();
+    for (i, amount) in [(1, 100_000), (2, 600_000)] {
+        let (status, body) = idem_call(
+            &app,
+            &payments,
+            &owner,
+            &format!("pay-{i}"),
+            json!({ "amount_minor": amount, "phone": "0772123456", "description": "Order" }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        let id = body["data"]["id"].as_str().expect("id").to_owned();
+        fake.outcomes.lock().expect("lock").insert(
+            id.clone(),
+            kivanta_providers::ProviderOutcome::Successful {
+                provider_reference: format!("FT-{i}"),
+            },
+        );
+        ids.push(id);
+    }
+    sqlx::query("UPDATE payments SET next_check_at = now()")
+        .execute(&pool)
+        .await
+        .expect("due");
+    kivanta_payments::engine::reconcile_due(&pool, &providers, 10)
+        .await
+        .expect("reconcile");
+    let refund_uri = |p: &str| format!("{payments}/{p}/refunds");
+    let (small, large) = (ids[0].clone(), ids[1].clone());
+    let fees_before = sum(pool.clone(), "kivanta_fees").await;
+
+    // Outsiders can't refund; the key is required.
+    let (status, _) = idem_call(&app, &refund_uri(&small), &member, "r-0", json!({})).await;
+    assert!(
+        matches!(status, StatusCode::FORBIDDEN | StatusCode::NOT_FOUND),
+        "outsiders can't refund: {status}"
+    );
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &refund_uri(&small),
+        Some(&owner),
+        Some(json!({})),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "Idempotency-Key is required"
+    );
+
+    // Partial refund from held money; Kivanta returns its fee in proportion.
+    let (status, body) = idem_call(
+        &app,
+        &refund_uri(&small),
+        &owner,
+        "r-1",
+        json!({ "amount_minor": 30_000, "reason": "One item returned" }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    assert_eq!(body["data"]["status"], "queued");
+    assert_eq!(body["data"]["amount"]["amount_minor"], 30_000);
+    let first = body["data"]["id"].as_str().expect("id").to_owned();
+    let (status, body) = idem_call(
+        &app,
+        &refund_uri(&small),
+        &owner,
+        "r-1",
+        json!({ "amount_minor": 30_000 }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "replay");
+    assert_eq!(body["data"]["id"], first.as_str());
+    let (status, _) = idem_call(
+        &app,
+        &refund_uri(&small),
+        &owner,
+        "r-1",
+        json!({ "amount_minor": 10_000 }),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::CONFLICT,
+        "key reused for a different refund"
+    );
+    let (status, body) = idem_call(
+        &app,
+        &refund_uri(&small),
+        &owner,
+        "r-2",
+        json!({ "amount_minor": 70_001 }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    held_matches_ledger(pool.clone()).await;
+
+    // The rest (no amount): the last refund takes the remaining fee.
+    let (status, body) = idem_call(&app, &refund_uri(&small), &admin, "r-2", json!({})).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    assert_eq!(body["data"]["amount"]["amount_minor"], 70_000);
+    let (status, _) = idem_call(&app, &refund_uri(&small), &owner, "r-3", json!({})).await;
+    assert_eq!(status, StatusCode::CONFLICT, "already refunded in full");
+    let small_fee: i64 =
+        sqlx::query_scalar("SELECT fee_minor FROM settlement_items WHERE payment_id = $1::uuid")
+            .bind(&small)
+            .fetch_one(&pool)
+            .await
+            .expect("fee");
+    assert_eq!(
+        sum(pool.clone(), "kivanta_fees").await,
+        fees_before - small_fee,
+        "the whole fee comes back over the two refunds"
+    );
+    held_matches_ledger(pool.clone()).await;
+
+    // Above the threshold: waits for a second owner or admin.
+    let (status, body) = idem_call(
+        &app,
+        &refund_uri(&large),
+        &owner,
+        "r-4",
+        json!({ "amount_minor": 550_000 }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    assert_eq!(body["data"]["status"], "awaiting_approval");
+    let waiting = body["data"]["id"].as_str().expect("id").to_owned();
+    let decide = |id: &str| format!("/v1/organizations/{org}/refunds/{id}/decision");
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &decide(&waiting),
+        Some(&owner),
+        Some(json!({ "decision": "approve" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "not by the person who asked");
+    let (_, body) = call(
+        &app,
+        Method::GET,
+        &format!("/v1/organizations/{org}/refunds?status=awaiting_approval"),
+        Some(&admin),
+        None,
+    )
+    .await;
+    assert_eq!(body["data"].as_array().expect("list").len(), 1);
+    assert_eq!(body["data"][0]["requested_by_you"], false);
+
+    // Rejected: the money goes back to the held money and can be asked for again.
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        &decide(&waiting),
+        Some(&admin),
+        Some(json!({ "decision": "reject" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["status"], "rejected");
+    held_matches_ledger(pool.clone()).await;
+    let (status, body) = idem_call(&app, &refund_uri(&large), &owner, "r-5", json!({})).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    assert_eq!(body["data"]["amount"]["amount_minor"], 600_000);
+    let approved = body["data"]["id"].as_str().expect("id").to_owned();
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        &decide(&approved),
+        Some(&admin),
+        Some(json!({ "decision": "approve" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["status"], "queued");
+    assert_eq!(body["data"]["decided_by_name"], "Test User");
+
+    // The worker sends all three; MTN confirms them.
+    let s = kivanta_payments::refunds::process(&pool, &adapter)
+        .await
+        .expect("process");
+    assert_eq!(s.sent, 3);
+    let sent: Vec<String> =
+        sqlx::query_scalar("SELECT id::text FROM refunds WHERE status = 'submitted'")
+            .fetch_all(&pool)
+            .await
+            .expect("sent");
+    for (i, id) in sent.into_iter().enumerate() {
+        mtn.outcomes.lock().expect("lock").insert(
+            id,
+            kivanta_providers::ProviderOutcome::Successful {
+                provider_reference: format!("R-{i}"),
+            },
+        );
+    }
+    sqlx::query("UPDATE refunds SET next_attempt_at = now()")
+        .execute(&pool)
+        .await
+        .expect("due");
+    let s = kivanta_payments::refunds::process(&pool, &adapter)
+        .await
+        .expect("process");
+    assert_eq!(s.succeeded, 3);
+    assert_eq!(sum(pool.clone(), "refunded").await, 700_000);
+    assert_eq!(sum(pool.clone(), "refunds_in_progress").await, 0);
+    held_matches_ledger(pool.clone()).await;
+
+    let (_, body) = call(
+        &app,
+        Method::GET,
+        &format!("{payments}/{small}"),
+        Some(&owner),
+        None,
+    )
+    .await;
+    let refunds = body["data"]["refunds"].as_array().expect("refunds");
+    assert_eq!(refunds.len(), 2);
+    assert!(refunds.iter().all(|r| r["status"] == "succeeded"));
+    assert_eq!(refunds[0]["reason"], "One item returned");
+
+    // Nothing left on hold to release for fully refunded payments.
+    sqlx::query("UPDATE settlement_items SET available_at = now() - interval '1 minute'")
+        .execute(&pool)
+        .await
+        .expect("due");
+    kivanta_payments::settlement::release_due(&pool)
+        .await
+        .expect("release");
+    assert_eq!(sum(pool.clone(), "payee_pending").await, 0);
+    assert!(sum(pool.clone(), "payee_available").await >= 0);
+}
+
+#[sqlx::test(migrator = "kivanta_database::MIGRATOR")]
+async fn developers_refund_with_the_api_and_get_webhooks(pool: PgPool) {
+    use kivanta_projects::Environment;
+
+    let fake = std::sync::Arc::new(FakeProvider::default());
+    let providers = fake_providers(&fake);
+    let app = app_with(pool.clone(), fake_providers(&fake));
+    let mtn = std::sync::Arc::new(FakePayouts::default());
+    let adapter = {
+        let mtn = mtn.clone();
+        move |e: Environment, _: kivanta_providers::ProviderId| {
+            (e == Environment::Sandbox)
+                .then(|| mtn.clone() as std::sync::Arc<dyn kivanta_providers::PayoutProvider>)
+        }
+    };
+    let (owner, _org, project) = developer(&app, "dev@example.com", "Acme").await;
+    let (other, _, other_project) = developer(&app, "other@example.com", "Other").await;
+    let key = sandbox_key(&app, &owner, &project).await;
+    let other_key = sandbox_key(&app, &other, &other_project).await;
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &format!("/v1/projects/{project}/webhook-endpoints"),
+        Some(&owner),
+        Some(json!({ "url": "https://example.com/hook", "environment": "sandbox" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+
+    let (_, body) = pay(
+        &app,
+        &key,
+        Some("o-1"),
+        json!({ "amount_minor": 5000, "currency": "UGX", "phone": "0772123456", "description": "Fees" }),
+    )
+    .await;
+    let payment = body["data"]["id"].as_str().expect("id").to_owned();
+    let uri = format!("/v1/payments/{payment}/refunds");
+    let (status, body) = idem_call(&app, &uri, &key, "k-0", json!({})).await;
+    assert_eq!(status, StatusCode::CONFLICT, "not succeeded yet");
+    assert_eq!(body["error"]["code"], "precondition_failed");
+
+    fake.outcomes.lock().expect("lock").insert(
+        payment.clone(),
+        kivanta_providers::ProviderOutcome::Successful {
+            provider_reference: "FT-1".into(),
+        },
+    );
+    sqlx::query("UPDATE payments SET next_check_at = now()")
+        .execute(&pool)
+        .await
+        .expect("due");
+    kivanta_payments::engine::reconcile_due(&pool, &providers, 10)
+        .await
+        .expect("reconcile");
+
+    let (status, _) = idem_call(&app, &uri, &other_key, "k-1", json!({})).await;
+    assert_eq!(
+        status,
+        StatusCode::NOT_FOUND,
+        "other projects can't refund it"
+    );
+    let (status, body) = idem_call(
+        &app,
+        &uri,
+        &key,
+        "k-1",
+        json!({ "amount_minor": 2000, "reason": "Duplicate charge" }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    assert_eq!(body["data"]["requested_by_name"], Value::Null);
+    let refund = body["data"]["id"].as_str().expect("id").to_owned();
+
+    let s = kivanta_payments::refunds::process(&pool, &adapter)
+        .await
+        .expect("process");
+    assert_eq!(s.sent, 1);
+    mtn.outcomes.lock().expect("lock").insert(
+        refund.clone(),
+        kivanta_providers::ProviderOutcome::Successful {
+            provider_reference: "R-1".into(),
+        },
+    );
+    sqlx::query("UPDATE refunds SET next_attempt_at = now()")
+        .execute(&pool)
+        .await
+        .expect("due");
+    kivanta_payments::refunds::process(&pool, &adapter)
+        .await
+        .expect("process");
+
+    let (status, body) = call(&app, Method::GET, &uri, Some(&key), None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["data"][0]["status"], "succeeded");
+    assert_eq!(body["data"][0]["provider_reference"], "R-1");
+    let (event, data_id): (String, String) = sqlx::query_as(
+        "SELECT event_type, payload->'data'->>'id' FROM webhook_deliveries WHERE refund_id = $1::uuid",
+    )
+    .bind(&refund)
+    .fetch_one(&pool)
+    .await
+    .expect("webhook");
+    assert_eq!(event, "refund.succeeded");
+    assert_eq!(data_id, refund);
+    let actor: String =
+        sqlx::query_scalar("SELECT actor_type FROM audit_logs WHERE action = 'refund.requested'")
+            .fetch_one(&pool)
+            .await
+            .expect("audit");
+    assert_eq!(actor, "api_credential");
+
+    // Above the threshold: a key's refund waits for the owner; the owner's own
+    // goes straight out, as nobody else in the organisation could approve it.
+    let mut big = Vec::new();
+    for i in 2..=3 {
+        let (_, body) = pay(
+            &app,
+            &key,
+            Some(&format!("o-{i}")),
+            json!({ "amount_minor": 600_000, "currency": "UGX", "phone": "0772123456", "description": "Car" }),
+        )
+        .await;
+        let id = body["data"]["id"].as_str().expect("id").to_owned();
+        fake.outcomes.lock().expect("lock").insert(
+            id.clone(),
+            kivanta_providers::ProviderOutcome::Successful {
+                provider_reference: format!("FT-{i}"),
+            },
+        );
+        big.push(id);
+    }
+    sqlx::query("UPDATE payments SET next_check_at = now()")
+        .execute(&pool)
+        .await
+        .expect("due");
+    kivanta_payments::engine::reconcile_due(&pool, &providers, 10)
+        .await
+        .expect("reconcile");
+    let (status, body) = idem_call(
+        &app,
+        &format!("/v1/payments/{}/refunds", big[0]),
+        &key,
+        "k-2",
+        json!({}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    assert_eq!(body["data"]["status"], "awaiting_approval");
+    let (status, body) = idem_call(
+        &app,
+        &format!("/v1/organizations/{_org}/payments/{}/refunds", big[1]),
+        &owner,
+        "d-1",
+        json!({}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    assert_eq!(
+        body["data"]["status"], "queued",
+        "single owner: no second approver"
+    );
+}

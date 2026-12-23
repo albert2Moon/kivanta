@@ -41,6 +41,7 @@ text_enum! {
         BillingManage => "billing.manage",
         PayoutsRead => "payouts.read",
         PayoutsManage => "payouts.manage",
+        RefundsManage => "refunds.manage",
         VerificationSubmit => "verification.submit",
         AuditRead => "audit.read",
     }

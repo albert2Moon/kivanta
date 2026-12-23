@@ -436,6 +436,8 @@ function PausedTable({ paused }: { paused: Paused[] }) {
 }
 
 const refundStatus: Record<string, TransactionStatus> = {
+  awaiting_approval: "pending",
+  rejected: "cancelled",
   queued: "pending",
   submitted: "processing",
   succeeded: "successful",
@@ -488,8 +490,11 @@ function RefundsTable({ onSettle }: { onSettle: (s: Settling) => void }) {
       },
       {
         accessorKey: "invoice_number",
-        header: "Invoice",
-        cell: ({ row }) => `INV-${String(row.original.invoice_number).padStart(4, "0")}`,
+        header: "For",
+        cell: ({ row }) =>
+          row.original.invoice_number != null
+            ? `INV-${String(row.original.invoice_number).padStart(4, "0")}`
+            : "Payment refund",
       },
       {
         accessorKey: "msisdn",

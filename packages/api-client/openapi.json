@@ -8284,6 +8284,121 @@
         ]
       }
     },
+    "/v1/organizations/{organization_id}/payments/{payment_id}/refunds": {
+      "post": {
+        "tags": [
+          "business-payments"
+        ],
+        "summary": "Refund all or part of a successful payment of this organisation (business\nor any of its projects). Owners and admins. Requires an `Idempotency-Key`.\nRefunds above the approval threshold start `awaiting_approval`.",
+        "operationId": "organization_refund_payment",
+        "parameters": [
+          {
+            "name": "organization_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "payment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "1–255 visible ASCII characters, unique per refund",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefundInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Replay",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_Refund"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_Refund"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/v1/organizations/{organization_id}/payout-account": {
       "get": {
         "tags": [
@@ -8804,6 +8919,151 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Data_ProjectCredits"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/v1/organizations/{organization_id}/refunds": {
+      "get": {
+        "tags": [
+          "business-payments"
+        ],
+        "summary": "The organisation's newest payment refunds; those awaiting approval first.",
+        "operationId": "organization_refunds",
+        "parameters": [
+          {
+            "name": "organization_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "description": "Only refunds with this status, e.g. `awaiting_approval`.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_Vec_OrganizationRefund"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/v1/organizations/{organization_id}/refunds/{refund_id}/decision": {
+      "post": {
+        "tags": [
+          "business-payments"
+        ],
+        "summary": "Approve (send) or reject a refund awaiting approval. The person who asked\nfor it can reject (cancel) it but not approve it.",
+        "operationId": "organization_decide_refund",
+        "parameters": [
+          {
+            "name": "organization_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "refund_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefundDecisionInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_Refund"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
                 }
               }
             }
@@ -9564,6 +9824,168 @@
             }
           },
           "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "api_key": []
+          }
+        ]
+      }
+    },
+    "/v1/payments/{payment_id}/refunds": {
+      "get": {
+        "tags": [
+          "payments"
+        ],
+        "summary": "A payment's refunds, oldest first.",
+        "operationId": "payments_refunds",
+        "parameters": [
+          {
+            "name": "payment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_Vec_Refund"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "api_key": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "payments"
+        ],
+        "summary": "Refund all or part of a successful payment.",
+        "description": "Leave out `amount_minor` to refund everything not yet refunded. Requires an\n`Idempotency-Key` header. The payer gets the amount back from the payee's\nbalance; the network's transfer fee is also taken from it. Refunds above\nKivanta's approval threshold start `awaiting_approval` until an owner or\nadmin approves them in the dashboard. You get `refund.succeeded` or\n`refund.failed` webhooks when the network answers.",
+        "operationId": "payments_refund",
+        "parameters": [
+          {
+            "name": "payment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "1–255 visible ASCII characters, unique per refund",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefundInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Replay of an earlier request with the same key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_Refund"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created (queued or awaiting approval)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_Refund"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Not refundable now: not succeeded, already refunded in full, balance too low, or key reused for a different refund",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
             "description": "",
             "content": {
               "application/json": {
@@ -12699,8 +13121,7 @@
           "organization_id",
           "organization_name",
           "environment",
-          "invoice_id",
-          "invoice_number",
+          "payment_id",
           "msisdn",
           "amount_minor",
           "mtn_fee_minor",
@@ -12743,11 +13164,18 @@
             "format": "uuid"
           },
           "invoice_id": {
-            "type": "string",
-            "format": "uuid"
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Set for refunds of a payment made after its invoice was voided."
           },
           "invoice_number": {
-            "type": "integer",
+            "type": [
+              "integer",
+              "null"
+            ],
             "format": "int32",
             "description": "Shown as `INV-0001`."
           },
@@ -12766,6 +13194,10 @@
           "organization_name": {
             "type": "string"
           },
+          "payment_id": {
+            "type": "string",
+            "format": "uuid"
+          },
           "provider_reference": {
             "type": [
               "string",
@@ -12777,7 +13209,7 @@
           },
           "status": {
             "type": "string",
-            "description": "`queued`, `submitted`, `succeeded`, `failed` or `review`."
+            "description": "`awaiting_approval`, `queued`, `submitted`, `succeeded`, `failed`,\n`review` or `rejected`."
           }
         }
       },
@@ -15548,7 +15980,8 @@
             "type": "object",
             "required": [
               "payment",
-              "events"
+              "events",
+              "refunds"
             ],
             "properties": {
               "events": {
@@ -15559,6 +15992,13 @@
               },
               "payment": {
                 "$ref": "#/components/schemas/Payment"
+              },
+              "refunds": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/Refund"
+                },
+                "description": "Refunds of this payment, oldest first."
               }
             }
           }
@@ -16405,6 +16845,93 @@
           }
         }
       },
+      "Data_Refund": {
+        "type": "object",
+        "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "description": "A refund of (part of) a payment.",
+            "required": [
+              "id",
+              "payment_id",
+              "amount",
+              "network_fee",
+              "status",
+              "created_at"
+            ],
+            "properties": {
+              "amount": {
+                "$ref": "#/components/schemas/Money",
+                "description": "Sent back to the payer."
+              },
+              "completed_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              },
+              "created_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "decided_by_name": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Who approved or rejected it, for refunds that needed approval."
+              },
+              "failure_reason": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "network_fee": {
+                "$ref": "#/components/schemas/Money",
+                "description": "The network's transfer fee, paid from the payee's available money."
+              },
+              "payment_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "provider_reference": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The network's transaction id, once it confirms the refund."
+              },
+              "reason": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "requested_by_name": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The team member who asked; `None` when it was asked with an API key."
+              },
+              "status": {
+                "type": "string",
+                "description": "`awaiting_approval`, `queued`, `submitted`, `succeeded`, `failed`,\n`review` (Kivanta is confirming it with the network) or `rejected`."
+              }
+            }
+          }
+        }
+      },
       "Data_RefundRecheckResult": {
         "type": "object",
         "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
@@ -17216,8 +17743,7 @@
                 "organization_id",
                 "organization_name",
                 "environment",
-                "invoice_id",
-                "invoice_number",
+                "payment_id",
                 "msisdn",
                 "amount_minor",
                 "mtn_fee_minor",
@@ -17260,11 +17786,18 @@
                   "format": "uuid"
                 },
                 "invoice_id": {
-                  "type": "string",
-                  "format": "uuid"
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid",
+                  "description": "Set for refunds of a payment made after its invoice was voided."
                 },
                 "invoice_number": {
-                  "type": "integer",
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
                   "format": "int32",
                   "description": "Shown as `INV-0001`."
                 },
@@ -17283,6 +17816,10 @@
                 "organization_name": {
                   "type": "string"
                 },
+                "payment_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
                 "provider_reference": {
                   "type": [
                     "string",
@@ -17294,7 +17831,7 @@
                 },
                 "status": {
                   "type": "string",
-                  "description": "`queued`, `submitted`, `succeeded`, `failed` or `review`."
+                  "description": "`awaiting_approval`, `queued`, `submitted`, `succeeded`, `failed`,\n`review` or `rejected`."
                 }
               }
             }
@@ -18105,6 +18642,58 @@
           }
         }
       },
+      "Data_Vec_OrganizationRefund": {
+        "type": "object",
+        "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/Refund"
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "environment",
+                    "payment_description",
+                    "payer",
+                    "requested_by_you"
+                  ],
+                  "properties": {
+                    "environment": {
+                      "$ref": "#/components/schemas/Environment"
+                    },
+                    "payer": {
+                      "type": "string",
+                      "description": "Masked, e.g. `256*******456`."
+                    },
+                    "payment_description": {
+                      "type": "string"
+                    },
+                    "project_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "uuid"
+                    },
+                    "requested_by_you": {
+                      "type": "boolean",
+                      "description": "Set when the signed-in user asked for it (and so can't approve it)."
+                    }
+                  }
+                }
+              ],
+              "description": "A refund in an organisation's list, with the payment it belongs to."
+            }
+          }
+        }
+      },
       "Data_Vec_Payment": {
         "type": "object",
         "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
@@ -18469,6 +19058,96 @@
                   ],
                   "format": "int32",
                   "description": "SMS credits set aside; absent when the project shares the organisation's."
+                }
+              }
+            }
+          }
+        }
+      },
+      "Data_Vec_Refund": {
+        "type": "object",
+        "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "A refund of (part of) a payment.",
+              "required": [
+                "id",
+                "payment_id",
+                "amount",
+                "network_fee",
+                "status",
+                "created_at"
+              ],
+              "properties": {
+                "amount": {
+                  "$ref": "#/components/schemas/Money",
+                  "description": "Sent back to the payer."
+                },
+                "completed_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                },
+                "created_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "decided_by_name": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Who approved or rejected it, for refunds that needed approval."
+                },
+                "failure_reason": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "network_fee": {
+                  "$ref": "#/components/schemas/Money",
+                  "description": "The network's transfer fee, paid from the payee's available money."
+                },
+                "payment_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "provider_reference": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "The network's transaction id, once it confirms the refund."
+                },
+                "reason": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "requested_by_name": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "The team member who asked; `None` when it was asked with an API key."
+                },
+                "status": {
+                  "type": "string",
+                  "description": "`awaiting_approval`, `queued`, `submitted`, `succeeded`, `failed`,\n`review` (Kivanta is confirming it with the network) or `rejected`."
                 }
               }
             }
@@ -21260,6 +21939,46 @@
           }
         }
       },
+      "OrganizationRefund": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Refund"
+          },
+          {
+            "type": "object",
+            "required": [
+              "environment",
+              "payment_description",
+              "payer",
+              "requested_by_you"
+            ],
+            "properties": {
+              "environment": {
+                "$ref": "#/components/schemas/Environment"
+              },
+              "payer": {
+                "type": "string",
+                "description": "Masked, e.g. `256*******456`."
+              },
+              "payment_description": {
+                "type": "string"
+              },
+              "project_id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid"
+              },
+              "requested_by_you": {
+                "type": "boolean",
+                "description": "Set when the signed-in user asked for it (and so can't approve it)."
+              }
+            }
+          }
+        ],
+        "description": "A refund in an organisation's list, with the payment it belongs to."
+      },
       "OrganizationStatus": {
         "type": "string",
         "enum": [
@@ -21591,7 +22310,8 @@
         "type": "object",
         "required": [
           "payment",
-          "events"
+          "events",
+          "refunds"
         ],
         "properties": {
           "events": {
@@ -21602,6 +22322,13 @@
           },
           "payment": {
             "$ref": "#/components/schemas/Payment"
+          },
+          "refunds": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Refund"
+            },
+            "description": "Refunds of this payment, oldest first."
           }
         }
       },
@@ -22953,6 +23680,124 @@
           }
         }
       },
+      "Refund": {
+        "type": "object",
+        "description": "A refund of (part of) a payment.",
+        "required": [
+          "id",
+          "payment_id",
+          "amount",
+          "network_fee",
+          "status",
+          "created_at"
+        ],
+        "properties": {
+          "amount": {
+            "$ref": "#/components/schemas/Money",
+            "description": "Sent back to the payer."
+          },
+          "completed_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "decided_by_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Who approved or rejected it, for refunds that needed approval."
+          },
+          "failure_reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "network_fee": {
+            "$ref": "#/components/schemas/Money",
+            "description": "The network's transfer fee, paid from the payee's available money."
+          },
+          "payment_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "provider_reference": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The network's transaction id, once it confirms the refund."
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "requested_by_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The team member who asked; `None` when it was asked with an API key."
+          },
+          "status": {
+            "type": "string",
+            "description": "`awaiting_approval`, `queued`, `submitted`, `succeeded`, `failed`,\n`review` (Kivanta is confirming it with the network) or `rejected`."
+          }
+        }
+      },
+      "RefundDecision": {
+        "type": "string",
+        "description": "Approve or reject a refund that is awaiting approval.",
+        "enum": [
+          "approve",
+          "reject"
+        ]
+      },
+      "RefundDecisionInput": {
+        "type": "object",
+        "required": [
+          "decision"
+        ],
+        "properties": {
+          "decision": {
+            "$ref": "#/components/schemas/RefundDecision"
+          }
+        }
+      },
+      "RefundInput": {
+        "type": "object",
+        "description": "Ask for a refund. Leave `amount_minor` out to refund everything not yet refunded.",
+        "properties": {
+          "amount_minor": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "UGX, at most the amount not yet refunded. Default: all of it."
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why, for your records (at most 200 characters). Not sent to the payer."
+          }
+        }
+      },
       "RefundRecheckResult": {
         "type": "object",
         "required": [
@@ -23712,7 +24557,8 @@
           "established_min_volume_minor",
           "minimum_payout_minor",
           "payout_account_change_delay_hours",
-          "scheduled_payout_hour_eat"
+          "scheduled_payout_hour_eat",
+          "refund_approval_threshold_minor"
         ],
         "properties": {
           "airtel_payout_fee_tiers_live": {
@@ -23722,8 +24568,7 @@
             ],
             "items": {
               "$ref": "#/components/schemas/FeeTier"
-            },
-            "description": "Airtel's live transfer fees by amount, from Kivanta's agreement with\nAirtel. `null` until known: live Airtel payouts are refused."
+            }
           },
           "established_after_days": {
             "type": "integer",
@@ -23769,6 +24614,11 @@
             "type": "integer",
             "format": "int64",
             "description": "How long a new payout number waits before it is used."
+          },
+          "refund_approval_threshold_minor": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Airtel's live transfer fees by amount, from Kivanta's agreement with\nAirtel. `null` until known: live Airtel payouts are refused.\nRefunds above this (UGX) wait for a second owner or admin to approve."
           },
           "scheduled_payout_hour_eat": {
             "type": "integer",

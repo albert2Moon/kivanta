@@ -55,6 +55,8 @@ pub struct SettlementRules {
     pub mtn_payout_fee_tiers_live: Option<Vec<crate::payouts::FeeTier>>,
     /// Airtel's live transfer fees by amount, from Kivanta's agreement with
     /// Airtel. `null` until known: live Airtel payouts are refused.
+    /// Refunds above this (UGX) wait for a second owner or admin to approve.
+    pub refund_approval_threshold_minor: i64,
     #[serde(default)]
     pub airtel_payout_fee_tiers_live: Option<Vec<crate::payouts::FeeTier>>,
 }
@@ -70,6 +72,7 @@ pub fn rules() -> &'static SettlementRules {
                 && rules.hold_hours_new > 0
                 && rules.hold_hours_established > 0
                 && rules.minimum_payout_minor > 0
+                && rules.refund_approval_threshold_minor > 0
                 && (0..24).contains(&rules.scheduled_payout_hour_eat),
             "config/settlement.json has out-of-range values"
         );
@@ -247,7 +250,7 @@ async fn post(
 pub async fn release_due(pool: &PgPool) -> Result<u64> {
     let mut tx = pool.begin().await?;
     let due: Vec<(Uuid, Uuid, Option<Uuid>, Environment, i64)> = sqlx::query_as(
-        "SELECT payment_id, organization_id, project_id, environment, net_minor
+        "SELECT payment_id, organization_id, project_id, environment, net_minor - refunded_minor
            FROM settlement_items
           WHERE released_at IS NULL AND available_at <= now()
           ORDER BY available_at LIMIT 500

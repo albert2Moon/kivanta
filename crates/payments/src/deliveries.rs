@@ -68,6 +68,70 @@ pub(crate) async fn enqueue_for_payment(conn: &mut PgConnection, row: &PaymentRo
     Ok(())
 }
 
+/// `refund.succeeded` / `refund.failed` for a refund of an API payment, to
+/// the payment's project endpoints. Business payments have no endpoints.
+pub(crate) async fn enqueue_for_refund(
+    conn: &mut PgConnection,
+    refund_id: Uuid,
+    event_type: &str,
+) -> Result<()> {
+    let target: Option<(Uuid, Uuid, Option<Uuid>, kivanta_projects::Environment)> = sqlx::query_as(
+        "SELECT r.payment_id, r.organization_id, p.project_id, r.environment
+           FROM refunds r JOIN payments p ON p.id = r.payment_id WHERE r.id = $1",
+    )
+    .bind(refund_id)
+    .fetch_optional(&mut *conn)
+    .await?;
+    let Some((payment_id, organization_id, Some(project_id), environment)) = target else {
+        return Ok(());
+    };
+    let data: Value = sqlx::query_scalar(
+        "SELECT json_build_object(
+                'id', id, 'payment_id', payment_id,
+                'amount', json_build_object('amount_minor', amount_minor, 'currency', 'UGX'),
+                'network_fee', json_build_object('amount_minor', mtn_fee_minor, 'currency', 'UGX'),
+                'status', status, 'reason', reason, 'failure_reason', failure_reason,
+                'provider_reference', provider_reference,
+                'created_at', created_at, 'completed_at', completed_at)
+           FROM refunds WHERE id = $1",
+    )
+    .bind(refund_id)
+    .fetch_one(&mut *conn)
+    .await?;
+    let endpoints: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM webhook_endpoints
+          WHERE project_id = $1 AND environment = $2 AND status = 'active'",
+    )
+    .bind(project_id)
+    .bind(environment)
+    .fetch_all(&mut *conn)
+    .await?;
+    for endpoint_id in endpoints {
+        let id = Uuid::now_v7();
+        let payload = json!({
+            "id": id,
+            "type": event_type,
+            "created_at": Utc::now(),
+            "data": data,
+        });
+        sqlx::query(
+            "INSERT INTO webhook_deliveries (id, endpoint_id, organization_id, payment_id, refund_id,
+                    event_type, payload)
+             VALUES ($1, $2, $3, $4, $5, $6, $7)",
+        )
+        .bind(id)
+        .bind(endpoint_id)
+        .bind(organization_id)
+        .bind(payment_id)
+        .bind(refund_id)
+        .bind(event_type)
+        .bind(&payload)
+        .execute(&mut *conn)
+        .await?;
+    }
+    Ok(())
+}
+
 /// A delivery ready to send, with its endpoint's URL and sealed signing secrets.
 #[derive(Clone, sqlx::FromRow)]
 pub struct DueDelivery {
