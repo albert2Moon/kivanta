@@ -125,6 +125,12 @@ impl Registry {
             }),
         );
         handlers.insert(
+            topics::WORK_ASSIGNED,
+            Arc::new(SendWorkAssigned {
+                mailer: mailer.clone(),
+            }),
+        );
+        handlers.insert(
             topics::STAFF_ALERT,
             Arc::new(SendStaffAlert { mailer, providers }),
         );
@@ -672,6 +678,53 @@ impl Handler for SendRefundApprovalNeeded {
             recipients = d.recipients.len(),
             "refund approval request emailed"
         );
+        Ok(())
+    }
+}
+
+struct SendWorkAssigned {
+    mailer: Arc<Mailer>,
+}
+
+#[async_trait]
+impl Handler for SendWorkAssigned {
+    async fn handle(&self, event: &ClaimedEvent) -> anyhow::Result<()> {
+        use kivanta_payments::casework::{WorkTarget, assignment_email};
+        let target: WorkTarget = serde_json::from_value(
+            event
+                .payload
+                .get("target_type")
+                .cloned()
+                .context("payload.target_type missing")?,
+        )
+        .context("payload.target_type unknown")?;
+        let uuid = |key: &str| -> anyhow::Result<Uuid> {
+            event
+                .payload
+                .get(key)
+                .and_then(|v| v.as_str())
+                .and_then(|v| v.parse().ok())
+                .with_context(|| format!("payload.{key} missing"))
+        };
+        let (id, assigned_to) = (uuid("target_id")?, uuid("assigned_to")?);
+        // Reassigned, unassigned or finished since: nothing to say.
+        let Some(e) = assignment_email(&self.mailer.pool, target, id, assigned_to).await? else {
+            return Ok(());
+        };
+        let link = format!("{}{}", self.mailer.base_url, e.path);
+        let message = emails::work_assigned(
+            &Recipient {
+                email: &e.email,
+                name: &e.full_name,
+            },
+            &emails::WorkAssigned {
+                title: &e.title,
+                assigned_by: &e.assigned_by_name,
+            },
+            &link,
+        );
+        self.mailer.sender.send_email(&message).await?;
+        tracing::info!(target_type = %target.as_str(), "work assignment emailed");
         Ok(())
     }
 }

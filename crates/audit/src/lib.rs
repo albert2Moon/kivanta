@@ -107,6 +107,13 @@ pub mod actions {
     pub const MESSAGE_TEMPLATE_DELETED: &str = "message_template.deleted";
     pub const PAYMENT_REQUESTED: &str = "payment.requested";
     pub const RISK_FLAG_REVIEWED: &str = "risk_flag.reviewed";
+    pub const CASE_OPENED: &str = "case.opened";
+    pub const CASE_UPDATED: &str = "case.updated";
+    pub const CASE_RESOLVED: &str = "case.resolved";
+    pub const CASE_REOPENED: &str = "case.reopened";
+    pub const WORK_ASSIGNED: &str = "work.assigned";
+    pub const WORK_UNASSIGNED: &str = "work.unassigned";
+    pub const STAFF_NOTE_ADDED: &str = "work.note_added";
     pub const BILLING_PLAN_CHOSEN: &str = "billing.plan_chosen";
     pub const BILLING_PLAN_CANCELLED: &str = "billing.plan_cancelled";
     pub const BILLING_PAYMENT_STARTED: &str = "billing.payment_started";

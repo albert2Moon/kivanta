@@ -36,6 +36,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
 import { EnvironmentBadge } from "@/features/organizations/status";
+import { useWorkColumn } from "@/features/admin/casework";
 import { browserApi } from "@/lib/api/browser";
 import { formatDate, formatDateTimeEat } from "@/lib/format";
 
@@ -445,8 +446,14 @@ const refundStatus: Record<string, TransactionStatus> = {
   review: "pending",
 };
 
+const refundId = (r: Refund) => r.id;
+const refundTitle = (r: Refund) => `Refund from ${r.organization_name}`;
+const payoutId = (p: Payout) => p.id;
+const payoutTitle = (p: Payout) => `Payout to ${p.organization_name}`;
+
 function RefundsTable({ onSettle }: { onSettle: (s: Settling) => void }) {
   const queryClient = useQueryClient();
+  const work = useWorkColumn<Refund>({ target: "refund", idOf: refundId, titleOf: refundTitle });
   const refunds = useQuery({
     queryKey: ["admin", "refunds"],
     refetchInterval: 30_000,
@@ -524,6 +531,7 @@ function RefundsTable({ onSettle }: { onSettle: (s: Settling) => void }) {
           </div>
         ),
       },
+      work.column as ColumnDef<Refund>,
       {
         id: "actions",
         header: "",
@@ -559,16 +567,19 @@ function RefundsTable({ onSettle }: { onSettle: (s: Settling) => void }) {
           ) : null,
       },
     ],
-    [recheck, onSettle],
+    [recheck, onSettle, work.column],
   );
   if (refunds.isPending) return <Skeleton className="h-32" />;
   if (refunds.isError) return <Failed error={refunds.error} />;
   return (
-    <DataTable
-      columns={columns}
-      data={refunds.data}
-      empty={<Nothing title="No refunds" description="No business has refunded a late payment." />}
-    />
+    <>
+      <DataTable
+        columns={columns}
+        data={refunds.data}
+        empty={<Nothing title="No refunds" description="No business has refunded a payment yet." />}
+      />
+      {work.sheet}
+    </>
   );
 }
 
@@ -648,6 +659,15 @@ export function PayoutsControl() {
       [recheck],
     ),
   );
+  const payoutWork = useWorkColumn<Payout>({
+    target: "payout",
+    idOf: payoutId,
+    titleOf: payoutTitle,
+  });
+  const reviewWithWork = useMemo(
+    () => [...reviewColumns.slice(0, -1), payoutWork.column, ...reviewColumns.slice(-1)],
+    [reviewColumns, payoutWork.column],
+  );
   const allColumns = usePayoutColumns();
   if (overview.isPending) return <Skeleton className="h-60" />;
   if (overview.isError) return <Failed error={overview.error} />;
@@ -660,7 +680,7 @@ export function PayoutsControl() {
         description="Payouts the network (MTN or Airtel) had no record of after 5 tries. Their money stays set aside until settled."
       >
         <DataTable
-          columns={reviewColumns}
+          columns={reviewWithWork}
           data={data.review}
           empty={
             <Nothing
@@ -697,11 +717,12 @@ export function PayoutsControl() {
       </Section>
       <Section
         title="Refunds"
-        description="Payments made after an invoice was voided, sent back to the payer. Those under review come first."
+        description="Money businesses sent back to payers, from payment refunds and late invoice payments. Those under review come first."
       >
         <RefundsTable onSettle={setSettling} />
       </Section>
       <ResolveDialog target={settling} onClose={() => setSettling(null)} />
+      {payoutWork.sheet}
     </>
   );
 }

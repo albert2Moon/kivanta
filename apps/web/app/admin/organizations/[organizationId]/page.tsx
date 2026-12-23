@@ -7,6 +7,7 @@ import { StateLabel, sentenceCase } from "@/components/kivanta/status-text";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { AuditLogView, ProjectsControl } from "@/features/admin/control-views";
+import { CasesControl } from "@/features/admin/casework";
 import { OrganizationPayoutsPause } from "@/features/admin/payouts-control";
 import { OrganizationPlanControl } from "@/features/admin/plan-control";
 import { SuspensionControl } from "@/features/admin/suspension-control";
@@ -134,6 +135,9 @@ export default async function AdminOrganizationPage({
       </Section>
       <Section title="Projects">
         <ProjectsControl organizationId={org.id} canManage={can("platform.organizations.manage")} />
+      </Section>
+      <Section title="Cases">
+        <CasesControl organizationId={org.id} />
       </Section>
       {can("platform.audit.read") ? (
         <Section title="Activity">

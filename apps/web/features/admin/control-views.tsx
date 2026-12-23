@@ -45,7 +45,7 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { browserApi } from "@/lib/api/browser";
-import { formatDate, formatDateTimeEat, roleLabel } from "@/lib/format";
+import { formatDate, formatDateTimeEat, roleLabel, targetLabel } from "@/lib/format";
 
 type ProjectRow = Schemas["ProjectAdminView"];
 type StaffRow = Schemas["StaffMember"];
@@ -748,9 +748,91 @@ const actionFilters = [
   { value: "verification.", label: "Verification" },
   { value: "project.", label: "Projects" },
   { value: "api_key.", label: "API keys" },
+  { value: "payment.", label: "Payments" },
+  { value: "refund.", label: "Refunds" },
+  { value: "payout", label: "Payouts and payout numbers" },
+  { value: "invoice.", label: "Invoices" },
+  { value: "billing.", label: "Kivanta billing" },
+  { value: "risk_flag.", label: "Risk" },
+  { value: "case.", label: "Cases" },
+  { value: "work.", label: "Assignments and staff notes" },
+  { value: "provider_credentials.", label: "Provider credentials" },
+  { value: "webhook_", label: "Webhooks" },
   { value: "platform.", label: "Staff roles" },
+  { value: "staff.", label: "Staff invitations" },
   { value: "system.", label: "System" },
 ];
+
+/** `refund.approved` → "Refund approved"; the code stays visible underneath. */
+function actionText(action: string): string {
+  const text = action.replace(/[._]/g, " ").trim();
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+/** Control page for an audit target, where one exists. */
+function targetHref(type: string, id: string, organizationId?: string | null): Route | null {
+  switch (type) {
+    case "organization":
+      return `/admin/organizations/${id}` as Route;
+    case "user":
+      return `/admin/users/${id}` as Route;
+    case "verification":
+      return `/admin/verification/${id}` as Route;
+    case "case":
+      return `/admin/cases/${id}` as Route;
+    case "project":
+      return `/admin/projects` as Route;
+    case "risk_flag":
+      return "/admin/risk" as Route;
+    case "payout":
+    case "refund":
+    case "payout_account":
+      return "/admin/payouts" as Route;
+    case "billing_invoice":
+      return "/admin/billing" as Route;
+    case "webhook_delivery":
+    case "webhook_endpoint":
+      return "/admin/webhooks" as Route;
+    case "payment":
+      return "/admin/transactions" as Route;
+    case "message_template":
+      return "/admin/message-templates" as Route;
+    case "staff_invitation":
+      return "/admin/staff" as Route;
+    case "reconciliation_run":
+      return "/admin/reconciliation" as Route;
+    default:
+      return organizationId ? (`/admin/organizations/${organizationId}` as Route) : null;
+  }
+}
+
+const targetColumn: ColumnDef<AuditEntry, unknown> = {
+  id: "target",
+  accessorFn: (e) => e.target_type ?? "",
+  header: "Target",
+  cell: ({ row }) => {
+    const { target_type: type, target_id: id, organization_id } = row.original;
+    if (!type) return <span className="text-muted-foreground">—</span>;
+    const href = id ? targetHref(type, id, organization_id) : null;
+    const label = targetLabel(type);
+    return (
+      <span className="grid">
+        {href ? (
+          <Link href={href} className="hover:text-primary hover:underline">
+            {label}
+          </Link>
+        ) : (
+          <span>{label}</span>
+        )}
+        {id ? (
+          <span className="font-mono text-caption text-muted-foreground" title={id}>
+            {id.slice(0, 8)}
+          </span>
+        ) : null}
+      </span>
+    );
+  },
+};
 
 const organizationColumn: ColumnDef<AuditEntry, unknown> = {
   id: "organization",
@@ -822,8 +904,16 @@ export function AuditLogView({ organizationId }: { organizationId?: string }) {
       {
         accessorKey: "action",
         header: "Action",
-        cell: ({ row }) => <code className="font-mono text-code">{row.original.action}</code>,
+        cell: ({ row }) => (
+          <span className="grid">
+            <span>{actionText(row.original.action)}</span>
+            <code className="font-mono text-caption text-muted-foreground">
+              {row.original.action}
+            </code>
+          </span>
+        ),
       },
+      targetColumn,
       {
         id: "actor",
         accessorFn: (e) => e.actor_name ?? e.actor_type,

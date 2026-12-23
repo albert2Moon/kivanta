@@ -4,6 +4,7 @@ import { notFound, redirect } from "next/navigation";
 
 import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { MfaSetup } from "@/features/account/mfa-setup";
+import { StaffProvider } from "@/features/admin/staff-context";
 import { getSession, serverApi } from "@/lib/api/server";
 
 /**
@@ -39,7 +40,12 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   const openMessages = session.platform.permissions.includes("platform.users.read")
     ? unwrap(await api.GET("/v1/admin/contact-requests/open-count")).open
     : 0;
+  const unassignedCases = session.platform.permissions.includes("platform.organizations.read")
+    ? unwrap(await api.GET("/v1/admin/cases", { params: { query: { assignee: "unassigned" } } }))
+        .unassigned
+    : 0;
   const badges: Record<string, number> = {};
+  if (unassignedCases > 0) badges["/admin/cases"] = unassignedCases;
   if (waiting > 0) badges["/admin/verification"] = waiting;
   if (openMessages > 0) badges["/admin/contact-requests"] = openMessages;
   // Kampala time, for staff working the queue.
@@ -61,7 +67,11 @@ export default async function AdminLayout({ children }: { children: React.ReactN
           <span className="amount text-ui text-muted-foreground">Updated {updated} EAT</span>
         }
       >
-        {children}
+        <StaffProvider
+          value={{ userId: session.user.id, permissions: session.platform.permissions }}
+        >
+          {children}
+        </StaffProvider>
       </DashboardShell>
     </Providers>
   );

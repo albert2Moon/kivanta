@@ -18,6 +18,7 @@ import {
   ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
+import { WorkPanel } from "@/features/admin/casework";
 import { DecisionPanel } from "@/features/verification/decision-panel";
 import { getSession, serverApi } from "@/lib/api/server";
 import { countries } from "@/lib/countries";
@@ -139,35 +140,45 @@ export default async function VerificationReviewPage({
             </CardContent>
           </Card>
         </div>
-        <Card>
-          <CardHeader>
-            <CardTitle>Decision</CardTitle>
-          </CardHeader>
-          <CardContent className="grid gap-4">
-            {waiting ? (
-              canDecide ? (
-                <DecisionPanel verificationId={v.id} organizationName={v.organization_name} />
+        <div className="grid gap-6">
+          <Card>
+            <CardHeader>
+              <CardTitle>Decision</CardTitle>
+            </CardHeader>
+            <CardContent className="grid gap-4">
+              {waiting ? (
+                canDecide ? (
+                  <DecisionPanel verificationId={v.id} organizationName={v.organization_name} />
+                ) : (
+                  <p className="text-ui text-muted-foreground">
+                    Your role can view submissions but not decide on them.
+                  </p>
+                )
               ) : (
-                <p className="text-ui text-muted-foreground">
-                  Your role can view submissions but not decide on them.
-                </p>
-              )
-            ) : (
-              <Alert variant={v.status === "rejected" ? "destructive" : "default"}>
-                <AlertTitle>
-                  {sentenceCase(v.status)}
-                  {v.reviewed_by_name ? ` by ${v.reviewed_by_name}` : ""}
-                </AlertTitle>
-                <AlertDescription>
-                  {formatDateTimeEat(v.reviewed_at)}
-                  {v.reviewer_notes ? (
-                    <span className="mt-1 block">“{v.reviewer_notes}”</span>
-                  ) : null}
-                </AlertDescription>
-              </Alert>
-            )}
-          </CardContent>
-        </Card>
+                <Alert variant={v.status === "rejected" ? "destructive" : "default"}>
+                  <AlertTitle>
+                    {sentenceCase(v.status)}
+                    {v.reviewed_by_name ? ` by ${v.reviewed_by_name}` : ""}
+                  </AlertTitle>
+                  <AlertDescription>
+                    {formatDateTimeEat(v.reviewed_at)}
+                    {v.reviewer_notes ? (
+                      <span className="mt-1 block">“{v.reviewer_notes}”</span>
+                    ) : null}
+                  </AlertDescription>
+                </Alert>
+              )}
+            </CardContent>
+          </Card>
+          <Card>
+            <CardHeader>
+              <CardTitle>Work</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <WorkPanel target="verification" id={v.id} />
+            </CardContent>
+          </Card>
+        </div>
       </div>
     </div>
   );

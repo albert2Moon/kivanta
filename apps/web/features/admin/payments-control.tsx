@@ -30,6 +30,7 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { BundlesEditor } from "@/features/admin/bundles-control";
+import { useWorkColumn } from "@/features/admin/casework";
 import { EnvironmentBadge } from "@/features/organizations/status";
 import { PaymentDetailSheet, badgeStatus } from "@/features/payments/transactions-view";
 import { ConnectionActions } from "@/features/admin/provider-credentials";
@@ -795,8 +796,12 @@ const reviewOptions = [
   { value: "dismissed", label: "Dismissed" },
 ];
 
+const flagId = (f: Flag) => f.id;
+const flagTitle = (f: Flag) => f.summary;
+
 export function RiskControl() {
   const queryClient = useQueryClient();
+  const work = useWorkColumn<Flag>({ target: "risk_flag", idOf: flagId, titleOf: flagTitle });
   const [status, setStatus] = useState("open");
   const [reviewing, setReviewing] = useState<Flag | null>(null);
   const [note, setNote] = useState("");
@@ -863,6 +868,7 @@ export function RiskControl() {
         header: "Environment",
         cell: ({ row }) => <EnvironmentBadge environment={row.original.environment} />,
       },
+      work.column,
       {
         id: "review",
         enableSorting: false,
@@ -881,7 +887,7 @@ export function RiskControl() {
           ),
       },
     ],
-    [],
+    [work.column],
   );
   const rules = risk.data?.rules;
   return (
@@ -944,6 +950,7 @@ export function RiskControl() {
           }
         />
       )}
+      {work.sheet}
       <Dialog open={reviewing !== null} onOpenChange={(o) => !o && setReviewing(null)}>
         <DialogContent>
           <DialogHeader>

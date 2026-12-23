@@ -87,6 +87,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/cases": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Cases, highest priority and oldest first (default: not yet resolved). */
+        get: operations["control_cases"];
+        put?: never;
+        /** Log a customer complaint or dispute. */
+        post: operations["control_case_open"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/cases/{case_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["control_case"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Change status, priority or category. Resolving needs a resolution. */
+        patch: operations["control_case_update"];
+        trace?: never;
+    };
     "/v1/admin/contact-requests": {
         parameters: {
             query?: never;
@@ -1090,6 +1125,108 @@ export interface paths {
         get: operations["control_failed_deliveries"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/work/assignees": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Active staff who can be assigned work. */
+        get: operations["control_assignees"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/work/mine": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Unfinished items assigned to you, across every queue. */
+        get: operations["control_my_work"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/work/{target_type}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Assignee and note count for every item of one kind that has either. */
+        get: operations["control_work_summaries"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/work/{target_type}/{target_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Who is working one item, and its staff notes. */
+        get: operations["control_work_item"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/work/{target_type}/{target_id}/assignee": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Assign an item to a staff member (emailed if it isn't you), or unassign it. */
+        put: operations["control_work_assign"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/work/{target_type}/{target_id}/notes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add a staff note. Notes can't be edited or deleted. */
+        post: operations["control_work_note"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3088,8 +3225,31 @@ export interface components {
             project_id: string;
             scopes: string[];
         };
+        AssignInput: {
+            /**
+             * Format: uuid
+             * @description A staff member; null to unassign.
+             */
+            assigned_to?: string | null;
+        };
         /** @enum {string} */
         AssignableRole: "org_admin" | "org_developer" | "org_finance" | "org_viewer";
+        /** @description Active staff, for the assignee picker. */
+        Assignee: {
+            full_name: string;
+            /** Format: uuid */
+            user_id: string;
+        };
+        /** @enum {string} */
+        AssigneeFilter: "me" | "unassigned" | "anyone";
+        Assignment: {
+            /** Format: date-time */
+            assigned_at: string;
+            assigned_by_name: string;
+            /** Format: uuid */
+            assigned_to: string;
+            assigned_to_name: string;
+        };
         /** @description An audit entry as exposed through the API. */
         AuditLogEntry: {
             action: string;
@@ -3309,6 +3469,101 @@ export interface components {
             /** @description The mobile money number that pays. */
             phone: string;
         };
+        /** @enum {string} */
+        CaseCategory: "payment_not_received" | "wrong_amount" | "refund_request" | "fraud_report" | "payout_problem" | "account_access" | "other";
+        /** @enum {string} */
+        CaseChannel: "phone" | "email" | "sms" | "whatsapp" | "in_person" | "other";
+        CaseDetail: components["schemas"]["CaseRow"] & {
+            contact_email?: string | null;
+            contact_phone?: string | null;
+            created_by_name: string;
+            description: string;
+            payment?: null | components["schemas"]["CasePayment"];
+            resolution?: string | null;
+            /** Format: date-time */
+            resolved_at?: string | null;
+            resolved_by_name?: string | null;
+            work: components["schemas"]["WorkItem"];
+        };
+        CaseList: {
+            /**
+             * Format: int64
+             * @description Cases not yet resolved.
+             */
+            active: number;
+            cases: components["schemas"]["CaseRow"][];
+            /**
+             * Format: int64
+             * @description Active cases assigned to you.
+             */
+            mine: number;
+            /**
+             * Format: int64
+             * @description Active cases nobody is working.
+             */
+            unassigned: number;
+        };
+        /** @description The payment a case is about, as staff see it. */
+        CasePayment: {
+            /** Format: int64 */
+            amount_minor: number;
+            /** Format: date-time */
+            created_at: string;
+            description: string;
+            environment: components["schemas"]["Environment"];
+            /** Format: uuid */
+            id: string;
+            /** @description Masked. */
+            payer: string;
+            /** @description Null for business payments (dashboard, links, QR). */
+            project_name?: string | null;
+            provider_reference?: string | null;
+            /**
+             * Format: int64
+             * @description Sum of refunds that succeeded.
+             */
+            refunded_minor: number;
+            status: string;
+        };
+        /** @enum {string} */
+        CasePriority: "low" | "normal" | "high" | "urgent";
+        CaseRow: {
+            /** Format: uuid */
+            assigned_to?: string | null;
+            assigned_to_name?: string | null;
+            category: components["schemas"]["CaseCategory"];
+            channel: components["schemas"]["CaseChannel"];
+            contact_name: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: uuid */
+            id: string;
+            /** Format: int64 */
+            note_count: number;
+            /** Format: uuid */
+            organization_id?: string | null;
+            organization_name?: string | null;
+            /** Format: uuid */
+            payment_id?: string | null;
+            priority: components["schemas"]["CasePriority"];
+            /** @description `CASE-000123`. */
+            reference: string;
+            status: components["schemas"]["CaseStatus"];
+            subject: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        /** @enum {string} */
+        CaseStatus: "open" | "waiting_on_business" | "waiting_on_customer" | "resolved";
+        CaseUpdate: {
+            category?: null | components["schemas"]["CaseCategory"];
+            priority?: null | components["schemas"]["CasePriority"];
+            /** @description Required to resolve: what was found and done; 3–2000 characters. */
+            resolution?: string | null;
+            status?: null | components["schemas"]["CaseStatus"];
+        };
+        /** @enum {string} */
+        CaseView: "active" | "resolved" | "all";
         ChangePasswordInput: {
             /** Format: password */
             current_password: string;
@@ -3649,6 +3904,10 @@ export interface components {
             /** Format: uuid */
             organization_id: string;
         };
+        Created: {
+            /** Format: uuid */
+            id: string;
+        };
         /** @description Returned once at creation. `secret` is never retrievable again. */
         CreatedApiKey: {
             api_key: components["schemas"]["ApiKey"];
@@ -3943,6 +4202,42 @@ export interface components {
             };
         };
         /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
+        Data_CaseDetail: {
+            data: components["schemas"]["CaseRow"] & {
+                contact_email?: string | null;
+                contact_phone?: string | null;
+                created_by_name: string;
+                description: string;
+                payment?: null | components["schemas"]["CasePayment"];
+                resolution?: string | null;
+                /** Format: date-time */
+                resolved_at?: string | null;
+                resolved_by_name?: string | null;
+                work: components["schemas"]["WorkItem"];
+            };
+        };
+        /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
+        Data_CaseList: {
+            data: {
+                /**
+                 * Format: int64
+                 * @description Cases not yet resolved.
+                 */
+                active: number;
+                cases: components["schemas"]["CaseRow"][];
+                /**
+                 * Format: int64
+                 * @description Active cases assigned to you.
+                 */
+                mine: number;
+                /**
+                 * Format: int64
+                 * @description Active cases nobody is working.
+                 */
+                unassigned: number;
+            };
+        };
+        /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
         Data_ConnectionCheck: {
             /** @description The result of asking the provider whether the credentials work. */
             data: {
@@ -4017,6 +4312,13 @@ export interface components {
                 payouts: components["schemas"]["ControlPayout"][];
                 /** @description Payouts MTN has no record of, waiting for staff. */
                 review: components["schemas"]["ControlPayout"][];
+            };
+        };
+        /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
+        Data_Created: {
+            data: {
+                /** Format: uuid */
+                id: string;
             };
         };
         /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
@@ -5017,6 +5319,14 @@ export interface components {
             }[];
         };
         /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
+        Data_Vec_Assignee: {
+            data: {
+                full_name: string;
+                /** Format: uuid */
+                user_id: string;
+            }[];
+        };
+        /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
         Data_Vec_AuditLogEntry: {
             data: {
                 action: string;
@@ -5389,6 +5699,23 @@ export interface components {
             }[];
         };
         /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
+        Data_Vec_MyWorkItem: {
+            data: {
+                /** Format: date-time */
+                assigned_at: string;
+                assigned_by_name: string;
+                /** Format: uuid */
+                organization_id?: string | null;
+                organization_name?: string | null;
+                /** @description Control page to open. */
+                path: string;
+                /** Format: uuid */
+                target_id: string;
+                target_type: components["schemas"]["WorkTarget"];
+                title: string;
+            }[];
+        };
+        /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
         Data_Vec_OrganizationAdminView: {
             data: {
                 /** Format: int64 */
@@ -5737,6 +6064,18 @@ export interface components {
             }[];
         };
         /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
+        Data_Vec_WorkSummary: {
+            data: {
+                /** Format: uuid */
+                assigned_to?: string | null;
+                assigned_to_name?: string | null;
+                /** Format: int64 */
+                note_count: number;
+                /** Format: uuid */
+                target_id: string;
+            }[];
+        };
+        /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
         Data_Verification: {
             /** @description The organisation's view of its verification. */
             data: {
@@ -5832,6 +6171,14 @@ export interface components {
                 secret_rotated_at?: string | null;
                 status: components["schemas"]["EndpointStatus"];
                 url: string;
+            };
+        };
+        /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
+        Data_WorkItem: {
+            /** @description Who is working an item, and its notes (oldest first). */
+            data: {
+                assignment?: null | components["schemas"]["Assignment"];
+                notes: components["schemas"]["StaffNote"][];
             };
         };
         /** @description An event that exhausted its retries. */
@@ -6380,6 +6727,46 @@ export interface components {
              */
             credits: number;
             kind: components["schemas"]["CreditKind"];
+        };
+        MyWorkItem: {
+            /** Format: date-time */
+            assigned_at: string;
+            assigned_by_name: string;
+            /** Format: uuid */
+            organization_id?: string | null;
+            organization_name?: string | null;
+            /** @description Control page to open. */
+            path: string;
+            /** Format: uuid */
+            target_id: string;
+            target_type: components["schemas"]["WorkTarget"];
+            title: string;
+        };
+        NewCase: {
+            /** @description Default true: the person logging the case works it. */
+            assign_to_me?: boolean | null;
+            category: components["schemas"]["CaseCategory"];
+            channel: components["schemas"]["CaseChannel"];
+            contact_email?: string | null;
+            /** @description Who complained (a payer, a business owner, anyone); 1–120 characters. */
+            contact_name: string;
+            contact_phone?: string | null;
+            /** @description What the person said; 3–4000 characters. */
+            description: string;
+            /** Format: uuid */
+            organization_id?: string | null;
+            /**
+             * @description Kivanta payment id or the network's transaction id. When it matches a
+             *     payment, the case is linked to it and to its organisation.
+             */
+            payment_reference?: string | null;
+            priority?: null | components["schemas"]["CasePriority"];
+            /** @description 3–120 characters. */
+            subject: string;
+        };
+        NoteInput: {
+            /** @description 1–2000 characters. Staff only; never shown to the organisation. */
+            body: string;
         };
         NotificationSettings: {
             /**
@@ -7476,6 +7863,16 @@ export interface components {
             /** Format: uuid */
             user_id: string;
         };
+        StaffNote: {
+            /** Format: uuid */
+            author_id: string;
+            author_name: string;
+            body: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: uuid */
+            id: string;
+        };
         StaffPlanInput: {
             /** @description Any plan, staff-only ones (Enterprise) included. */
             plan_code: string;
@@ -7698,6 +8095,26 @@ export interface components {
             status: components["schemas"]["EndpointStatus"];
             url: string;
         };
+        /** @description Who is working an item, and its notes (oldest first). */
+        WorkItem: {
+            assignment?: null | components["schemas"]["Assignment"];
+            notes: components["schemas"]["StaffNote"][];
+        };
+        /**
+         * @description Assignee and note count of every item of one kind that has either, so a
+         *     queue can show who is working each row.
+         */
+        WorkSummary: {
+            /** Format: uuid */
+            assigned_to?: string | null;
+            assigned_to_name?: string | null;
+            /** Format: int64 */
+            note_count: number;
+            /** Format: uuid */
+            target_id: string;
+        };
+        /** @enum {string} */
+        WorkTarget: "case" | "verification" | "risk_flag" | "payout" | "refund";
     };
     responses: never;
     parameters: never;
@@ -7846,6 +8263,149 @@ export interface operations {
                 content?: never;
             };
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    control_cases: {
+        parameters: {
+            query?: {
+                /** @description `active` (default), `resolved` or `all`. */
+                view?: null | components["schemas"]["CaseView"];
+                /** @description `anyone` (default), `me` or `unassigned`. */
+                assignee?: null | components["schemas"]["AssigneeFilter"];
+                organization_id?: string | null;
+                payment_id?: string | null;
+                /** @description Matches the case number, subject, contact or organisation name. */
+                q?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_CaseList"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    control_case_open: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewCase"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_Created"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    control_case: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_CaseDetail"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    control_case_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CaseUpdate"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -10114,6 +10674,209 @@ export interface operations {
                 };
             };
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    control_assignees: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_Vec_Assignee"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    control_my_work: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_Vec_MyWorkItem"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    control_work_summaries: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                target_type: components["schemas"]["WorkTarget"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_Vec_WorkSummary"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    control_work_item: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                target_type: components["schemas"]["WorkTarget"];
+                target_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_WorkItem"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    control_work_assign: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                target_type: components["schemas"]["WorkTarget"];
+                target_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssignInput"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    control_work_note: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                target_type: components["schemas"]["WorkTarget"];
+                target_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NoteInput"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_Created"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

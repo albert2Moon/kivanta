@@ -276,6 +276,270 @@
         ]
       }
     },
+    "/v1/admin/cases": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Cases, highest priority and oldest first (default: not yet resolved).",
+        "operationId": "control_cases",
+        "parameters": [
+          {
+            "name": "view",
+            "in": "query",
+            "description": "`active` (default), `resolved` or `all`.",
+            "required": false,
+            "schema": {
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "$ref": "#/components/schemas/CaseView"
+                }
+              ]
+            }
+          },
+          {
+            "name": "assignee",
+            "in": "query",
+            "description": "`anyone` (default), `me` or `unassigned`.",
+            "required": false,
+            "schema": {
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "$ref": "#/components/schemas/AssigneeFilter"
+                }
+              ]
+            }
+          },
+          {
+            "name": "organization_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "payment_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Matches the case number, subject, contact or organisation name.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_CaseList"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Log a customer complaint or dispute.",
+        "operationId": "control_case_open",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewCase"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_Created"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/v1/admin/cases/{case_id}": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "control_case",
+        "parameters": [
+          {
+            "name": "case_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_CaseDetail"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Change status, priority or category. Resolving needs a resolution.",
+        "operationId": "control_case_update",
+        "parameters": [
+          {
+            "name": "case_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CaseUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/v1/admin/contact-requests": {
       "get": {
         "tags": [
@@ -3885,6 +4149,332 @@
             }
           },
           "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/v1/admin/work/assignees": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Active staff who can be assigned work.",
+        "operationId": "control_assignees",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_Vec_Assignee"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/v1/admin/work/mine": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Unfinished items assigned to you, across every queue.",
+        "operationId": "control_my_work",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_Vec_MyWorkItem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/v1/admin/work/{target_type}": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Assignee and note count for every item of one kind that has either.",
+        "operationId": "control_work_summaries",
+        "parameters": [
+          {
+            "name": "target_type",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkTarget"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_Vec_WorkSummary"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/v1/admin/work/{target_type}/{target_id}": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Who is working one item, and its staff notes.",
+        "operationId": "control_work_item",
+        "parameters": [
+          {
+            "name": "target_type",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkTarget"
+            }
+          },
+          {
+            "name": "target_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_WorkItem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/v1/admin/work/{target_type}/{target_id}/assignee": {
+      "put": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Assign an item to a staff member (emailed if it isn't you), or unassign it.",
+        "operationId": "control_work_assign",
+        "parameters": [
+          {
+            "name": "target_type",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkTarget"
+            }
+          },
+          {
+            "name": "target_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssignInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/v1/admin/work/{target_type}/{target_id}/notes": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Add a staff note. Notes can't be edited or deleted.",
+        "operationId": "control_work_note",
+        "parameters": [
+          {
+            "name": "target_type",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkTarget"
+            }
+          },
+          {
+            "name": "target_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NoteInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_Created"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
             "description": "",
             "content": {
               "application/json": {
@@ -11960,6 +12550,19 @@
           }
         }
       },
+      "AssignInput": {
+        "type": "object",
+        "properties": {
+          "assigned_to": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "A staff member; null to unassign."
+          }
+        }
+      },
       "AssignableRole": {
         "type": "string",
         "enum": [
@@ -11968,6 +12571,56 @@
           "org_finance",
           "org_viewer"
         ]
+      },
+      "Assignee": {
+        "type": "object",
+        "description": "Active staff, for the assignee picker.",
+        "required": [
+          "user_id",
+          "full_name"
+        ],
+        "properties": {
+          "full_name": {
+            "type": "string"
+          },
+          "user_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "AssigneeFilter": {
+        "type": "string",
+        "enum": [
+          "me",
+          "unassigned",
+          "anyone"
+        ]
+      },
+      "Assignment": {
+        "type": "object",
+        "required": [
+          "assigned_to",
+          "assigned_to_name",
+          "assigned_by_name",
+          "assigned_at"
+        ],
+        "properties": {
+          "assigned_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "assigned_by_name": {
+            "type": "string"
+          },
+          "assigned_to": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "assigned_to_name": {
+            "type": "string"
+          }
+        }
       },
       "AuditLogEntry": {
         "type": "object",
@@ -12615,6 +13268,344 @@
             "description": "The mobile money number that pays."
           }
         }
+      },
+      "CaseCategory": {
+        "type": "string",
+        "enum": [
+          "payment_not_received",
+          "wrong_amount",
+          "refund_request",
+          "fraud_report",
+          "payout_problem",
+          "account_access",
+          "other"
+        ]
+      },
+      "CaseChannel": {
+        "type": "string",
+        "enum": [
+          "phone",
+          "email",
+          "sms",
+          "whatsapp",
+          "in_person",
+          "other"
+        ]
+      },
+      "CaseDetail": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/CaseRow"
+          },
+          {
+            "type": "object",
+            "required": [
+              "description",
+              "created_by_name",
+              "work"
+            ],
+            "properties": {
+              "contact_email": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "contact_phone": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "created_by_name": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              },
+              "payment": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/CasePayment"
+                  }
+                ]
+              },
+              "resolution": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "resolved_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              },
+              "resolved_by_name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "work": {
+                "$ref": "#/components/schemas/WorkItem"
+              }
+            }
+          }
+        ]
+      },
+      "CaseList": {
+        "type": "object",
+        "required": [
+          "active",
+          "mine",
+          "unassigned",
+          "cases"
+        ],
+        "properties": {
+          "active": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Cases not yet resolved."
+          },
+          "cases": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CaseRow"
+            }
+          },
+          "mine": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Active cases assigned to you."
+          },
+          "unassigned": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Active cases nobody is working."
+          }
+        }
+      },
+      "CasePayment": {
+        "type": "object",
+        "description": "The payment a case is about, as staff see it.",
+        "required": [
+          "id",
+          "amount_minor",
+          "status",
+          "environment",
+          "description",
+          "payer",
+          "refunded_minor",
+          "created_at"
+        ],
+        "properties": {
+          "amount_minor": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "description": {
+            "type": "string"
+          },
+          "environment": {
+            "$ref": "#/components/schemas/Environment"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "payer": {
+            "type": "string",
+            "description": "Masked."
+          },
+          "project_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Null for business payments (dashboard, links, QR)."
+          },
+          "provider_reference": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "refunded_minor": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Sum of refunds that succeeded."
+          },
+          "status": {
+            "type": "string"
+          }
+        }
+      },
+      "CasePriority": {
+        "type": "string",
+        "enum": [
+          "low",
+          "normal",
+          "high",
+          "urgent"
+        ]
+      },
+      "CaseRow": {
+        "type": "object",
+        "required": [
+          "id",
+          "reference",
+          "category",
+          "channel",
+          "priority",
+          "status",
+          "subject",
+          "contact_name",
+          "note_count",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "assigned_to": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "assigned_to_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "category": {
+            "$ref": "#/components/schemas/CaseCategory"
+          },
+          "channel": {
+            "$ref": "#/components/schemas/CaseChannel"
+          },
+          "contact_name": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "note_count": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "organization_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "organization_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "payment_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "priority": {
+            "$ref": "#/components/schemas/CasePriority"
+          },
+          "reference": {
+            "type": "string",
+            "description": "`CASE-000123`."
+          },
+          "status": {
+            "$ref": "#/components/schemas/CaseStatus"
+          },
+          "subject": {
+            "type": "string"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "CaseStatus": {
+        "type": "string",
+        "enum": [
+          "open",
+          "waiting_on_business",
+          "waiting_on_customer",
+          "resolved"
+        ]
+      },
+      "CaseUpdate": {
+        "type": "object",
+        "properties": {
+          "category": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CaseCategory"
+              }
+            ]
+          },
+          "priority": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CasePriority"
+              }
+            ]
+          },
+          "resolution": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Required to resolve: what was found and done; 3–2000 characters."
+          },
+          "status": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CaseStatus"
+              }
+            ]
+          }
+        }
+      },
+      "CaseView": {
+        "type": "string",
+        "enum": [
+          "active",
+          "resolved",
+          "all"
+        ]
       },
       "ChangePasswordInput": {
         "type": "object",
@@ -13679,6 +14670,18 @@
           }
         }
       },
+      "Created": {
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
       "CreatedApiKey": {
         "type": "object",
         "description": "Returned once at creation. `secret` is never retrievable again.",
@@ -14509,6 +15512,123 @@
           }
         }
       },
+      "Data_CaseDetail": {
+        "type": "object",
+        "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CaseRow"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "description",
+                  "created_by_name",
+                  "work"
+                ],
+                "properties": {
+                  "contact_email": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "contact_phone": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "created_by_name": {
+                    "type": "string"
+                  },
+                  "description": {
+                    "type": "string"
+                  },
+                  "payment": {
+                    "oneOf": [
+                      {
+                        "type": "null"
+                      },
+                      {
+                        "$ref": "#/components/schemas/CasePayment"
+                      }
+                    ]
+                  },
+                  "resolution": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "resolved_at": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "format": "date-time"
+                  },
+                  "resolved_by_name": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "work": {
+                    "$ref": "#/components/schemas/WorkItem"
+                  }
+                }
+              }
+            ]
+          }
+        }
+      },
+      "Data_CaseList": {
+        "type": "object",
+        "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "active",
+              "mine",
+              "unassigned",
+              "cases"
+            ],
+            "properties": {
+              "active": {
+                "type": "integer",
+                "format": "int64",
+                "description": "Cases not yet resolved."
+              },
+              "cases": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/CaseRow"
+                }
+              },
+              "mine": {
+                "type": "integer",
+                "format": "int64",
+                "description": "Active cases assigned to you."
+              },
+              "unassigned": {
+                "type": "integer",
+                "format": "int64",
+                "description": "Active cases nobody is working."
+              }
+            }
+          }
+        }
+      },
       "Data_ConnectionCheck": {
         "type": "object",
         "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
@@ -14744,6 +15864,27 @@
                   "$ref": "#/components/schemas/ControlPayout"
                 },
                 "description": "Payouts MTN has no record of, waiting for staff."
+              }
+            }
+          }
+        }
+      },
+      "Data_Created": {
+        "type": "object",
+        "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "id"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
               }
             }
           }
@@ -17809,6 +18950,35 @@
           }
         }
       },
+      "Data_Vec_Assignee": {
+        "type": "object",
+        "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "Active staff, for the assignee picker.",
+              "required": [
+                "user_id",
+                "full_name"
+              ],
+              "properties": {
+                "full_name": {
+                  "type": "string"
+                },
+                "user_id": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              }
+            }
+          }
+        }
+      },
       "Data_Vec_AuditLogEntry": {
         "type": "object",
         "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
@@ -18942,6 +20112,65 @@
           }
         }
       },
+      "Data_Vec_MyWorkItem": {
+        "type": "object",
+        "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "target_type",
+                "target_id",
+                "title",
+                "path",
+                "assigned_by_name",
+                "assigned_at"
+              ],
+              "properties": {
+                "assigned_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "assigned_by_name": {
+                  "type": "string"
+                },
+                "organization_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid"
+                },
+                "organization_name": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "path": {
+                  "type": "string",
+                  "description": "Control page to open."
+                },
+                "target_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "target_type": {
+                  "$ref": "#/components/schemas/WorkTarget"
+                },
+                "title": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
       "Data_Vec_OrganizationAdminView": {
         "type": "object",
         "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
@@ -20032,6 +21261,49 @@
           }
         }
       },
+      "Data_Vec_WorkSummary": {
+        "type": "object",
+        "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "Assignee and note count of every item of one kind that has either, so a\nqueue can show who is working each row.",
+              "required": [
+                "target_id",
+                "note_count"
+              ],
+              "properties": {
+                "assigned_to": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid"
+                },
+                "assigned_to_name": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "note_count": {
+                  "type": "integer",
+                  "format": "int64"
+                },
+                "target_id": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              }
+            }
+          }
+        }
+      },
       "Data_Verification": {
         "type": "object",
         "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
@@ -20342,6 +21614,40 @@
               },
               "url": {
                 "type": "string"
+              }
+            }
+          }
+        }
+      },
+      "Data_WorkItem": {
+        "type": "object",
+        "description": "Success envelope: every successful JSON response is `{ \"data\": ... }`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "description": "Who is working an item, and its notes (oldest first).",
+            "required": [
+              "notes"
+            ],
+            "properties": {
+              "assignment": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/Assignment"
+                  }
+                ]
+              },
+              "notes": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/StaffNote"
+                }
               }
             }
           }
@@ -22029,6 +23335,139 @@
           },
           "kind": {
             "$ref": "#/components/schemas/CreditKind"
+          }
+        }
+      },
+      "MyWorkItem": {
+        "type": "object",
+        "required": [
+          "target_type",
+          "target_id",
+          "title",
+          "path",
+          "assigned_by_name",
+          "assigned_at"
+        ],
+        "properties": {
+          "assigned_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "assigned_by_name": {
+            "type": "string"
+          },
+          "organization_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "organization_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "path": {
+            "type": "string",
+            "description": "Control page to open."
+          },
+          "target_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "target_type": {
+            "$ref": "#/components/schemas/WorkTarget"
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
+      "NewCase": {
+        "type": "object",
+        "required": [
+          "category",
+          "channel",
+          "subject",
+          "description",
+          "contact_name"
+        ],
+        "properties": {
+          "assign_to_me": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Default true: the person logging the case works it."
+          },
+          "category": {
+            "$ref": "#/components/schemas/CaseCategory"
+          },
+          "channel": {
+            "$ref": "#/components/schemas/CaseChannel"
+          },
+          "contact_email": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "contact_name": {
+            "type": "string",
+            "description": "Who complained (a payer, a business owner, anyone); 1–120 characters."
+          },
+          "contact_phone": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "description": {
+            "type": "string",
+            "description": "What the person said; 3–4000 characters."
+          },
+          "organization_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "payment_reference": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Kivanta payment id or the network's transaction id. When it matches a\npayment, the case is linked to it and to its organisation."
+          },
+          "priority": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CasePriority",
+                "description": "Default `normal`."
+              }
+            ]
+          },
+          "subject": {
+            "type": "string",
+            "description": "3–120 characters."
+          }
+        }
+      },
+      "NoteInput": {
+        "type": "object",
+        "required": [
+          "body"
+        ],
+        "properties": {
+          "body": {
+            "type": "string",
+            "description": "1–2000 characters. Staff only; never shown to the organisation."
           }
         }
       },
@@ -25215,6 +26654,36 @@
           }
         }
       },
+      "StaffNote": {
+        "type": "object",
+        "required": [
+          "id",
+          "author_id",
+          "author_name",
+          "body",
+          "created_at"
+        ],
+        "properties": {
+          "author_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "author_name": {
+            "type": "string"
+          },
+          "body": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
       "StaffPlanInput": {
         "type": "object",
         "required": [
@@ -25940,6 +27409,72 @@
             "type": "string"
           }
         }
+      },
+      "WorkItem": {
+        "type": "object",
+        "description": "Who is working an item, and its notes (oldest first).",
+        "required": [
+          "notes"
+        ],
+        "properties": {
+          "assignment": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/Assignment"
+              }
+            ]
+          },
+          "notes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StaffNote"
+            }
+          }
+        }
+      },
+      "WorkSummary": {
+        "type": "object",
+        "description": "Assignee and note count of every item of one kind that has either, so a\nqueue can show who is working each row.",
+        "required": [
+          "target_id",
+          "note_count"
+        ],
+        "properties": {
+          "assigned_to": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "assigned_to_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "note_count": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "target_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "WorkTarget": {
+        "type": "string",
+        "enum": [
+          "case",
+          "verification",
+          "risk_flag",
+          "payout",
+          "refund"
+        ]
       }
     },
     "securitySchemes": {

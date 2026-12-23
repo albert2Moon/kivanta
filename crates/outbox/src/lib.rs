@@ -45,6 +45,9 @@ pub mod topics {
     /// A refund is waiting for approval; the other owners and admins are
     /// emailed. Payload: `{ "refund_id": … }`.
     pub const REFUND_APPROVAL_NEEDED: &str = "payments.refund.approval_needed";
+    /// A Control item was assigned to a staff member by someone else; they are
+    /// emailed. Payload: `{ "target_type", "target_id", "assigned_to" }`.
+    pub const WORK_ASSIGNED: &str = "control.work.assigned";
     /// Something about money needs Kivanta staff (see `kivanta_payments::alerts`).
     pub const STAFF_ALERT: &str = "control.alert.raised";
 }

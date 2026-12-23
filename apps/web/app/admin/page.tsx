@@ -11,6 +11,7 @@ import {
   adminUsers,
   adminVerificationQueue,
 } from "@/features/admin/data";
+import { MyWork } from "@/features/admin/casework";
 import { WaitingVerificationsTable } from "@/features/admin/waiting-table";
 import { getSession } from "@/lib/api/server";
 import { cn } from "@/lib/utils";
@@ -121,34 +122,37 @@ export default async function AdminOverview() {
             </CardContent>
           </Card>
         ) : null}
-        <Card>
-          <CardHeader>
-            <CardTitle>Needs attention</CardTitle>
-          </CardHeader>
-          <CardContent>
-            {attention.length === 0 ? (
-              <p className="text-ui text-muted-foreground">Nothing needs attention right now.</p>
-            ) : (
-              <ul className="grid divide-y divide-border">
-                {attention.map((a) => (
-                  <li key={a.title} className="flex gap-3 py-3 first:pt-0 last:pb-0">
-                    <span
-                      aria-hidden
-                      className={cn(
-                        "mt-1.5 size-[7px] shrink-0 rounded-full",
-                        a.urgent ? "bg-destructive" : "border-[1.5px] border-graphite-400",
-                      )}
-                    />
-                    <div>
-                      <p className="text-ui font-medium">{a.title}</p>
-                      <p className="text-ui text-muted-foreground">{a.detail}</p>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </CardContent>
-        </Card>
+        <div className="grid gap-6">
+          {can("platform.organizations.read") ? <MyWork /> : null}
+          <Card>
+            <CardHeader>
+              <CardTitle>Needs attention</CardTitle>
+            </CardHeader>
+            <CardContent>
+              {attention.length === 0 ? (
+                <p className="text-ui text-muted-foreground">Nothing needs attention right now.</p>
+              ) : (
+                <ul className="grid divide-y divide-border">
+                  {attention.map((a) => (
+                    <li key={a.title} className="flex gap-3 py-3 first:pt-0 last:pb-0">
+                      <span
+                        aria-hidden
+                        className={cn(
+                          "mt-1.5 size-[7px] shrink-0 rounded-full",
+                          a.urgent ? "bg-destructive" : "border-[1.5px] border-graphite-400",
+                        )}
+                      />
+                      <div>
+                        <p className="text-ui font-medium">{a.title}</p>
+                        <p className="text-ui text-muted-foreground">{a.detail}</p>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </CardContent>
+          </Card>
+        </div>
       </div>
     </div>
   );

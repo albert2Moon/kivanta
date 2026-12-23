@@ -60,6 +60,7 @@ text_enum! {
         PricingManage => "platform.pricing.manage",
         AuditRead => "platform.audit.read",
         SystemManage => "platform.system.manage",
+        CasesManage => "platform.cases.manage",
     }
 }
 

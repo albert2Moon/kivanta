@@ -19,6 +19,7 @@ import {
 } from "@/components/ui/empty";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useWorkColumn } from "@/features/admin/casework";
 import { browserApi } from "@/lib/api/browser";
 import { formatRelativeDay } from "@/lib/format";
 
@@ -69,8 +70,19 @@ export const queueColumns = (filter: Filter): ColumnDef<VerificationQueueItem, u
   },
 ];
 
+const verificationId = (v: VerificationQueueItem) => v.id;
+const verificationTitle = (v: VerificationQueueItem) => `Verification of ${v.organization_name}`;
+
 export function ReviewQueue() {
   const [filter, setFilter] = useState<Filter>("waiting");
+  const work = useWorkColumn<VerificationQueueItem>({
+    target: "verification",
+    idOf: verificationId,
+    titleOf: verificationTitle,
+  });
+  // Assignees matter while a submission waits; decided ones keep their notes on their page.
+  const columns =
+    filter === "waiting" ? [...queueColumns(filter), work.column] : queueColumns(filter);
   const queue = useQuery({
     queryKey: ["admin", "verifications", filter],
     queryFn: async () =>
@@ -95,7 +107,7 @@ export function ReviewQueue() {
         </Alert>
       ) : (
         <DataTable
-          columns={queueColumns(filter)}
+          columns={columns}
           data={queue.data}
           filterPlaceholder={queue.data.length > 10 ? "Search organisations" : undefined}
           pageSize={20}
@@ -120,6 +132,7 @@ export function ReviewQueue() {
           }
         />
       )}
+      {work.sheet}
     </div>
   );
 }

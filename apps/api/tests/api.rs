@@ -11021,3 +11021,289 @@ async fn security_alerts_for_new_devices_and_password_changes(pool: PgPool) {
     assert_eq!(ua.as_deref(), Some(phone));
     let _ = ip;
 }
+
+#[sqlx::test(migrator = "kivanta_database::MIGRATOR")]
+async fn control_cases_assignments_and_notes(pool: PgPool) {
+    let fake = std::sync::Arc::new(FakeProvider::default());
+    let app = app_with(pool.clone(), fake_providers(&fake));
+    let admin = staff(&app, &pool, "admin@kivanta.test", "platform_super_admin").await;
+    let support = staff(&app, &pool, "support@kivanta.test", "platform_support").await;
+    let (owner, org) = business(&app, "shop@example.com", "Shop").await;
+    let user_id = |email: &'static str| {
+        let pool = pool.clone();
+        async move {
+            sqlx::query_scalar::<_, uuid::Uuid>("SELECT id FROM users WHERE email = $1")
+                .bind(email)
+                .fetch_one(&pool)
+                .await
+                .expect("user")
+        }
+    };
+    let support_id = user_id("support@kivanta.test").await;
+
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri(format!("/v1/organizations/{org}/payments"))
+        .header("authorization", format!("Bearer {owner}"))
+        .header("idempotency-key", "case-1")
+        .header("content-type", "application/json")
+        .body(Body::from(
+            json!({ "amount_minor": 25000, "phone": "0772123456", "description": "Sugar" })
+                .to_string(),
+        ))
+        .expect("request");
+    let res = app.clone().oneshot(req).await.expect("response");
+    assert_eq!(res.status(), StatusCode::CREATED);
+    let payment: uuid::Uuid = sqlx::query_scalar("SELECT id FROM payments LIMIT 1")
+        .fetch_one(&pool)
+        .await
+        .expect("payment");
+
+    // Businesses can't see Control casework at all.
+    let (status, _) = call(&app, Method::GET, "/v1/admin/cases", Some(&owner), None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    // Support logs a case against the payment; it links the organisation too.
+    let new_case = |reference: &str| {
+        json!({
+            "category": "payment_not_received", "channel": "phone",
+            "subject": "Paid but shop says no money", "description": "Customer called at 10:00.",
+            "contact_name": "Okello", "contact_phone": "0772 123 456",
+            "payment_reference": reference,
+        })
+    };
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        "/v1/admin/cases",
+        Some(&support),
+        Some(new_case("not-a-payment")),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        "/v1/admin/cases",
+        Some(&support),
+        Some(new_case(&payment.to_string().to_uppercase())),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let case_id = body["data"]["id"].as_str().expect("id").to_owned();
+
+    let (status, body) = call(&app, Method::GET, "/v1/admin/cases", Some(&support), None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["active"], 1);
+    assert_eq!(body["data"]["mine"], 1, "assigned to whoever logged it");
+    let row = &body["data"]["cases"][0];
+    assert_eq!(row["organization_name"], "Shop");
+    assert_eq!(row["assigned_to_name"], "Test User");
+    assert!(row["reference"].as_str().expect("ref").starts_with("CASE-"));
+
+    let (status, body) = call(
+        &app,
+        Method::GET,
+        &format!("/v1/admin/cases/{case_id}"),
+        Some(&admin),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["payment"]["amount_minor"], 25000, "{body}");
+    assert!(
+        body["data"]["payment"]["payer"]
+            .as_str()
+            .expect("payer")
+            .starts_with("256*******")
+    );
+
+    // Notes are staff-only, append-only and kept out of the audit metadata.
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        &format!("/v1/admin/work/case/{case_id}/notes"),
+        Some(&support),
+        Some(json!({ "body": "Asked MTN for the statement." })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &format!("/v1/admin/work/case/{case_id}/notes"),
+        Some(&support),
+        Some(json!({ "body": "  " })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(
+        sqlx::query("DELETE FROM staff_notes")
+            .execute(&pool)
+            .await
+            .is_err(),
+        "notes can't be deleted"
+    );
+    let leaked: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM audit_logs WHERE metadata::text LIKE '%statement%'",
+    )
+    .fetch_one(&pool)
+    .await
+    .expect("audit");
+    assert_eq!(leaked, 0);
+
+    // The admin hands it to support explicitly; reassigning to the same person
+    // is a no-op, and support is emailed only when someone else assigns.
+    let (status, _) = call(
+        &app,
+        Method::PUT,
+        &format!("/v1/admin/work/case/{case_id}/assignee"),
+        Some(&admin),
+        Some(json!({ "assigned_to": user_id("admin@kivanta.test").await })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (status, _) = call(
+        &app,
+        Method::PUT,
+        &format!("/v1/admin/work/case/{case_id}/assignee"),
+        Some(&admin),
+        Some(json!({ "assigned_to": support_id })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert_eq!(outbox_count(&pool, "control.work.assigned").await, 1);
+    let email = kivanta_payments::casework::assignment_email(
+        &pool,
+        kivanta_payments::casework::WorkTarget::Case,
+        case_id.parse().expect("uuid"),
+        support_id,
+    )
+    .await
+    .expect("email")
+    .expect("still assigned");
+    assert_eq!(email.email, "support@kivanta.test");
+    assert!(email.title.contains("Paid but shop says no money"));
+
+    // Only active staff can be assigned.
+    let (status, _) = call(
+        &app,
+        Method::PUT,
+        &format!("/v1/admin/work/case/{case_id}/assignee"),
+        Some(&admin),
+        Some(json!({ "assigned_to": user_id("shop@example.com").await })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+
+    let (status, body) = call(
+        &app,
+        Method::GET,
+        "/v1/admin/work/mine",
+        Some(&support),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"].as_array().expect("items").len(), 1);
+    assert_eq!(body["data"][0]["path"], format!("/admin/cases/{case_id}"));
+    let (_, body) = call(&app, Method::GET, "/v1/admin/work/case", Some(&admin), None).await;
+    assert_eq!(body["data"][0]["note_count"], 1);
+    assert_eq!(body["data"][0]["assigned_to"], support_id.to_string());
+
+    // Resolving needs a resolution; a resolved case leaves My work.
+    let url = format!("/v1/admin/cases/{case_id}");
+    let (status, _) = call(
+        &app,
+        Method::PATCH,
+        &url,
+        Some(&support),
+        Some(json!({ "status": "resolved" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let (status, body) = call(
+        &app,
+        Method::PATCH,
+        &url,
+        Some(&support),
+        Some(json!({ "status": "resolved", "priority": "high",
+                     "resolution": "MTN shows it paid; the shop confirmed after checking." })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    let (_, body) = call(&app, Method::GET, &url, Some(&admin), None).await;
+    assert_eq!(body["data"]["status"], "resolved");
+    assert_eq!(body["data"]["priority"], "high");
+    assert_eq!(body["data"]["resolved_by_name"], "Test User");
+    let (_, body) = call(
+        &app,
+        Method::GET,
+        "/v1/admin/work/mine",
+        Some(&support),
+        None,
+    )
+    .await;
+    assert_eq!(body["data"].as_array().expect("items").len(), 0);
+    assert!(
+        kivanta_payments::casework::assignment_email(
+            &pool,
+            kivanta_payments::casework::WorkTarget::Case,
+            case_id.parse().expect("uuid"),
+            support_id,
+        )
+        .await
+        .expect("email")
+        .is_none(),
+        "no email for a finished case"
+    );
+    // Finished items can't be reassigned; reopening clears the resolution.
+    let (status, _) = call(
+        &app,
+        Method::PUT,
+        &format!("/v1/admin/work/case/{case_id}/assignee"),
+        Some(&admin),
+        Some(json!({ "assigned_to": support_id })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    let (status, _) = call(
+        &app,
+        Method::PATCH,
+        &url,
+        Some(&admin),
+        Some(json!({ "status": "open" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (_, body) = call(&app, Method::GET, &url, Some(&admin), None).await;
+    assert_eq!(body["data"]["resolution"], Value::Null);
+
+    // Every step is in the audit log under the case.
+    let actions: Vec<String> = sqlx::query_scalar(
+        "SELECT action FROM audit_logs WHERE target_type = 'case' ORDER BY occurred_at",
+    )
+    .fetch_all(&pool)
+    .await
+    .expect("audit");
+    for a in [
+        "case.opened",
+        "work.note_added",
+        "work.assigned",
+        "case.resolved",
+        "case.reopened",
+    ] {
+        assert!(actions.iter().any(|x| x == a), "{a} in {actions:?}");
+    }
+
+    // Unknown items are 404s; queue items of other kinds work the same way.
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &format!("/v1/admin/work/payout/{}/notes", uuid::Uuid::nil()),
+        Some(&support),
+        Some(json!({ "body": "x" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}

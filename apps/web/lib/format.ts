@@ -68,16 +68,33 @@ export function formatDateTimeEat(iso: string | null | undefined): string {
 
 const targetLabels: Record<string, string> = {
   api_credential: "API key",
+  billing_invoice: "Kivanta invoice",
   branch: "Branch",
+  case: "Case",
+  credit_purchase: "Credit purchase",
+  email_change: "Email change",
   invitation: "Invitation",
+  invoice: "Invoice",
+  message: "Message",
+  message_template: "Message template",
   onboarding_record: "Onboarding",
   organization: "Organisation",
   outbox_event: "Background job",
+  payment: "Payment",
+  payment_link: "Payment link",
+  payout: "Payout",
+  payout_account: "Payout number",
   project: "Project",
+  reconciliation_run: "Reconciliation",
+  refund: "Refund",
+  risk_flag: "Risk flag",
   session: "Session",
+  staff_invitation: "Staff invitation",
   user: "User",
   verification: "Verification",
   verification_document: "Verification document",
+  webhook_delivery: "Webhook delivery",
+  webhook_endpoint: "Webhook endpoint",
 };
 
 /** Human label for an audit log target type, in the UI's British spelling. */

@@ -590,6 +590,32 @@ pub fn refund_approval_needed(
     }
 }
 
+pub struct WorkAssigned<'a> {
+    pub title: &'a str,
+    pub assigned_by: &'a str,
+}
+
+pub fn work_assigned(to: &Recipient<'_>, w: &WorkAssigned<'_>, link: &str) -> EmailMessage {
+    let first = first_name(to.name);
+    let body = format!(
+        "{} assigned this to you in Control: {}. It is on your list under My work until it is finished.",
+        w.assigned_by, w.title
+    );
+    let footer = "You get this email because you are Kivanta staff.";
+    EmailMessage {
+        to: to.email.to_owned(),
+        subject: format!("Assigned to you: {}", w.title),
+        text_body: format!("Hi {first},\n\n{body}\n\n{link}\n\n{footer}\n"),
+        html_body: Some(layout(
+            &format!("Hi {},", escape(first)),
+            &escape(&body),
+            "Open in Control",
+            link,
+            footer,
+        )),
+    }
+}
+
 pub struct StaffAlert<'a> {
     pub title: &'a str,
     pub detail: &'a str,
@@ -809,6 +835,25 @@ mod tests {
                 .contains("Olga Owner asked to refund UGX 600,000")
         );
         assert!(msg.html_body.expect("html").contains("Order &lt;1&gt;"));
+    }
+
+    #[test]
+    fn work_assigned_names_who_and_escapes() {
+        let msg = work_assigned(
+            &Recipient {
+                email: "sam@kivanta.test",
+                name: "Sam Support",
+            },
+            &WorkAssigned {
+                title: "CASE-000004: Paid <twice>",
+                assigned_by: "Grace Admin",
+            },
+            "https://app.example/admin/cases/1",
+        );
+        assert_eq!(msg.subject, "Assigned to you: CASE-000004: Paid <twice>");
+        assert!(msg.text_body.contains("Grace Admin assigned this to you"));
+        assert!(msg.text_body.contains("https://app.example/admin/cases/1"));
+        assert!(msg.html_body.expect("html").contains("Paid &lt;twice&gt;"));
     }
 
     #[test]

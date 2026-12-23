@@ -24,7 +24,7 @@ use crate::{
     error::ApiError,
     openapi,
     routes::{
-        admin, auth, billing, business_payments, contact, control, credentials, health,
+        admin, auth, billing, business_payments, casework, contact, control, credentials, health,
         invitations, me, notifications, onboarding, organizations, payments, payouts, projects,
         verification,
     },
@@ -492,6 +492,23 @@ pub fn build_router(state: AppState) -> Router {
         )
         .route("/admin/credits", get(control::credits))
         .route("/admin/risk", get(control::risk))
+        .route("/admin/cases", get(casework::list).post(casework::open))
+        .route(
+            "/admin/cases/{case_id}",
+            get(casework::detail).patch(casework::update),
+        )
+        .route("/admin/work/mine", get(casework::mine))
+        .route("/admin/work/assignees", get(casework::assignees))
+        .route("/admin/work/{target_type}", get(casework::summaries))
+        .route("/admin/work/{target_type}/{target_id}", get(casework::item))
+        .route(
+            "/admin/work/{target_type}/{target_id}/assignee",
+            put(casework::assign),
+        )
+        .route(
+            "/admin/work/{target_type}/{target_id}/notes",
+            post(casework::note),
+        )
         .route("/admin/risk/{flag_id}/review", post(control::risk_review))
         .route(
             "/admin/organizations/{organization_id}/payouts/pause",
