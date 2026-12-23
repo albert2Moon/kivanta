@@ -39,6 +39,7 @@ const ways = [
     body: "Print a code for your counter. Customers scan it, enter the amount and pay from their phone.",
     screen: <QrScreen />,
     summary: qrSummary,
+    dark: true,
   },
   {
     title: "Invoices",
@@ -64,7 +65,13 @@ export default function PaymentsPage() {
         <ul className="mt-10 grid gap-12 md:grid-cols-3">
           {ways.map((w) => (
             <li key={w.title} className="flex flex-col gap-6">
-              <Phone crop="top" size="md" summary={w.summary} className="mx-auto">
+              <Phone
+                crop="top"
+                size="md"
+                summary={w.summary}
+                screen={"dark" in w && w.dark ? "dark" : "light"}
+                className="mx-auto"
+              >
                 {w.screen}
               </Phone>
               <div>

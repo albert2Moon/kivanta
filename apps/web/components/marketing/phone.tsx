@@ -23,6 +23,7 @@ export function Phone({
   crop = "full",
   size = "md",
   finish = "graphite",
+  screen = "light",
   className,
 }: {
   /** The screen, designed at 390px wide. */
@@ -33,6 +34,8 @@ export function Phone({
   crop?: "full" | "top" | "bottom";
   size?: PhoneSize;
   finish?: "graphite" | "silver";
+  /** `dark` for screens with a dark background (light status bar). */
+  screen?: "light" | "dark";
   className?: string;
 }) {
   return (
@@ -45,12 +48,13 @@ export function Phone({
         className={cn(crop === "top" && styles.cropTop, crop === "bottom" && styles.cropBottom)}
       >
         <div className={cn(styles.body, finish === "silver" && styles.silverButtons)}>
+          <span className={cn(styles.button, styles.action)} />
           <span className={cn(styles.button, styles.power)} />
           <span className={cn(styles.button, styles.volUp)} />
           <span className={cn(styles.button, styles.volDown)} />
           <div className={cn(styles.phone, finish === "silver" && styles.silver)}>
             <div className={styles.bezel}>
-              <div className={styles.screen}>
+              <div className={cn(styles.screen, screen === "dark" && styles.darkScreen)}>
                 {/* Real HTML, kept out of the tab order: it's an illustration. */}
                 <div className={styles.content} inert>
                   <StatusBar />
@@ -58,6 +62,7 @@ export function Phone({
                 </div>
                 <span className={styles.camera} />
                 <span className={styles.homeIndicator} />
+                <span className={styles.glare} />
               </div>
             </div>
           </div>

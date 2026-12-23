@@ -7,12 +7,15 @@
 import { Download, QrCode } from "lucide-react";
 
 import {
+  ProviderTile,
   CheckoutPay,
   CheckoutSuccess,
   CheckoutWaiting,
   type CheckoutMerchant,
 } from "@/components/checkout/checkout";
 import { Amount, TransactionStatusBadge } from "@/components/kivanta/transaction-status-badge";
+import { QrSvg } from "@/components/marketing/qr-svg";
+import { siteUrl } from "@/lib/site";
 
 export const sampleMerchant: CheckoutMerchant = {
   name: "Mama Nalongo's Shop",
@@ -173,43 +176,58 @@ export function PayoutScreen() {
 export const payoutSummary =
   "Example payout: UGX 245,850 sent to the seller's MTN Mobile Money number after Kivanta's 3% fee and a UGX 1,500 payout fee.";
 
-/** A QR code on the counter: decorative pattern, not a scannable code. */
+/**
+ * The phone's camera pointed at a printed counter sign. The code is real and
+ * scannable: it opens Kivanta's payments page (never a fake checkout).
+ */
 export function QrScreen() {
-  // A fixed pattern that reads as a QR code without encoding anything.
-  const cells = Array.from({ length: 21 * 21 }, (_, i) => {
-    const x = i % 21;
-    const y = Math.floor(i / 21);
-    const finder = (cx: number, cy: number) =>
-      x >= cx &&
-      x < cx + 7 &&
-      y >= cy &&
-      y < cy + 7 &&
-      (x === cx ||
-        x === cx + 6 ||
-        y === cy ||
-        y === cy + 6 ||
-        (x >= cx + 2 && x <= cx + 4 && y >= cy + 2 && y <= cy + 4));
-    if (x < 8 && y < 8) return finder(0, 0);
-    if (x > 12 && y < 8) return finder(14, 0);
-    if (x < 8 && y > 12) return finder(0, 14);
-    return (x * 7 + y * 13 + x * y) % 5 < 2;
-  });
   return (
-    <div className="flex h-full flex-col items-center bg-background px-8 pt-10 text-center">
-      <QrCode className="size-6 text-muted-foreground" aria-hidden />
-      <p className="mt-3 text-heading">{sampleMerchant.name}</p>
-      <p className="text-ui text-muted-foreground">Scan to pay with mobile money</p>
-      <div className="mt-6 grid w-64 grid-cols-[repeat(21,1fr)] rounded-xl border border-border bg-card p-4">
-        {cells.map((on, i) => (
-          <span key={i} className={on ? "aspect-square bg-foreground" : "aspect-square"} />
-        ))}
+    <div className="relative flex h-full flex-col items-center overflow-hidden bg-graphite-900 pt-2">
+      {/* The counter and the printed sign, seen through the camera. */}
+      <div className="absolute inset-x-0 bottom-0 h-2/5 bg-graphite-800" />
+      <div className="relative mt-1 w-[290px] -rotate-2 rounded-2xl bg-graphite-50 px-6 pt-5 pb-4 text-center text-graphite-950 shadow-[0_18px_40px_rgb(0_0_0/0.45)]">
+        <p className="text-caption font-medium tracking-wide text-graphite-600 uppercase">
+          Scan to pay
+        </p>
+        <p className="mt-1 text-heading">{sampleMerchant.name}</p>
+        <p className="text-caption text-graphite-600">{sampleMerchant.location}</p>
+        <div className="relative mx-auto mt-4 w-[176px]">
+          <QrSvg value={`${siteUrl}/payments`} className="block size-[176px]" />
+          {/* Camera viewfinder corners around the code. */}
+          {[
+            "-top-3 -left-3 border-t-4 border-l-4 rounded-tl-xl",
+            "-top-3 -right-3 border-t-4 border-r-4 rounded-tr-xl",
+            "-bottom-3 -left-3 border-b-4 border-l-4 rounded-bl-xl",
+            "-bottom-3 -right-3 border-b-4 border-r-4 rounded-br-xl",
+          ].map((c) => (
+            <span key={c} className={`absolute size-8 border-primary ${c}`} />
+          ))}
+        </div>
+        <div className="mt-5 flex items-center justify-center gap-2">
+          <ProviderTile network="mtn" className="size-7" />
+          <ProviderTile network="airtel" className="size-7" />
+          <span className="text-caption text-graphite-600">MTN MoMo · Airtel Money</span>
+        </div>
       </div>
-      <p className="mt-6 text-ui text-muted-foreground">MTN Mobile Money and Airtel Money</p>
+      {/* The link prompt the camera shows once it reads the code. */}
+      <div className="relative mt-4 flex w-[320px] items-center gap-3 rounded-2xl bg-graphite-50/95 px-4 py-3 text-left text-graphite-950 shadow-[0_8px_24px_rgb(0_0_0/0.35)]">
+        <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground">
+          <QrCode className="size-5" aria-hidden />
+        </span>
+        <span className="min-w-0">
+          <span className="block truncate text-ui font-medium">Pay {sampleMerchant.name}</span>
+          <span className="block truncate text-caption text-graphite-600">
+            {new URL(siteUrl).host}/pay
+          </span>
+        </span>
+      </div>
+      {/* Shutter. */}
+      <span className="absolute bottom-9 size-16 rounded-full border-4 border-graphite-50 bg-graphite-50/20" />
     </div>
   );
 }
 export const qrSummary =
-  "Example QR code for Mama Nalongo's Shop's counter; customers scan it and pay with mobile money.";
+  "Example: a phone camera scanning the printed QR code on Mama Nalongo's Shop's counter, ready to pay with MTN MoMo or Airtel Money.";
 
 /** An invoice the customer can pay from their phone. */
 export function InvoiceScreen() {

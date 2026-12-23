@@ -11,7 +11,7 @@
 .root {
   --px: calc(var(--w) * 1px);
   --metal: calc(var(--w) * 0.012px);
-  --bezel: calc(var(--w) * 0.0275px);
+  --bezel: calc(var(--w) * 0.021px);
   --phone-radius: calc(var(--w) * 0.135px);
   /* Screen width as a fraction of the phone, and the zoom for 390px screens. */
   --screen-zoom: calc(var(--w) * 0.921 / 390);
@@ -37,8 +37,10 @@
       var(--color-graphite-950) 100%
     );
   box-shadow:
-    0 calc(var(--w) * 0.06px) calc(var(--w) * 0.16px) rgb(17 20 19 / 0.22),
-    0 calc(var(--w) * 0.015px) calc(var(--w) * 0.03px) rgb(17 20 19 / 0.18);
+    inset 0 0 0 calc(var(--w) * 0.002px) rgb(255 255 255 / 0.22),
+    inset 0 calc(var(--w) * 0.004px) calc(var(--w) * 0.004px) rgb(255 255 255 / 0.12),
+    0 calc(var(--w) * 0.08px) calc(var(--w) * 0.2px) rgb(17 20 19 / 0.24),
+    0 calc(var(--w) * 0.02px) calc(var(--w) * 0.04px) rgb(17 20 19 / 0.2);
 }
 
 .silver {
@@ -87,25 +89,67 @@
 
 .statusBar {
   display: flex;
-  height: 44px;
+  height: 54px;
   align-items: center;
   justify-content: space-between;
-  padding: 0 28px;
+  padding: 6px 34px 0;
   font-size: 15px;
   font-weight: 600;
   color: var(--foreground);
 }
 
+/* The camera cut-out: a black pill with the lens on its right. */
 .camera {
   position: absolute;
-  top: calc(var(--w) * 0.025px);
+  top: calc(var(--w) * 0.03px);
   left: 50%;
-  width: calc(var(--w) * 0.04px);
-  height: calc(var(--w) * 0.04px);
+  width: calc(var(--w) * 0.3px);
+  height: calc(var(--w) * 0.088px);
   transform: translateX(-50%);
   border-radius: 9999px;
   background: var(--color-graphite-950);
-  box-shadow: inset 0 0 0 calc(var(--w) * 0.006px) var(--color-graphite-800);
+}
+.camera::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  right: calc(var(--w) * 0.026px);
+  width: calc(var(--w) * 0.03px);
+  height: calc(var(--w) * 0.03px);
+  transform: translateY(-50%);
+  border-radius: 9999px;
+  background: radial-gradient(
+    circle at 35% 35%,
+    var(--color-graphite-700) 0 18%,
+    var(--color-graphite-900) 40%,
+    var(--color-graphite-950) 70%
+  );
+  box-shadow: 0 0 0 calc(var(--w) * 0.003px) var(--color-graphite-900);
+}
+
+/* Glass: a faint diagonal reflection over the screen. */
+.glare {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border-radius: inherit;
+  background: linear-gradient(
+    115deg,
+    rgb(255 255 255 / 0.1) 0%,
+    rgb(255 255 255 / 0.03) 28%,
+    transparent 42%
+  );
+}
+
+/* Screens with a dark background (e.g. the camera). */
+.darkScreen {
+  background: var(--color-graphite-900);
+}
+.darkScreen .statusBar {
+  color: var(--color-graphite-50);
+}
+.darkScreen .homeIndicator {
+  background: var(--color-graphite-50);
 }
 
 .homeIndicator {
@@ -123,26 +167,42 @@
 /* Side buttons: one on the right, two on the left. */
 .button {
   position: absolute;
-  width: calc(var(--w) * 0.009px);
+  z-index: 1;
+  width: calc(var(--w) * 0.014px);
   border-radius: 2px;
-  background: var(--color-graphite-700);
+  background: linear-gradient(
+    90deg,
+    var(--color-graphite-800),
+    var(--color-graphite-600) 50%,
+    var(--color-graphite-800)
+  );
 }
 .silver ~ .button,
 .silverButtons .button {
-  background: var(--color-graphite-300);
+  background: linear-gradient(
+    90deg,
+    var(--color-graphite-400),
+    var(--color-graphite-200) 50%,
+    var(--color-graphite-400)
+  );
+}
+.action {
+  left: calc(var(--w) * -0.011px);
+  top: 14%;
+  height: 3.5%;
 }
 .power {
-  right: calc(var(--w) * -0.007px);
+  right: calc(var(--w) * -0.011px);
   top: 26%;
   height: 10%;
 }
 .volUp {
-  left: calc(var(--w) * -0.007px);
-  top: 20%;
+  left: calc(var(--w) * -0.011px);
+  top: 20.5%;
   height: 6%;
 }
 .volDown {
-  left: calc(var(--w) * -0.007px);
+  left: calc(var(--w) * -0.011px);
   top: 28%;
   height: 6%;
 }
@@ -176,6 +236,9 @@
 .cropTop,
 .cropBottom {
   overflow: hidden;
+  /* Room at the sides so the buttons aren't clipped. */
+  margin-inline: calc(var(--w) * -0.02px);
+  padding-inline: calc(var(--w) * 0.02px);
   height: calc(var(--w) * 1.15px);
   max-height: 100%;
 }
