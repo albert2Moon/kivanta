@@ -1772,6 +1772,29 @@ async fn staff_need_two_factor_for_control(pool: PgPool) {
     assert_eq!(body["data"]["recovery_codes_left"], 9);
     let (_, body) = call(&app, Method::GET, "/v1/me", Some(&token), None).await;
     assert_eq!(body["data"]["user"]["mfa_enabled"], true);
+
+    // Turning it off emails a security alert.
+    let alerts = || async {
+        sqlx::query_scalar::<_, String>(
+            "SELECT payload->>'kind' FROM outbox_events WHERE topic = 'identity.security_alert'",
+        )
+        .fetch_all(&pool)
+        .await
+        .expect("alerts")
+    };
+    assert!(!alerts().await.contains(&"mfa_disabled".to_owned()));
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        "/v1/me/mfa/disable",
+        Some(&token),
+        Some(json!({ "password": "correct horse battery staple", "code": codes[1] })),
+    )
+    .await;
+    assert!(status.is_success(), "{status} {body}");
+    assert!(alerts().await.contains(&"mfa_disabled".to_owned()));
+    let (_, body) = call(&app, Method::GET, "/v1/me", Some(&token), None).await;
+    assert_eq!(body["data"]["user"]["mfa_enabled"], false);
 }
 
 #[sqlx::test(migrator = "kivanta_database::MIGRATOR")]
@@ -5957,7 +5980,35 @@ async fn settlement_ledger_and_payout_numbers(pool: PgPool) {
     .fetch_one(&pool)
     .await
     .expect("events");
-    assert_eq!(emails, 3, "every set or change emails the owners");
+    assert_eq!(
+        emails, 5,
+        "every set, change, cancel and activation emails the owners"
+    );
+    let events: Vec<String> = sqlx::query_scalar(
+        "SELECT payload->>'event' FROM outbox_events
+          WHERE topic = 'payouts.payout_account.changed' ORDER BY created_at, id",
+    )
+    .fetch_all(&pool)
+    .await
+    .expect("events");
+    assert_eq!(
+        events,
+        [
+            "requested",
+            "requested",
+            "cancelled",
+            "requested",
+            "activated"
+        ]
+    );
+    let by: Option<String> = sqlx::query_scalar(
+        "SELECT payload->>'by_user_id' FROM outbox_events
+          WHERE topic = 'payouts.payout_account.changed' AND payload->>'event' = 'cancelled'",
+    )
+    .fetch_one(&pool)
+    .await
+    .expect("by");
+    assert!(by.is_some(), "the cancel email names who cancelled");
     let email = kivanta_payments::payout_accounts::change_email(
         &pool,
         sqlx::query_scalar("SELECT id FROM payout_accounts WHERE status = 'active'")

@@ -1,4 +1,5 @@
-//! Security alert emails: a sign-in from a new device, and password changes.
+//! Security alert emails: a sign-in from a new device, password changes, and
+//! two-factor sign-in being turned off.
 //!
 //! Queued in the outbox (the worker sends them). A sign-in alerts only when
 //! the browser (user agent) hasn't been used on the account in the last 90
@@ -15,6 +16,7 @@ use uuid::Uuid;
 pub const PASSWORD_CHANGED: &str = "password_changed";
 pub const PASSWORD_RESET: &str = "password_reset";
 pub const NEW_SIGN_IN: &str = "new_sign_in";
+pub const MFA_DISABLED: &str = "mfa_disabled";
 
 async fn enqueue(
     conn: &mut PgConnection,
@@ -78,4 +80,13 @@ pub async fn password_changed(
     ctx: &RequestContext,
 ) -> Result<()> {
     enqueue(conn, user_id, kind, ctx).await
+}
+
+/// In the transaction that turns two-factor sign-in off.
+pub async fn mfa_disabled(
+    conn: &mut PgConnection,
+    user_id: Uuid,
+    ctx: &RequestContext,
+) -> Result<()> {
+    enqueue(conn, user_id, MFA_DISABLED, ctx).await
 }

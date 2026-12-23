@@ -466,6 +466,7 @@ pub async fn disable(
             .context(ctx),
     )
     .await?;
+    crate::security_alerts::mfa_disabled(&mut tx, user_id, ctx).await?;
     tx.commit().await?;
     Ok(())
 }

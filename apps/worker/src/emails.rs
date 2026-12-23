@@ -280,13 +280,18 @@ pub fn billing_reminder(to: &Recipient<'_>, r: &BillingReminder<'_>, link: &str)
 }
 
 pub struct PayoutNumberChange<'a> {
+    /// `requested`, `cancelled` or `activated`.
+    pub event: &'a str,
     /// The business, or "Project (Organisation)".
     pub payee: &'a str,
     /// Masked number.
     pub number: &'a str,
     pub account_name: &'a str,
-    /// Set when the change waits, e.g. "20 Dec 2026, 14:00 EAT".
+    /// Set when a requested change waits, e.g. "20 Dec 2026, 14:00 EAT".
     pub takes_effect: Option<&'a str>,
+    /// Who acted and from where, e.g. "Ann Owner from Chrome on Android
+    /// (IP address 102.85.1.7)". `None` for the change taking effect.
+    pub by: Option<&'a str>,
 }
 
 pub fn payout_number_changed(
@@ -295,24 +300,41 @@ pub fn payout_number_changed(
     link: &str,
 ) -> EmailMessage {
     let first = first_name(to.name);
-    let (subject, body) = match c.takes_effect {
-        Some(when) => (
+    let by = c.by.map(|b| format!(" by {b}")).unwrap_or_default();
+    let (subject, body, footer) = match (c.event, c.takes_effect) {
+        ("cancelled", _) => (
+            format!("Payout number change cancelled for {}", c.payee),
+            format!(
+                "The change of payout number for {} to {} (registered to {}) was cancelled{by}. Payouts keep going to the current number.",
+                c.payee, c.number, c.account_name
+            ),
+            "If you didn't expect this, check the payout number on the Balance page.",
+        ),
+        ("activated", _) => (
+            format!("New payout number in effect for {}", c.payee),
+            format!(
+                "Payouts for {} now go to {} (registered to {}). The waiting period for the change has ended.",
+                c.payee, c.number, c.account_name
+            ),
+            "If this number isn't yours, pause payouts by contacting Kivanta support straight away and change your password.",
+        ),
+        (_, Some(when)) => (
             format!("Payout number for {} is changing", c.payee),
             format!(
-                "The payout number for {} is being changed to {} (registered to {}). It takes effect on {when}; until then payouts keep going to the current number.",
+                "The payout number for {} is being changed to {} (registered to {}){by}. It takes effect on {when}; until then payouts keep going to the current number.",
                 c.payee, c.number, c.account_name
             ),
+            "If you didn't make this change, cancel it from the Balance page and change your password.",
         ),
-        None => (
+        (_, None) => (
             format!("Payout number set for {}", c.payee),
             format!(
-                "Payouts for {} will go to {} (registered to {}).",
+                "Payouts for {} will go to {} (registered to {}). It was set{by}.",
                 c.payee, c.number, c.account_name
             ),
+            "If you didn't set this number, contact Kivanta support and change your password.",
         ),
     };
-    let footer =
-        "If you didn't make this change, cancel it from the Balance page and change your password.";
     EmailMessage {
         to: to.email.to_owned(),
         subject,
@@ -424,7 +446,7 @@ pub fn device_label(user_agent: Option<&str>) -> String {
 }
 
 pub struct SecurityAlert<'a> {
-    /// `new_sign_in`, `password_changed` or `password_reset`.
+    /// `new_sign_in`, `password_changed`, `password_reset` or `mfa_disabled`.
     pub kind: &'a str,
     /// Kampala time, e.g. "23 Dec 2026, 22:41 EAT".
     pub when: &'a str,
@@ -446,6 +468,18 @@ pub fn security_alert(
         None => a.device.to_owned(),
     };
     let (subject, body, action, link, wasnt_me) = match a.kind {
+        "mfa_disabled" => (
+            "Two-factor sign-in was turned off".to_owned(),
+            format!(
+                "Two-factor sign-in was turned off for your Kivanta account from {place} on {}. Signing in now needs only your password.",
+                a.when
+            ),
+            "Turn it back on",
+            account,
+            format!(
+                "If you didn't do this, someone may know your password: reset it straight away ({reset}), turn two-factor sign-in back on from your Account page, and contact Kivanta support."
+            ),
+        ),
         "new_sign_in" => (
             "New sign-in to your Kivanta account".to_owned(),
             format!(
@@ -800,6 +834,49 @@ mod tests {
         assert_eq!(msg.subject, "Your Kivanta password was changed");
         assert!(msg.text_body.contains("reset with an email link"));
         assert!(msg.text_body.contains("https://x/reset"));
+        let off = SecurityAlert {
+            kind: "mfa_disabled",
+            ..alert
+        };
+        let msg = security_alert(&to, &off, "https://x/account", "https://x/reset");
+        assert_eq!(msg.subject, "Two-factor sign-in was turned off");
+        assert!(
+            msg.text_body
+                .contains("Chrome on Android (IP address 102.85.1.7)")
+        );
+        assert!(msg.text_body.contains("https://x/reset"));
+    }
+
+    #[test]
+    fn payout_number_emails_say_what_happened_and_who() {
+        let to = Recipient {
+            email: "ann@example.com",
+            name: "Ann Owner",
+        };
+        let mut c = PayoutNumberChange {
+            event: "requested",
+            payee: "Acme",
+            number: "256*******456",
+            account_name: "ACME LTD",
+            takes_effect: Some("26 Dec 2026, 10:00 EAT"),
+            by: Some("Bob Admin from Chrome on Android (IP address 102.85.1.7)"),
+        };
+        let msg = payout_number_changed(&to, &c, "https://x/balance");
+        assert_eq!(msg.subject, "Payout number for Acme is changing");
+        assert!(
+            msg.text_body
+                .contains("by Bob Admin from Chrome on Android")
+        );
+        assert!(msg.text_body.contains("26 Dec 2026, 10:00 EAT"));
+        c.event = "cancelled";
+        let msg = payout_number_changed(&to, &c, "https://x/balance");
+        assert_eq!(msg.subject, "Payout number change cancelled for Acme");
+        assert!(msg.text_body.contains("cancelled by Bob Admin"));
+        c.event = "activated";
+        c.by = None;
+        let msg = payout_number_changed(&to, &c, "https://x/balance");
+        assert_eq!(msg.subject, "New payout number in effect for Acme");
+        assert!(msg.text_body.contains("now go to 256*******456"));
     }
 
     #[test]

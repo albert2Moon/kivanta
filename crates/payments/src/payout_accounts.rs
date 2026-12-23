@@ -7,7 +7,9 @@
 //! - The first number applies at once (nothing has been paid out yet). A
 //!   change waits `payout_account_change_delay_hours` (48 h) and every owner is
 //!   emailed, so a taken-over account cannot redirect money unnoticed. Owners
-//!   can cancel a pending change.
+//!   can cancel a pending change. Owners are emailed again when a change is
+//!   cancelled and when it takes effect; each email says who acted and from
+//!   which device.
 
 use chrono::{DateTime, Utc};
 use kivanta_access::{MembershipAccess, Permission};
@@ -62,6 +64,39 @@ pub struct PayoutAccounts {
 pub struct SetPayoutAccountInput {
     /// An MTN MoMo or Airtel Money number, e.g. `0772123456` or `0752123456`.
     pub phone: String,
+}
+
+/// What happened to a payout number, for the owners' email.
+pub const CHANGE_REQUESTED: &str = "requested";
+pub const CHANGE_CANCELLED: &str = "cancelled";
+pub const CHANGE_ACTIVATED: &str = "activated";
+
+async fn notify_owners(
+    conn: &mut sqlx::PgConnection,
+    organization_id: Uuid,
+    payout_account_id: Uuid,
+    event: &str,
+    by: Option<(Uuid, &RequestContext)>,
+) -> Result<()> {
+    kivanta_outbox::enqueue(
+        &mut *conn,
+        NewEvent {
+            topic: topics::PAYOUT_ACCOUNT_CHANGED,
+            aggregate_type: "payout_account",
+            aggregate_id: payout_account_id,
+            organization_id: Some(organization_id),
+            payload: json!({
+                "payout_account_id": payout_account_id,
+                "event": event,
+                "by_user_id": by.map(|(id, _)| id),
+                "ip_address": by.and_then(|(_, c)| c.ip_address.clone()),
+                "user_agent": by.and_then(|(_, c)| c.user_agent.as_deref())
+                    .map(|ua| ua.chars().take(300).collect::<String>()),
+            }),
+        },
+    )
+    .await?;
+    Ok(())
 }
 
 async fn current(
@@ -228,15 +263,12 @@ pub async fn set(
             })),
     )
     .await?;
-    kivanta_outbox::enqueue(
-        &mut *tx,
-        NewEvent {
-            topic: topics::PAYOUT_ACCOUNT_CHANGED,
-            aggregate_type: "payout_account",
-            aggregate_id: id,
-            organization_id: Some(access.organization_id),
-            payload: json!({ "payout_account_id": id }),
-        },
+    notify_owners(
+        &mut tx,
+        access.organization_id,
+        id,
+        CHANGE_REQUESTED,
+        Some((access.user_id, ctx)),
     )
     .await?;
     tx.commit().await?;
@@ -269,6 +301,14 @@ pub async fn cancel_pending(
             .organization(access.organization_id)
             .target("payout_account", id)
             .context(ctx),
+    )
+    .await?;
+    notify_owners(
+        &mut tx,
+        access.organization_id,
+        id,
+        CHANGE_CANCELLED,
+        Some((access.user_id, ctx)),
     )
     .await?;
     tx.commit().await?;
@@ -305,6 +345,7 @@ pub async fn activate_due(pool: &PgPool) -> Result<u64> {
                 .target("payout_account", *id),
         )
         .await?;
+        notify_owners(&mut tx, *organization_id, *id, CHANGE_ACTIVATED, None).await?;
     }
     tx.commit().await?;
     Ok(u64::try_from(due.len()).unwrap_or(0))

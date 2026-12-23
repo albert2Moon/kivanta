@@ -469,11 +469,35 @@ impl Handler for SendPayoutAccountChanged {
         let when = (d.activates_at + chrono::Duration::hours(3))
             .format("%-d %b %Y, %H:%M EAT")
             .to_string();
+        let p = &event.payload;
+        let kind = p
+            .get("event")
+            .and_then(|v| v.as_str())
+            .unwrap_or(kivanta_payments::payout_accounts::CHANGE_REQUESTED);
+        let actor = match p
+            .get("by_user_id")
+            .and_then(|v| v.as_str())
+            .and_then(|v| v.parse::<Uuid>().ok())
+        {
+            Some(user_id) => {
+                kivanta_identity::users::find_by_id(&self.mailer.pool, user_id).await?
+            }
+            None => None,
+        };
+        let by = actor.map(|u| {
+            let device = emails::device_label(p.get("user_agent").and_then(|v| v.as_str()));
+            match p.get("ip_address").and_then(|v| v.as_str()) {
+                Some(ip) => format!("{} from {device} (IP address {ip})", u.full_name),
+                None => format!("{} from {device}", u.full_name),
+            }
+        });
         let change = emails::PayoutNumberChange {
+            event: kind,
             payee: &payee,
             number: &d.number,
             account_name: &d.account_name,
             takes_effect: if pending { Some(when.as_str()) } else { None },
+            by: by.as_deref(),
         };
         for (email, name) in &d.recipients {
             let message = emails::payout_number_changed(&Recipient { email, name }, &change, &link);
@@ -481,6 +505,7 @@ impl Handler for SendPayoutAccountChanged {
         }
         tracing::info!(
             recipients = d.recipients.len(),
+            kind,
             "payout number change emailed"
         );
         Ok(())
