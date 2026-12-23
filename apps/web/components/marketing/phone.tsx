@@ -58,7 +58,7 @@ export function Phone({
                 {/* Real HTML, kept out of the tab order: it's an illustration. */}
                 <div className={styles.content} inert>
                   <StatusBar />
-                  {children}
+                  <div className={styles.app}>{children}</div>
                 </div>
                 <span className={styles.camera} />
                 <span className={styles.homeIndicator} />
