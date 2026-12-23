@@ -109,6 +109,11 @@ pub async fn settlement(
                     Ok(n) => tracing::info!(activated = n, "payout number changes applied"),
                     Err(err) => tracing::error!(error = ?err, "applying payout number changes failed"),
                 }
+                match kivanta_payments::exports::expire_due(&pool).await {
+                    Ok(0) => {}
+                    Ok(n) => tracing::info!(expired = n, "old data exports deleted"),
+                    Err(err) => tracing::error!(error = ?err, "deleting old data exports failed"),
+                }
                 match kivanta_payments::payouts::schedule_due(&pool, chrono::Utc::now()).await {
                     Ok(0) => {}
                     Ok(n) => tracing::info!(queued = n, "scheduled payouts queued"),

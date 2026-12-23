@@ -52,6 +52,10 @@ pub mod topics {
     /// emailed. Payload: `{ "target_type", "target_id", "assigned_to" }`.
     pub const WORK_ASSIGNED: &str = "control.work.assigned";
     /// Something about money needs Kivanta staff (see `kivanta_payments::alerts`).
+    /// Build a data export ZIP, then email the person it is ready.
+    pub const EXPORT_REQUESTED: &str = "exports.export.requested";
+    /// Confirm to a person that their account was closed (sent to the old address).
+    pub const ACCOUNT_CLOSED: &str = "identity.account.closed";
     pub const STAFF_ALERT: &str = "control.alert.raised";
 }
 

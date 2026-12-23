@@ -12,6 +12,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { ProfileForm } from "@/features/organizations/profile-form";
+import { CloseOrganizationCard, ExportsCard } from "@/features/data/data-cards";
 import { SecurityCard } from "@/features/organizations/security-card";
 import { VerificationBadge } from "@/features/organizations/status";
 import { AuditTable } from "@/features/organizations/tables";
@@ -123,6 +124,12 @@ export async function OrganizationSettings({
             accountHref={`/dashboard/${org.kind}/account`}
             teamHref={`/dashboard/${org.kind}/team`}
           />
+        ) : null}
+        {membership.role === "org_owner" ? (
+          <section id="data" className="grid scroll-mt-20 gap-6">
+            <ExportsCard organizationId={org.id} />
+            <CloseOrganizationCard organizationId={org.id} name={org.name} />
+          </section>
         ) : null}
         {audit ? (
           <section className="grid gap-3">

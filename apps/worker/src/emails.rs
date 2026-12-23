@@ -395,6 +395,61 @@ pub fn api_key_created(to: &Recipient<'_>, k: &ApiKeyCreated<'_>, link: &str) ->
     }
 }
 
+/// A data export is ready to download.
+pub fn export_ready(
+    to: &Recipient<'_>,
+    organization: Option<&str>,
+    until: &str,
+    link: &str,
+) -> EmailMessage {
+    let first = first_name(to.name);
+    let (subject, what) = match organization {
+        Some(name) => (
+            format!("{name}'s data export is ready"),
+            format!("The data export you asked for {name} is ready"),
+        ),
+        None => (
+            "Your Kivanta data export is ready".to_owned(),
+            "The export of your personal Kivanta data is ready".to_owned(),
+        ),
+    };
+    let body = format!(
+        "{what}. Download it from Kivanta (you'll need to be signed in) until {until}; after that it's deleted."
+    );
+    let footer = "If you didn't ask for this, change your password and contact Kivanta support.";
+    EmailMessage {
+        to: to.email.to_owned(),
+        subject,
+        text_body: format!("Hi {first},\n\n{body}\n\n{link}\n\n{footer}\n"),
+        html_body: Some(layout(
+            &format!("Hi {},", escape(first)),
+            &escape(&body),
+            "Download your export",
+            link,
+            footer,
+        )),
+    }
+}
+
+/// To the old address: the account was closed.
+pub fn account_closed(to: &Recipient<'_>, support: &str) -> EmailMessage {
+    let first = first_name(to.name);
+    let body = "Your Kivanta account has been closed. You've been signed out everywhere, and your name, email address and phone number have been removed. Records of payments you took part in are kept, as the law requires, without your details. You can sign up again with this email at any time.";
+    let footer = "If you didn't close your account, contact Kivanta support straight away.";
+    EmailMessage {
+        to: to.email.to_owned(),
+        subject: "Your Kivanta account is closed".into(),
+        text_body: format!("Hi {first},\n\n{body}\n\n{support}\n\n{footer}\n"),
+        html_body: Some(layout(
+            &format!("Hi {},", escape(first)),
+            &escape(body),
+            "Contact support",
+            support,
+            footer,
+        )),
+    }
+}
+
 pub struct PayoutFinished<'a> {
     pub payee: &'a str,
     pub paid: bool,
@@ -945,6 +1000,22 @@ mod tests {
         assert!(msg.text_body.contains("by Bob Dev from Chrome on Linux"));
         assert!(msg.text_body.contains("real payments"));
         assert!(msg.text_body.contains("https://x/keys"));
+    }
+
+    #[test]
+    fn export_and_closure_emails() {
+        let to = Recipient {
+            email: "ann@example.com",
+            name: "Ann Owner",
+        };
+        let msg = export_ready(&to, Some("Acme"), "31 Dec 2026", "https://x/settings");
+        assert_eq!(msg.subject, "Acme's data export is ready");
+        assert!(msg.text_body.contains("until 31 Dec 2026"));
+        let msg = export_ready(&to, None, "31 Dec 2026", "https://x/account");
+        assert_eq!(msg.subject, "Your Kivanta data export is ready");
+        let msg = account_closed(&to, "https://x/contact");
+        assert_eq!(msg.to, "ann@example.com");
+        assert!(msg.text_body.contains("sign up again"));
     }
 
     #[test]

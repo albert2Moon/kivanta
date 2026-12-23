@@ -8,14 +8,23 @@ import { getOptionalSession, homePathFor } from "@/lib/api/server";
 
 export const metadata: Metadata = { title: "Sign in" };
 
-export default async function LoginPage() {
+export default async function LoginPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ closed?: string }>;
+}) {
+  const { closed } = await searchParams;
   // Already signed in: no need to fill in the form again.
   const session = await getOptionalSession();
   if (session) redirect(homePathFor(session));
   return (
     <AuthCard
       title="Sign in"
-      description="Welcome back to Kivanta."
+      description={
+        closed
+          ? "Your account is closed and you've been signed out. We've emailed you a confirmation."
+          : "Welcome back to Kivanta."
+      }
       footer={{ text: "New to Kivanta?", href: "/auth/register", label: "Create an account" }}
     >
       <Suspense>

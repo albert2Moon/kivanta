@@ -11594,3 +11594,152 @@ async fn people_choose_which_routine_emails_they_get(pool: PgPool) {
         json!([{ "category": "work_assignments", "email": true }])
     );
 }
+
+/// GET returning raw bytes (for downloads).
+async fn download(app: &Router, uri: &str, token: &str) -> (StatusCode, Vec<u8>) {
+    let req = Request::builder()
+        .method(Method::GET)
+        .uri(uri)
+        .header("authorization", format!("Bearer {token}"))
+        .body(Body::empty())
+        .expect("request");
+    let res = app.clone().oneshot(req).await.expect("response");
+    let status = res.status();
+    let bytes = res.into_body().collect().await.expect("body").to_bytes();
+    (status, bytes.to_vec())
+}
+
+fn zip_names(bytes: Vec<u8>) -> Vec<String> {
+    let archive = zip::ZipArchive::new(std::io::Cursor::new(bytes)).expect("zip");
+    let mut names: Vec<String> = archive.file_names().map(str::to_owned).collect();
+    names.sort();
+    names
+}
+
+#[sqlx::test(migrator = "kivanta_database::MIGRATOR")]
+async fn people_export_their_data_and_close_accounts(pool: PgPool) {
+    let app = app(pool.clone());
+    let (owner, org) = business(&app, "closer@example.com", "Closing Shop").await;
+
+    // A personal export: one at a time, built by the worker, downloadable.
+    let (status, body) = call(&app, Method::POST, "/v1/me/exports", Some(&owner), None).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let id = body["data"]["id"].as_str().expect("id").to_owned();
+    let (status, _) = call(&app, Method::POST, "/v1/me/exports", Some(&owner), None).await;
+    assert_eq!(status, StatusCode::CONFLICT, "one export at a time");
+    let ready = kivanta_payments::exports::build(&pool, id.parse().expect("id"))
+        .await
+        .expect("build")
+        .expect("email");
+    assert_eq!(ready.email, "closer@example.com");
+    let (_, body) = call(&app, Method::GET, "/v1/me/exports", Some(&owner), None).await;
+    assert_eq!(body["data"][0]["status"], "ready");
+    let (status, bytes) = download(&app, &format!("/v1/me/exports/{id}/download"), &owner).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        zip_names(bytes),
+        ["README.txt", "account.json", "activity.csv", "sessions.csv"]
+    );
+
+    // An organisation export, owners only.
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        &format!("/v1/organizations/{org}/exports"),
+        Some(&owner),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let org_export = body["data"]["id"].as_str().expect("id").to_owned();
+    kivanta_payments::exports::build(&pool, org_export.parse().expect("id"))
+        .await
+        .expect("build");
+    let (status, bytes) = download(
+        &app,
+        &format!("/v1/organizations/{org}/exports/{org_export}/download"),
+        &owner,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(zip_names(bytes).contains(&"payments.csv".to_owned()));
+    let (status, _) = download(
+        &app,
+        &format!("/v1/me/exports/{org_export}/download"),
+        &owner,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "not a personal export");
+
+    // The only owner can't close their account while the shop is open.
+    let close_me = json!({ "password": "correct horse battery staple" });
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        "/v1/me/close",
+        Some(&owner),
+        Some(close_me.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert!(
+        body["error"]["message"]
+            .as_str()
+            .expect("msg")
+            .contains("only owner of Closing Shop")
+    );
+
+    // Closing the shop: nothing blocks it; the name must be typed.
+    let close_url = format!("/v1/organizations/{org}/close");
+    let (_, body) = call(&app, Method::GET, &close_url, Some(&owner), None).await;
+    assert_eq!(body["data"]["blockers"], json!([]));
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &close_url,
+        Some(&owner),
+        Some(json!({ "password": "correct horse battery staple", "confirm_name": "Wrong" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        &close_url,
+        Some(&owner),
+        Some(json!({ "password": "correct horse battery staple", "confirm_name": "closing shop" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    let (status, _) = call(
+        &app,
+        Method::GET,
+        &format!("/v1/organizations/{org}"),
+        Some(&owner),
+        None,
+    )
+    .await;
+    assert_ne!(status, StatusCode::OK, "a closed organisation is locked");
+
+    // Now the account closes: signed out, anonymised, email free again.
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        "/v1/me/close",
+        Some(&owner),
+        Some(close_me),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    let (status, _) = call(&app, Method::GET, "/v1/me", Some(&owner), None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let (name, closed): (String, bool) = sqlx::query_as(
+        "SELECT full_name, closed_at IS NOT NULL FROM users WHERE email LIKE 'closed-%'",
+    )
+    .fetch_one(&pool)
+    .await
+    .expect("user");
+    assert_eq!((name.as_str(), closed), ("Closed account", true));
+    assert_eq!(outbox_count(&pool, "identity.account.closed").await, 1);
+    register(&app, "closer@example.com").await;
+}

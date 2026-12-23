@@ -30,3 +30,4 @@ serde.workspace = true
 sqlx.workspace = true
 thiserror.workspace = true
 utoipa.workspace = true
+zip = { version = "2.4.2", default-features = false, features = ["deflate"] }

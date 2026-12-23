@@ -289,7 +289,7 @@ async fn replace_recovery_codes(
 
 /// Checks an authenticator code (or a recovery code) for a user with
 /// two-factor on. Codes are single use.
-async fn check(
+pub(crate) async fn check(
     conn: &mut sqlx::PgConnection,
     key: &SecretsKey,
     user_id: Uuid,

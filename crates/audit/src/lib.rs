@@ -39,6 +39,12 @@ pub mod actions {
     pub const USER_EMAIL_CHANGE_REQUESTED: &str = "user.email_change_requested";
     pub const USER_EMAIL_CHANGE_CANCELLED: &str = "user.email_change_cancelled";
     pub const USER_EMAIL_CHANGED: &str = "user.email_changed";
+    pub const USER_EXPORT_REQUESTED: &str = "user.export_requested";
+    pub const USER_EXPORT_DOWNLOADED: &str = "user.export_downloaded";
+    pub const USER_CLOSED: &str = "user.closed";
+    pub const ORGANIZATION_EXPORT_REQUESTED: &str = "organization.export_requested";
+    pub const ORGANIZATION_EXPORT_DOWNLOADED: &str = "organization.export_downloaded";
+    pub const ORGANIZATION_CLOSED: &str = "organization.closed";
     pub const USER_PROFILE_UPDATED: &str = "user.profile_updated";
     pub const USER_SESSION_REVOKED: &str = "user.session_revoked";
     pub const ORGANIZATION_CREATED: &str = "organization.created";

@@ -107,6 +107,18 @@ impl Registry {
             }),
         );
         handlers.insert(
+            topics::EXPORT_REQUESTED,
+            Arc::new(BuildExport {
+                mailer: mailer.clone(),
+            }),
+        );
+        handlers.insert(
+            topics::ACCOUNT_CLOSED,
+            Arc::new(SendAccountClosed {
+                mailer: mailer.clone(),
+            }),
+        );
+        handlers.insert(
             topics::PAYOUT_FINISHED,
             Arc::new(SendPayoutFinished {
                 mailer: mailer.clone(),
@@ -437,6 +449,79 @@ impl Handler for SendBillingReminder {
             self.mailer.sender.send_email(&message).await?;
         }
         tracing::info!(recipients = details.recipients.len(), kind = %kind, "billing reminder emailed");
+        Ok(())
+    }
+}
+
+/// Builds a data export ZIP, then emails the person who asked for it.
+struct BuildExport {
+    mailer: Arc<Mailer>,
+}
+
+#[async_trait]
+impl Handler for BuildExport {
+    async fn handle(&self, event: &ClaimedEvent) -> anyhow::Result<()> {
+        let Some(r) =
+            kivanta_payments::exports::build(&self.mailer.pool, event.aggregate_id).await?
+        else {
+            return Ok(());
+        };
+        let link = match (&r.organization_kind, r.scope) {
+            (Some(kind), kivanta_payments::exports::ExportScope::Organization) => format!(
+                "{}/dashboard/{}/settings#data",
+                self.mailer.base_url,
+                if kind == "business" {
+                    "business"
+                } else {
+                    "developer"
+                }
+            ),
+            _ => format!("{}/account#data", self.mailer.base_url),
+        };
+        let until = (r.expires_at + chrono::Duration::hours(3))
+            .format("%-d %b %Y")
+            .to_string();
+        let message = emails::export_ready(
+            &Recipient {
+                email: &r.email,
+                name: &r.full_name,
+            },
+            r.organization_name.as_deref(),
+            &until,
+            &link,
+        );
+        self.mailer.sender.send_email(&message).await?;
+        tracing::info!(scope = %r.scope.as_str(), "data export ready and emailed");
+        Ok(())
+    }
+}
+
+/// Confirms an account closure to the old address.
+struct SendAccountClosed {
+    mailer: Arc<Mailer>,
+}
+
+#[async_trait]
+impl Handler for SendAccountClosed {
+    async fn handle(&self, event: &ClaimedEvent) -> anyhow::Result<()> {
+        let field = |key: &str| {
+            event
+                .payload
+                .get(key)
+                .and_then(|v| v.as_str())
+                .map(str::to_owned)
+                .with_context(|| format!("payload.{key} missing"))
+        };
+        let (email, name) = (field("email")?, field("full_name")?);
+        let message = emails::account_closed(
+            &Recipient {
+                email: &email,
+                name: &name,
+            },
+            &format!("{}/contact", self.mailer.base_url),
+        );
+        self.mailer.sender.send_email(&message).await?;
+        tracing::info!("account closure emailed");
         Ok(())
     }
 }

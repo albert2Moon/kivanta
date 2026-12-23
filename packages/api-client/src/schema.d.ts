@@ -1485,6 +1485,27 @@ export interface paths {
         patch: operations["me_update_profile"];
         trace?: never;
     };
+    "/v1/me/close": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Close your account: you're signed out everywhere and your name, email and
+         *     phone are removed. Refused while you're the only owner of an open
+         *     organisation.
+         */
+        post: operations["me_close_account"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/me/email-change": {
         parameters: {
             query?: never;
@@ -1503,6 +1524,44 @@ export interface paths {
         post: operations["me_request_email_change"];
         /** Cancel your pending email change. */
         delete: operations["me_cancel_email_change"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/exports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Your recent data exports (newest first). */
+        get: operations["me_exports"];
+        put?: never;
+        /**
+         * Ask for a ZIP of your own data. You're emailed when it's ready; it can be
+         *     downloaded for 7 days.
+         */
+        post: operations["me_request_export"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/exports/{export_id}/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Download one of your ready exports. */
+        get: operations["me_download_export"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -1987,6 +2046,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/organizations/{organization_id}/close": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What still stops the organisation from closing (owners only). */
+        get: operations["organizations_closure_check"];
+        put?: never;
+        /**
+         * Close the organisation (owners only). Records are kept; the dashboard,
+         *     payment links and API keys stop working.
+         */
+        post: operations["organizations_close"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/organizations/{organization_id}/credits": {
         parameters: {
             query?: never;
@@ -2048,6 +2128,44 @@ export interface paths {
             cookie?: never;
         };
         get: operations["credits_history"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/organizations/{organization_id}/exports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The organisation's recent data exports (owners only). */
+        get: operations["organizations_exports"];
+        put?: never;
+        /**
+         * Ask for a ZIP of the organisation's data (owners only): payments, refunds,
+         *     payouts, invoices, members, projects and the audit log.
+         */
+        post: operations["organizations_request_export"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/organizations/{organization_id}/exports/{export_id}/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Download a ready organisation export (owners only). */
+        get: operations["organizations_download_export"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3629,6 +3747,20 @@ export interface components {
         ChoosePlanInput: {
             plan: string;
         };
+        CloseAccountInput: {
+            /** @description Required when two-factor sign-in is on: an authenticator or recovery code. */
+            code?: string | null;
+            password: string;
+        };
+        CloseOrganizationInput: {
+            /** @description The organisation's name, typed to confirm. */
+            confirm_name: string;
+            password: string;
+        };
+        /** @description What still stops an organisation from closing; empty when it can close. */
+        ClosureCheck: {
+            blockers: string[];
+        };
         /** @description The result of asking the provider whether the credentials work. */
         ConnectionCheck: {
             message: string;
@@ -4077,6 +4209,25 @@ export interface components {
             /** Format: int64 */
             succeeded_count: number;
         };
+        DataExport: {
+            /** Format: date-time */
+            created_at: string;
+            /**
+             * Format: date-time
+             * @description When the file is deleted.
+             */
+            expires_at?: string | null;
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            organization_id?: string | null;
+            /** Format: date-time */
+            ready_at?: string | null;
+            scope: components["schemas"]["ExportScope"];
+            /** Format: int64 */
+            size_bytes?: number | null;
+            status: components["schemas"]["ExportStatus"];
+        };
         /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
         Data_AcceptedInvitation: {
             data: {
@@ -4281,6 +4432,13 @@ export interface components {
             };
         };
         /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
+        Data_ClosureCheck: {
+            /** @description What still stops an organisation from closing; empty when it can close. */
+            data: {
+                blockers: string[];
+            };
+        };
+        /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
         Data_ConnectionCheck: {
             /** @description The result of asking the provider whether the credentials work. */
             data: {
@@ -4422,6 +4580,28 @@ export interface components {
                 days: components["schemas"]["DailyTotal"][];
                 /** @description Test (sandbox) until the business is verified. */
                 environment: components["schemas"]["Environment"];
+            };
+        };
+        /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
+        Data_DataExport: {
+            data: {
+                /** Format: date-time */
+                created_at: string;
+                /**
+                 * Format: date-time
+                 * @description When the file is deleted.
+                 */
+                expires_at?: string | null;
+                /** Format: uuid */
+                id: string;
+                /** Format: uuid */
+                organization_id?: string | null;
+                /** Format: date-time */
+                ready_at?: string | null;
+                scope: components["schemas"]["ExportScope"];
+                /** Format: int64 */
+                size_bytes?: number | null;
+                status: components["schemas"]["ExportStatus"];
             };
         };
         /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
@@ -5577,6 +5757,28 @@ export interface components {
             }[];
         };
         /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
+        Data_Vec_DataExport: {
+            data: {
+                /** Format: date-time */
+                created_at: string;
+                /**
+                 * Format: date-time
+                 * @description When the file is deleted.
+                 */
+                expires_at?: string | null;
+                /** Format: uuid */
+                id: string;
+                /** Format: uuid */
+                organization_id?: string | null;
+                /** Format: date-time */
+                ready_at?: string | null;
+                scope: components["schemas"]["ExportScope"];
+                /** Format: int64 */
+                size_bytes?: number | null;
+                status: components["schemas"]["ExportStatus"];
+            }[];
+        };
+        /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
         Data_Vec_DeadEvent: {
             data: {
                 /** Format: uuid */
@@ -6387,6 +6589,10 @@ export interface components {
             message: string;
             plan_limit?: null | components["schemas"]["PlanLimitError"];
         };
+        /** @enum {string} */
+        ExportScope: "personal" | "organization";
+        /** @enum {string} */
+        ExportStatus: "pending" | "ready" | "failed" | "expired";
         FailedDelivery: {
             /** Format: int32 */
             attempts: number;
@@ -11557,6 +11763,59 @@ export interface operations {
             };
         };
     };
+    me_close_account: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CloseAccountInput"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     me_email_change: {
         parameters: {
             query?: never;
@@ -11652,6 +11911,97 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    me_exports: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_Vec_DataExport"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    me_request_export: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_DataExport"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    me_download_export: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                export_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/zip": number[];
                 };
             };
             404: {
@@ -12756,6 +13106,90 @@ export interface operations {
             };
         };
     };
+    organizations_closure_check: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organization_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_ClosureCheck"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    organizations_close: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organization_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CloseOrganizationInput"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     credits_overview: {
         parameters: {
             query?: never;
@@ -12903,6 +13337,110 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Data_Vec_CreditTransaction"];
+                };
+            };
+        };
+    };
+    organizations_exports: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organization_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_Vec_DataExport"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    organizations_request_export: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organization_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_DataExport"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    organizations_download_export: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organization_id: string;
+                export_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/zip": number[];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
         };

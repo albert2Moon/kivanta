@@ -9,6 +9,7 @@ import {
   TwoFactorCard,
 } from "@/features/account/account-forms";
 import { EmailPreferencesCard } from "@/features/account/email-preferences-card";
+import { CloseAccountCard, ExportsCard } from "@/features/data/data-cards";
 
 /**
  * The signed-in person's own account (not the organisation's settings).
@@ -29,6 +30,10 @@ export function AccountView({ user, mfaRequired }: { user: User; mfaRequired: bo
           <TwoFactorCard required={mfaRequired} />
           <ChangePasswordForm />
           <SessionsCard />
+        </section>
+        <section id="data" className="grid scroll-mt-20 gap-6">
+          <ExportsCard />
+          <CloseAccountCard mfaEnabled={user.mfa_enabled} />
         </section>
       </div>
     </>

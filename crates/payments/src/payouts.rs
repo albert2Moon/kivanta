@@ -152,7 +152,7 @@ pub fn network_name(provider: ProviderId) -> &'static str {
 }
 
 /// `UGX 10,000`.
-fn ugx(amount: i64) -> String {
+pub(crate) fn ugx(amount: i64) -> String {
     let digits = amount.abs().to_string();
     let mut out = String::new();
     for (i, c) in digits.chars().enumerate() {

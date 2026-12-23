@@ -6,6 +6,7 @@ pub mod casework;
 pub mod contact;
 pub mod control;
 pub mod credentials;
+pub mod data;
 pub mod health;
 pub mod invitations;
 pub mod me;

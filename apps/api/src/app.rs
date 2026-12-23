@@ -24,9 +24,9 @@ use crate::{
     error::ApiError,
     openapi,
     routes::{
-        admin, auth, billing, business_payments, casework, contact, control, credentials, health,
-        invitations, me, notifications, onboarding, organizations, payments, payouts, projects,
-        verification,
+        admin, auth, billing, business_payments, casework, contact, control, credentials, data,
+        health, invitations, me, notifications, onboarding, organizations, payments, payouts,
+        projects, verification,
     },
     state::AppState,
 };
@@ -78,6 +78,27 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/me/notifications",
             get(me::notifications).put(me::set_notification),
+        )
+        .route(
+            "/me/exports",
+            get(data::my_exports).post(data::request_my_export),
+        )
+        .route(
+            "/me/exports/{export_id}/download",
+            get(data::download_my_export),
+        )
+        .route("/me/close", post(data::close_my_account))
+        .route(
+            "/organizations/{organization_id}/exports",
+            get(data::org_exports).post(data::request_org_export),
+        )
+        .route(
+            "/organizations/{organization_id}/exports/{export_id}/download",
+            get(data::download_org_export),
+        )
+        .route(
+            "/organizations/{organization_id}/close",
+            get(data::org_closure_check).post(data::close_org),
         )
         .route("/me/sessions", get(me::sessions))
         .route(

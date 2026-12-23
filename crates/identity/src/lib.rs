@@ -7,6 +7,7 @@
 //!   response timing does not reveal which emails are registered.
 
 pub mod account;
+pub mod closure;
 pub mod email_change;
 pub mod mfa;
 pub mod notification_prefs;
