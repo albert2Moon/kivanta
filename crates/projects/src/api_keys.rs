@@ -124,7 +124,13 @@ pub async fn create(
             aggregate_type: "api_credential",
             aggregate_id: key.id,
             organization_id: Some(access.organization_id),
-            payload: json!({ "project_id": project_id, "environment": key.environment }),
+            payload: json!({
+                "project_id": project_id,
+                "environment": key.environment,
+                "by_user_id": access.user_id,
+                "ip_address": ctx.ip_address,
+                "user_agent": ctx.user_agent.as_deref().map(|ua| ua.chars().take(300).collect::<String>()),
+            }),
         },
     )
     .await?;
@@ -133,6 +139,52 @@ pub async fn create(
         api_key: key,
         secret,
     })
+}
+
+/// Everything the "new API key" security email needs.
+#[derive(Debug, Clone)]
+pub struct CreatedEmail {
+    pub organization_name: String,
+    pub project_name: String,
+    pub key_name: String,
+    pub key_prefix: String,
+    pub environment: Environment,
+    /// Active members who can manage API keys: `(email, full name)`.
+    pub recipients: Vec<(String, String)>,
+}
+
+pub async fn created_email(pool: &PgPool, id: Uuid) -> Result<Option<CreatedEmail>> {
+    let row: Option<(Uuid, String, String, String, String, Environment)> = sqlx::query_as(
+        "SELECT o.id, o.name, p.name, k.name, k.key_prefix, k.environment
+           FROM api_credentials k JOIN projects p ON p.id = k.project_id
+           JOIN organizations o ON o.id = k.organization_id
+          WHERE k.id = $1 AND k.revoked_at IS NULL",
+    )
+    .bind(id)
+    .fetch_optional(pool)
+    .await?;
+    let Some((org_id, organization_name, project_name, key_name, key_prefix, environment)) = row
+    else {
+        return Ok(None);
+    };
+    let recipients = sqlx::query_as(
+        "SELECT DISTINCT u.email, u.full_name FROM organization_members m
+           JOIN users u ON u.id = m.user_id
+           JOIN role_permissions rp ON rp.role_id = m.role_id
+          WHERE m.organization_id = $1 AND m.status = 'active' AND u.status = 'active'
+            AND rp.permission_key = 'api_keys.manage'",
+    )
+    .bind(org_id)
+    .fetch_all(pool)
+    .await?;
+    Ok(Some(CreatedEmail {
+        organization_name,
+        project_name,
+        key_name,
+        key_prefix,
+        environment,
+        recipients,
+    }))
 }
 
 pub async fn list(

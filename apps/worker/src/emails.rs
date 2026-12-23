@@ -349,6 +349,52 @@ pub fn payout_number_changed(
     }
 }
 
+pub struct ApiKeyCreated<'a> {
+    pub key_name: &'a str,
+    /// Non-secret start of the key, e.g. `kv_live_AbCdEfGh`.
+    pub key_prefix: &'a str,
+    pub live: bool,
+    /// "Project (Organisation)".
+    pub project: &'a str,
+    /// Who created it and from where, e.g. "Ann Owner from Chrome on Android
+    /// (IP address 102.85.1.7)".
+    pub by: &'a str,
+    /// Kampala time.
+    pub when: &'a str,
+}
+
+/// To everyone who can manage API keys: a key was created.
+pub fn api_key_created(to: &Recipient<'_>, k: &ApiKeyCreated<'_>, link: &str) -> EmailMessage {
+    let first = first_name(to.name);
+    let mode = if k.live { "live" } else { "sandbox" };
+    let body = format!(
+        "A new {mode} API key, \"{}\" ({}…), was created for {} by {} on {}.{}",
+        k.key_name,
+        k.key_prefix,
+        k.project,
+        k.by,
+        k.when,
+        if k.live {
+            " Live keys can take real payments and send payouts."
+        } else {
+            ""
+        }
+    );
+    let footer = "If nobody on your team created this key, revoke it from the API keys page straight away and change your password.";
+    EmailMessage {
+        to: to.email.to_owned(),
+        subject: format!("New {mode} API key for {}", k.project),
+        text_body: format!("Hi {first},\n\n{body}\n\n{link}\n\n{footer}\n"),
+        html_body: Some(layout(
+            &format!("Hi {},", escape(first)),
+            &escape(&body),
+            "Review API keys",
+            link,
+            footer,
+        )),
+    }
+}
+
 pub struct PayoutFinished<'a> {
     pub payee: &'a str,
     pub paid: bool,
@@ -877,6 +923,28 @@ mod tests {
         let msg = payout_number_changed(&to, &c, "https://x/balance");
         assert_eq!(msg.subject, "New payout number in effect for Acme");
         assert!(msg.text_body.contains("now go to 256*******456"));
+    }
+
+    #[test]
+    fn api_key_emails_name_the_key_and_who_made_it() {
+        let to = Recipient {
+            email: "ann@example.com",
+            name: "Ann Owner",
+        };
+        let k = ApiKeyCreated {
+            key_name: "Checkout server",
+            key_prefix: "kv_live_AbCdEfGh",
+            live: true,
+            project: "Shop app (Acme)",
+            by: "Bob Dev from Chrome on Linux (IP address 102.85.1.7)",
+            when: "24 Dec 2026, 10:00 EAT",
+        };
+        let msg = api_key_created(&to, &k, "https://x/keys");
+        assert_eq!(msg.subject, "New live API key for Shop app (Acme)");
+        assert!(msg.text_body.contains("kv_live_AbCdEfGh"));
+        assert!(msg.text_body.contains("by Bob Dev from Chrome on Linux"));
+        assert!(msg.text_body.contains("real payments"));
+        assert!(msg.text_body.contains("https://x/keys"));
     }
 
     #[test]

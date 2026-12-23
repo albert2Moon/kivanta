@@ -101,6 +101,12 @@ impl Registry {
             }),
         );
         handlers.insert(
+            topics::API_KEY_CREATED,
+            Arc::new(SendApiKeyCreated {
+                mailer: mailer.clone(),
+            }),
+        );
+        handlers.insert(
             topics::PAYOUT_FINISHED,
             Arc::new(SendPayoutFinished {
                 mailer: mailer.clone(),
@@ -431,6 +437,60 @@ impl Handler for SendBillingReminder {
             self.mailer.sender.send_email(&message).await?;
         }
         tracing::info!(recipients = details.recipients.len(), kind = %kind, "billing reminder emailed");
+        Ok(())
+    }
+}
+
+/// Tells everyone who can manage API keys that a key was created.
+struct SendApiKeyCreated {
+    mailer: Arc<Mailer>,
+}
+
+#[async_trait]
+impl Handler for SendApiKeyCreated {
+    async fn handle(&self, event: &ClaimedEvent) -> anyhow::Result<()> {
+        let p = &event.payload;
+        let Some(d) =
+            kivanta_projects::api_keys::created_email(&self.mailer.pool, event.aggregate_id)
+                .await?
+        else {
+            return Ok(());
+        };
+        let actor = match p
+            .get("by_user_id")
+            .and_then(|v| v.as_str())
+            .and_then(|v| v.parse::<Uuid>().ok())
+        {
+            Some(id) => kivanta_identity::users::find_by_id(&self.mailer.pool, id).await?,
+            None => None,
+        };
+        let device = emails::device_label(p.get("user_agent").and_then(|v| v.as_str()));
+        let who = actor.map_or_else(|| "a team member".to_owned(), |u| u.full_name);
+        let by = match p.get("ip_address").and_then(|v| v.as_str()) {
+            Some(ip) => format!("{who} from {device} (IP address {ip})"),
+            None => format!("{who} from {device}"),
+        };
+        let eat = chrono::FixedOffset::east_opt(3 * 3600).context("offset")?;
+        let when = event
+            .created_at
+            .with_timezone(&eat)
+            .format("%-d %b %Y, %H:%M EAT")
+            .to_string();
+        let project = format!("{} ({})", d.project_name, d.organization_name);
+        let key = emails::ApiKeyCreated {
+            key_name: &d.key_name,
+            key_prefix: &d.key_prefix,
+            live: d.environment == kivanta_projects::Environment::Live,
+            project: &project,
+            by: &by,
+            when: &when,
+        };
+        let link = format!("{}/dashboard/developer/api-keys", self.mailer.base_url);
+        for (email, name) in &d.recipients {
+            let message = emails::api_key_created(&Recipient { email, name }, &key, &link);
+            self.mailer.sender.send_email(&message).await?;
+        }
+        tracing::info!(recipients = d.recipients.len(), "api key creation emailed");
         Ok(())
     }
 }

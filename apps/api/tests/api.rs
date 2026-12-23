@@ -508,6 +508,22 @@ async fn api_key_lifecycle(pool: PgPool) {
         .as_str()
         .expect("id")
         .to_owned();
+
+    // Everyone who can manage keys is emailed, naming the key.
+    let email = kivanta_projects::api_keys::created_email(&pool, key_id.parse().expect("id"))
+        .await
+        .expect("email")
+        .expect("key");
+    assert_eq!(email.key_name, "Server");
+    assert_eq!(email.recipients.len(), 1);
+    assert_eq!(email.recipients[0].0, "keys@example.com");
+    let by: Option<String> = sqlx::query_scalar(
+        "SELECT payload->>'by_user_id' FROM outbox_events WHERE topic = 'projects.api_key.created'",
+    )
+    .fetch_one(&pool)
+    .await
+    .expect("event");
+    assert!(by.is_some());
     assert!(secret.starts_with("kv_test_"));
     assert_eq!(body["data"]["api_key"]["key_prefix"], &secret[..16]);
 
