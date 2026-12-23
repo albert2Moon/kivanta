@@ -25,6 +25,9 @@ pub mod topics {
     pub const PASSWORD_RESET_REQUESTED: &str = "identity.password_reset.requested";
     /// Send the two confirmation emails for an email change. Payload: `{ "email_change_id": … }`.
     pub const EMAIL_CHANGE_REQUESTED: &str = "identity.email_change.requested";
+    /// A security alert email to a user (new-device sign-in, password change).
+    /// Payload: `{ "user_id", "kind", "at", "ip_address", "user_agent" }`.
+    pub const SECURITY_ALERT: &str = "identity.security_alert";
     pub const ORGANIZATION_CREATED: &str = "organizations.organization.created";
     pub const API_KEY_CREATED: &str = "projects.api_key.created";
     /// Send (or resend) an invitation email. Payload: `{ "invitation_id": … }`.

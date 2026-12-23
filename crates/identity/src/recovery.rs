@@ -137,6 +137,13 @@ pub async fn confirm_password_reset(
         .bind(user_id)
         .execute(&mut *tx)
         .await?;
+    crate::security_alerts::password_changed(
+        &mut tx,
+        user_id,
+        crate::security_alerts::PASSWORD_RESET,
+        ctx,
+    )
+    .await?;
     kivanta_audit::record(
         &mut *tx,
         &AuditEvent::by_user(user_id, actions::USER_PASSWORD_RESET)

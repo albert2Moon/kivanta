@@ -113,6 +113,13 @@ pub async fn change_password(
         .execute(&mut *tx)
         .await?;
     let signed_out = revoke_others_in(&mut tx, user_id, keep_session).await?;
+    crate::security_alerts::password_changed(
+        &mut tx,
+        user_id,
+        crate::security_alerts::PASSWORD_CHANGED,
+        ctx,
+    )
+    .await?;
     kivanta_audit::record(
         &mut *tx,
         &AuditEvent::by_user(user_id, actions::USER_PASSWORD_CHANGED)

@@ -113,6 +113,7 @@ pub async fn login(
     }
     let (token, session) =
         sessions::create(&state.db, &user, state.config.session_ttl, &ctx).await?;
+    kivanta_identity::security_alerts::sign_in(&state.db, user.id, session.id, &ctx).await?;
     Ok(Data::new(LoginResponse::Session(AuthSession {
         token,
         expires_at: session.expires_at,
@@ -143,6 +144,7 @@ pub async fn login_mfa(
     let user = mfa::finish_login(&state.db, &state.secrets, &input, &ctx).await?;
     let (token, session) =
         sessions::create(&state.db, &user, state.config.session_ttl, &ctx).await?;
+    kivanta_identity::security_alerts::sign_in(&state.db, user.id, session.id, &ctx).await?;
     Ok(Data::new(AuthSession {
         token,
         expires_at: session.expires_at,

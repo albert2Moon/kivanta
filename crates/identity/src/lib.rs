@@ -11,6 +11,7 @@ pub mod email_change;
 pub mod mfa;
 pub mod password;
 pub mod recovery;
+pub mod security_alerts;
 pub mod sessions;
 pub mod token;
 pub mod user_tokens;

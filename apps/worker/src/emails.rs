@@ -385,6 +385,112 @@ pub fn payout_finished(to: &Recipient<'_>, c: &PayoutFinished<'_>, link: &str) -
     }
 }
 
+/// A readable device from a browser's user agent, e.g. "Chrome on Android".
+pub fn device_label(user_agent: Option<&str>) -> String {
+    let Some(ua) = user_agent else {
+        return "an unknown device".into();
+    };
+    let browser = if ua.contains("Edg/") {
+        Some("Edge")
+    } else if ua.contains("OPR/") {
+        Some("Opera")
+    } else if ua.contains("Chrome/") {
+        Some("Chrome")
+    } else if ua.contains("Firefox/") {
+        Some("Firefox")
+    } else if ua.contains("Safari/") {
+        Some("Safari")
+    } else {
+        None
+    };
+    let os = if ua.contains("Android") {
+        Some("Android")
+    } else if ua.contains("iPhone") || ua.contains("iPad") {
+        Some("iOS")
+    } else if ua.contains("Windows") {
+        Some("Windows")
+    } else if ua.contains("Mac OS X") {
+        Some("macOS")
+    } else if ua.contains("Linux") {
+        Some("Linux")
+    } else {
+        None
+    };
+    match (browser, os) {
+        (Some(b), Some(o)) => format!("{b} on {o}"),
+        (Some(x), None) | (None, Some(x)) => x.to_owned(),
+        (None, None) => "an unknown device".into(),
+    }
+}
+
+pub struct SecurityAlert<'a> {
+    /// `new_sign_in`, `password_changed` or `password_reset`.
+    pub kind: &'a str,
+    /// Kampala time, e.g. "23 Dec 2026, 22:41 EAT".
+    pub when: &'a str,
+    pub device: &'a str,
+    pub ip_address: Option<&'a str>,
+}
+
+/// "New sign-in" and "password changed" emails. `account` is the Account
+/// page (sessions, password); `reset` starts a password reset.
+pub fn security_alert(
+    to: &Recipient<'_>,
+    a: &SecurityAlert<'_>,
+    account: &str,
+    reset: &str,
+) -> EmailMessage {
+    let first = first_name(to.name);
+    let place = match a.ip_address {
+        Some(ip) => format!("{} (IP address {ip})", a.device),
+        None => a.device.to_owned(),
+    };
+    let (subject, body, action, link, wasnt_me) = match a.kind {
+        "new_sign_in" => (
+            "New sign-in to your Kivanta account".to_owned(),
+            format!(
+                "Your Kivanta account was signed in to from {place} on {}.",
+                a.when
+            ),
+            "Review your sessions",
+            account,
+            format!(
+                "If this was you, you don't need to do anything. If it wasn't, change your password now and sign that session out from your Account page: {account}"
+            ),
+        ),
+        _ => (
+            "Your Kivanta password was changed".to_owned(),
+            format!(
+                "The password for your Kivanta account was {} from {place} on {}. Your other sessions were signed out.",
+                if a.kind == "password_reset" {
+                    "reset with an email link"
+                } else {
+                    "changed"
+                },
+                a.when
+            ),
+            "Open your account",
+            account,
+            format!(
+                "If you didn't do this, reset your password straight away ({reset}) and contact Kivanta support."
+            ),
+        ),
+    };
+    let footer = "We send this email for your account's security; you can't turn it off.";
+    EmailMessage {
+        to: to.email.to_owned(),
+        subject,
+        text_body: format!("Hi {first},\n\n{body}\n\n{wasnt_me}\n\n{link}\n\n{footer}\n"),
+        html_body: Some(layout(
+            &format!("Hi {},", escape(first)),
+            &format!("{}<br><br>{}", escape(&body), escape(&wasnt_me)),
+            action,
+            link,
+            footer,
+        )),
+    }
+}
+
 /// To the current address: confirm or cancel a change of sign-in email.
 pub fn email_change_old(
     to: &Recipient<'_>,
@@ -609,6 +715,39 @@ mod tests {
         assert_eq!(msg.subject, "We couldn't verify Shop yet");
         assert!(msg.text_body.contains("TIN <expired>"));
         assert!(msg.html_body.expect("html").contains("TIN &lt;expired&gt;"));
+    }
+
+    #[test]
+    fn security_alerts_name_the_device_and_what_to_do() {
+        let to = Recipient {
+            email: "ann@example.com",
+            name: "Ann Owner",
+        };
+        let ua =
+            "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36";
+        assert_eq!(device_label(Some(ua)), "Chrome on Android");
+        assert_eq!(device_label(None), "an unknown device");
+        let alert = SecurityAlert {
+            kind: "new_sign_in",
+            when: "23 Dec 2026, 22:41 EAT",
+            device: "Chrome on Android",
+            ip_address: Some("102.85.1.7"),
+        };
+        let msg = security_alert(&to, &alert, "https://x/account", "https://x/reset");
+        assert_eq!(msg.subject, "New sign-in to your Kivanta account");
+        assert!(
+            msg.text_body
+                .contains("Chrome on Android (IP address 102.85.1.7)")
+        );
+        assert!(msg.text_body.contains("23 Dec 2026, 22:41 EAT"));
+        let reset = SecurityAlert {
+            kind: "password_reset",
+            ..alert
+        };
+        let msg = security_alert(&to, &reset, "https://x/account", "https://x/reset");
+        assert_eq!(msg.subject, "Your Kivanta password was changed");
+        assert!(msg.text_body.contains("reset with an email link"));
+        assert!(msg.text_body.contains("https://x/reset"));
     }
 
     #[test]

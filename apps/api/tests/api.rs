@@ -10948,3 +10948,76 @@ async fn email_change_needs_both_addresses(pool: PgPool) {
     .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
+
+#[sqlx::test(migrator = "kivanta_database::MIGRATOR")]
+async fn security_alerts_for_new_devices_and_password_changes(pool: PgPool) {
+    let app = app(pool.clone());
+    let login_from = |ua: &'static str| {
+        let app = app.clone();
+        async move {
+            let req = Request::builder()
+                .method(Method::POST)
+                .uri("/v1/auth/login")
+                .header("content-type", "application/json")
+                .header("user-agent", ua)
+                .body(Body::from(
+                    json!({ "email": "me@example.com", "password": "correct horse battery staple" })
+                        .to_string(),
+                ))
+                .expect("request");
+            let res = app.oneshot(req).await.expect("response");
+            assert_eq!(res.status(), StatusCode::OK);
+            let bytes = res.into_body().collect().await.expect("body").to_bytes();
+            let body: Value = serde_json::from_slice(&bytes).expect("json");
+            body["data"]["token"].as_str().expect("token").to_owned()
+        }
+    };
+    let alerts = |pool: PgPool, kind: &'static str| async move {
+        sqlx::query_scalar::<_, i64>(
+            "SELECT COUNT(*) FROM outbox_events
+              WHERE topic = 'identity.security_alert' AND payload->>'kind' = $1",
+        )
+        .bind(kind)
+        .fetch_one(&pool)
+        .await
+        .expect("count")
+    };
+    register(&app, "me@example.com").await;
+    assert_eq!(
+        alerts(pool.clone(), "new_sign_in").await,
+        0,
+        "registering isn't a sign-in alert"
+    );
+
+    let phone = "Mozilla/5.0 (Linux; Android 14) Chrome/131.0 Mobile Safari/537.36";
+    let token = login_from(phone).await;
+    assert_eq!(alerts(pool.clone(), "new_sign_in").await, 1, "new device");
+    login_from(phone).await;
+    assert_eq!(
+        alerts(pool.clone(), "new_sign_in").await,
+        1,
+        "known device: no email"
+    );
+    login_from("Mozilla/5.0 (Windows NT 10.0) Firefox/133.0").await;
+    assert_eq!(alerts(pool.clone(), "new_sign_in").await, 2);
+
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        "/v1/me/password",
+        Some(&token),
+        Some(json!({ "current_password": "correct horse battery staple", "new_password": "a brand new long passphrase" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(alerts(pool.clone(), "password_changed").await, 1);
+    let (ip, ua): (Option<String>, Option<String>) = sqlx::query_as(
+        "SELECT payload->>'ip_address', payload->>'user_agent' FROM outbox_events
+          WHERE topic = 'identity.security_alert' AND payload->>'kind' = 'new_sign_in' LIMIT 1",
+    )
+    .fetch_one(&pool)
+    .await
+    .expect("payload");
+    assert_eq!(ua.as_deref(), Some(phone));
+    let _ = ip;
+}

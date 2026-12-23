@@ -107,6 +107,12 @@ impl Registry {
             }),
         );
         handlers.insert(
+            topics::SECURITY_ALERT,
+            Arc::new(SendSecurityAlert {
+                mailer: mailer.clone(),
+            }),
+        );
+        handlers.insert(
             topics::EMAIL_CHANGE_REQUESTED,
             Arc::new(SendEmailChange {
                 mailer: mailer.clone(),
@@ -515,6 +521,62 @@ impl Handler for SendPayoutFinished {
             self.mailer.sender.send_email(&message).await?;
         }
         tracing::info!(recipients = d.recipients.len(), "payout result emailed");
+        Ok(())
+    }
+}
+
+struct SendSecurityAlert {
+    mailer: Arc<Mailer>,
+}
+
+#[async_trait]
+impl Handler for SendSecurityAlert {
+    async fn handle(&self, event: &ClaimedEvent) -> anyhow::Result<()> {
+        let p = &event.payload;
+        let user_id: Uuid = p
+            .get("user_id")
+            .and_then(|v| v.as_str())
+            .and_then(|v| v.parse().ok())
+            .context("payload.user_id missing")?;
+        let kind = p
+            .get("kind")
+            .and_then(|v| v.as_str())
+            .context("payload.kind missing")?;
+        let at: chrono::DateTime<chrono::Utc> = p
+            .get("at")
+            .and_then(|v| v.as_str())
+            .and_then(|v| v.parse().ok())
+            .context("payload.at missing")?;
+        let Some(user) = kivanta_identity::users::find_by_id(&self.mailer.pool, user_id).await?
+        else {
+            return Ok(());
+        };
+        if user.status != kivanta_identity::UserStatus::Active {
+            return Ok(());
+        }
+        let eat = chrono::FixedOffset::east_opt(3 * 3600).context("offset")?;
+        let when = at
+            .with_timezone(&eat)
+            .format("%-d %b %Y, %H:%M EAT")
+            .to_string();
+        let device = emails::device_label(p.get("user_agent").and_then(|v| v.as_str()));
+        let alert = emails::SecurityAlert {
+            kind,
+            when: &when,
+            device: &device,
+            ip_address: p.get("ip_address").and_then(|v| v.as_str()),
+        };
+        let message = emails::security_alert(
+            &Recipient {
+                email: &user.email,
+                name: &user.full_name,
+            },
+            &alert,
+            &format!("{}/account", self.mailer.base_url),
+            &format!("{}/auth/forgot-password", self.mailer.base_url),
+        );
+        self.mailer.sender.send_email(&message).await?;
+        tracing::info!(kind, "security alert emailed");
         Ok(())
     }
 }
