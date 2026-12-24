@@ -2,11 +2,11 @@
 
 import { unwrap, type MessagePreview } from "@kivanta/api-client";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
 
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Skeleton } from "@/components/ui/skeleton";
 import { browserApi } from "@/lib/api/browser";
+import { useDebounced } from "@/lib/use-debounced";
 
 export type PreviewRequest = {
   channel?: "sms" | "email";
@@ -19,15 +19,6 @@ export type PreviewRequest = {
 
 /** Where previews are rendered: for an organisation, or Control (Kivanta's defaults). */
 export type PreviewScope = { organizationId: string } | "control";
-
-function useDebounced<T>(value: T, ms: number): T {
-  const [debounced, setDebounced] = useState(value);
-  useEffect(() => {
-    const t = setTimeout(() => setDebounced(value), ms);
-    return () => clearTimeout(t);
-  }, [value, ms]);
-  return debounced;
-}
 
 /** The message as the server will send it (debounced while typing). */
 export function useMessagePreview(scope: PreviewScope, request: PreviewRequest | null) {

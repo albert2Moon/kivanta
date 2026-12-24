@@ -1,14 +1,24 @@
 "use client";
 
-import type { Schemas, User } from "@kivanta/api-client";
+import { type Schemas, type User, unwrap } from "@kivanta/api-client";
 import type { ColumnDef } from "@tanstack/react-table";
 import type { Route } from "next";
+import { Search } from "lucide-react";
 import Link from "next/link";
+import { useState } from "react";
 
 import { DataTable } from "@/components/kivanta/data-table";
+import { OptionSelect } from "@/components/kivanta/option-select";
 import { StateLabel } from "@/components/kivanta/status-text";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
+import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
 import { VerificationBadge } from "@/features/organizations/status";
+import { browserApi } from "@/lib/api/browser";
 import { displayEmail, formatDate, formatDateTime } from "@/lib/format";
+import { useCursorPages } from "@/lib/use-cursor-pages";
+import { useDebounced } from "@/lib/use-debounced";
 
 type OrgRow = Schemas["OrganizationAdminView"];
 
@@ -58,9 +68,56 @@ const userColumns: ColumnDef<User, unknown>[] = [
   },
 ];
 
-export function AdminUsersTable({ users }: { users: User[] }) {
+/** Control's users, paged and searched on the server so every account can be found. */
+export function AdminUsersTable() {
+  const [search, setSearch] = useState("");
+  const [status, setStatus] = useState("all");
+  const q = useDebounced(search.trim(), 300);
+  const users = useCursorPages<User>({
+    queryKey: ["admin", "users"],
+    filters: [q, status],
+    fetchPage: async ({ before, limit }) =>
+      unwrap(
+        await browserApi.GET("/v1/admin/users", {
+          params: {
+            query: {
+              search: q || undefined,
+              status: status === "all" ? undefined : (status as User["status"]),
+              before,
+              limit,
+            },
+          },
+        }),
+      ),
+  });
   return (
-    <DataTable columns={userColumns} data={users} filterPlaceholder="Search users" pageSize={20} />
+    <ListShell
+      search={search}
+      onSearch={setSearch}
+      placeholder="Name, email or user ID"
+      filters={
+        <div className="w-44">
+          <OptionSelect
+            value={status}
+            onValueChange={setStatus}
+            options={[
+              { value: "all", label: "All statuses" },
+              { value: "active", label: "Active" },
+              { value: "suspended", label: "Suspended" },
+              { value: "disabled", label: "Disabled or closed" },
+            ]}
+          />
+        </div>
+      }
+      query={users}
+    >
+      <DataTable
+        columns={userColumns}
+        data={users.rows}
+        server={users.paging}
+        empty={<NoMatches what="users" />}
+      />
+    </ListShell>
   );
 }
 
@@ -86,7 +143,6 @@ const orgColumns: ColumnDef<OrgRow, unknown>[] = [
   { id: "country", accessorFn: (r) => r.organization.country_code, header: "Country" },
   {
     id: "status",
-    // Searching "closed" finds organisations their owners closed.
     accessorFn: (r) => (r.closed_at ? "closed" : r.organization.status),
     header: "Status",
     cell: ({ row }) => (
@@ -113,13 +169,125 @@ const orgColumns: ColumnDef<OrgRow, unknown>[] = [
   },
 ];
 
-export function AdminOrganizationsTable({ organizations }: { organizations: OrgRow[] }) {
+/** Control's organisations (closed ones too), paged and searched on the server. */
+export function AdminOrganizationsTable() {
+  const [search, setSearch] = useState("");
+  const [status, setStatus] = useState("all");
+  const [kind, setKind] = useState("all");
+  const q = useDebounced(search.trim(), 300);
+  const orgs = useCursorPages<OrgRow>({
+    queryKey: ["admin", "organizations"],
+    filters: [q, status, kind],
+    cursorOf: (r) => r.organization.created_at,
+    fetchPage: async ({ before, limit }) =>
+      unwrap(
+        await browserApi.GET("/v1/admin/organizations", {
+          params: {
+            query: {
+              search: q || undefined,
+              status: status === "all" ? undefined : (status as "active" | "suspended" | "closed"),
+              kind: kind === "all" ? undefined : (kind as "business" | "developer"),
+              before,
+              limit,
+            },
+          },
+        }),
+      ),
+  });
   return (
-    <DataTable
-      columns={orgColumns}
-      data={organizations}
-      filterPlaceholder="Search organisations"
-      pageSize={20}
-    />
+    <ListShell
+      search={search}
+      onSearch={setSearch}
+      placeholder="Name, owner email or organisation ID"
+      filters={
+        <>
+          <div className="w-44">
+            <OptionSelect
+              value={status}
+              onValueChange={setStatus}
+              options={[
+                { value: "all", label: "All statuses" },
+                { value: "active", label: "Active" },
+                { value: "suspended", label: "Suspended" },
+                { value: "closed", label: "Closed" },
+              ]}
+            />
+          </div>
+          <div className="w-44">
+            <OptionSelect
+              value={kind}
+              onValueChange={setKind}
+              options={[
+                { value: "all", label: "All types" },
+                { value: "business", label: "Business" },
+                { value: "developer", label: "Developer" },
+              ]}
+            />
+          </div>
+        </>
+      }
+      query={orgs}
+    >
+      <DataTable
+        columns={orgColumns}
+        data={orgs.rows}
+        server={orgs.paging}
+        empty={<NoMatches what="organisations" />}
+      />
+    </ListShell>
+  );
+}
+
+function ListShell({
+  search,
+  onSearch,
+  placeholder,
+  filters,
+  query,
+  children,
+}: {
+  search: string;
+  onSearch: (value: string) => void;
+  placeholder: string;
+  filters: React.ReactNode;
+  query: { isPending: boolean; isError: boolean; error: Error };
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="grid gap-4">
+      <div className="flex flex-wrap gap-3">
+        <div className="relative w-full sm:w-80">
+          <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            className="pl-8"
+            aria-label="Search"
+            placeholder={placeholder}
+            value={search}
+            onChange={(e) => onSearch(e.target.value)}
+          />
+        </div>
+        {filters}
+      </div>
+      {query.isPending ? (
+        <Skeleton className="h-64" />
+      ) : query.isError ? (
+        <Alert variant="destructive">
+          <AlertDescription>{query.error.message}</AlertDescription>
+        </Alert>
+      ) : (
+        children
+      )}
+    </div>
+  );
+}
+
+function NoMatches({ what }: { what: string }) {
+  return (
+    <Empty className="border border-border bg-card">
+      <EmptyHeader>
+        <EmptyTitle>No {what} found</EmptyTitle>
+        <EmptyDescription>Try another search or clear the filters.</EmptyDescription>
+      </EmptyHeader>
+    </Empty>
   );
 }

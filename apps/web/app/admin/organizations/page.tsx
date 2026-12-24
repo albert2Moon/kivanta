@@ -1,16 +1,14 @@
 import { PageHeader } from "@/components/kivanta/page-header";
 import { AdminOrganizationsTable } from "@/features/admin/tables";
-import { adminOrganizations } from "@/features/admin/data";
 
-export default async function AdminOrganizationsPage() {
-  const organizations = await adminOrganizations();
+export default function AdminOrganizationsPage() {
   return (
     <>
       <PageHeader
         title="Organisations"
-        description="The 200 most recent organisations, including ones their owners closed (search “closed” to find them)."
+        description="Every organisation, newest first, including ones their owners closed. Search by name, an owner's email or the organisation ID."
       />
-      <AdminOrganizationsTable organizations={organizations} />
+      <AdminOrganizationsTable />
     </>
   );
 }

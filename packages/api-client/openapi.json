@@ -1244,8 +1244,64 @@
         "tags": [
           "admin"
         ],
+        "summary": "Organisations, newest first (including closed ones), with search and\nfilters. Page with `before` = the last row's `created_at`.",
         "operationId": "admin_organizations",
         "parameters": [
+          {
+            "name": "search",
+            "in": "query",
+            "description": "Name, slug, organisation id, or an owner's email.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "$ref": "#/components/schemas/OrganizationListStatus"
+                }
+              ]
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "$ref": "#/components/schemas/OrganizationKind"
+                }
+              ]
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "description": "Only organisations created before this (the last row's `created_at`).",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "date-time"
+            }
+          },
           {
             "name": "limit",
             "in": "query",
@@ -1262,6 +1318,7 @@
           {
             "name": "offset",
             "in": "query",
+            "description": "Deprecated: use `before`.",
             "required": false,
             "schema": {
               "type": [
@@ -3559,8 +3616,49 @@
         "tags": [
           "admin"
         ],
+        "summary": "Users, newest first, with search and a status filter. Page with\n`before` = the last row's `created_at`.",
         "operationId": "admin_users",
         "parameters": [
+          {
+            "name": "search",
+            "in": "query",
+            "description": "Name, email or user id.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "$ref": "#/components/schemas/UserStatus"
+                }
+              ]
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "description": "Only users who signed up before this (the last row's `created_at`).",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "date-time"
+            }
+          },
           {
             "name": "limit",
             "in": "query",
@@ -3577,6 +3675,7 @@
           {
             "name": "offset",
             "in": "query",
+            "description": "Deprecated: use `before`.",
             "required": false,
             "schema": {
               "type": [
@@ -24911,6 +25010,14 @@
         "enum": [
           "developer",
           "business"
+        ]
+      },
+      "OrganizationListStatus": {
+        "type": "string",
+        "enum": [
+          "active",
+          "suspended",
+          "closed"
         ]
       },
       "OrganizationMembership": {

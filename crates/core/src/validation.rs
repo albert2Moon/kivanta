@@ -96,8 +96,25 @@ pub fn is_country_code(code: &str) -> bool {
     code.len() == 2 && code.chars().all(|c| c.is_ascii_uppercase())
 }
 
+/// `%term%` for a case-insensitive `ILIKE` search, with `%`, `_` and `\\` in
+/// the term escaped so they match literally.
+pub fn like_pattern(term: &str) -> String {
+    let escaped = term
+        .replace('\\', "\\\\")
+        .replace('%', "\\%")
+        .replace('_', "\\_");
+    format!("%{escaped}%")
+}
+
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn like_patterns_escape_wildcards() {
+        assert_eq!(super::like_pattern("shop"), "%shop%");
+        assert_eq!(super::like_pattern("50%_off"), "%50\\%\\_off%");
+    }
+
     use super::*;
 
     #[test]

@@ -15,11 +15,11 @@ import type { ServerPaging } from "@/components/kivanta/data-table";
  * newest page refreshes itself (`refetchInterval`): older pages hold still
  * while you read them.
  */
-export function useCursorPages<Row extends { created_at: string }>({
+export function useCursorPages<Row>({
   queryKey,
   filters,
   fetchPage,
-  cursorOf = (row) => row.created_at,
+  cursorOf = (row) => (row as { created_at: string }).created_at,
   initialPageSize = 25,
   refetchInterval,
   enabled = true,
@@ -28,7 +28,7 @@ export function useCursorPages<Row extends { created_at: string }>({
   /** Anything that, when changed, should go back to the first page. */
   filters?: unknown;
   fetchPage: (page: { before: string | undefined; limit: number }) => Promise<Row[]>;
-  /** The cursor of a row; its `created_at` unless given. */
+  /** The cursor of a row; its `created_at` unless given (required when rows have none). */
   cursorOf?: (row: NoInfer<Row>) => string;
   initialPageSize?: number;
   refetchInterval?: number;

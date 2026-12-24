@@ -11904,3 +11904,77 @@ async fn maintenance_cleans_up_expired_links_and_old_events(pool: PgPool) {
         1
     );
 }
+
+#[sqlx::test(migrator = "kivanta_database::MIGRATOR")]
+async fn control_lists_search_filter_and_page(pool: PgPool) {
+    let app = app(pool.clone());
+    let admin = staff(&app, &pool, "pager@kivanta.test", "platform_support").await;
+    for (email, name) in [
+        ("one@example.com", "Mango Traders"),
+        ("two@example.com", "Banana 50% Shop"),
+        ("three@example.com", "Mango Juice Bar"),
+    ] {
+        business(&app, email, name).await;
+    }
+    let get = |uri: String| {
+        let app = app.clone();
+        let admin = admin.clone();
+        async move {
+            let (status, body) = call(&app, Method::GET, &uri, Some(&admin), None).await;
+            assert_eq!(status, StatusCode::OK, "{body}");
+            body["data"].as_array().expect("list").clone()
+        }
+    };
+    let names = |rows: &[Value]| -> Vec<String> {
+        rows.iter()
+            .map(|r| r["organization"]["name"].as_str().expect("name").to_owned())
+            .collect()
+    };
+
+    // Search by name (wildcards are literal) or an owner's email.
+    let rows = get("/v1/admin/organizations?search=mango".into()).await;
+    assert_eq!(names(&rows), ["Mango Juice Bar", "Mango Traders"]);
+    let rows = get("/v1/admin/organizations?search=50%25".into()).await;
+    assert_eq!(names(&rows), ["Banana 50% Shop"]);
+    let rows = get("/v1/admin/organizations?search=TWO@example.com".into()).await;
+    assert_eq!(names(&rows), ["Banana 50% Shop"]);
+    let rows = get("/v1/admin/organizations?status=suspended".into()).await;
+    assert!(rows.is_empty());
+    let rows = get("/v1/admin/organizations?kind=developer".into()).await;
+    assert!(rows.is_empty());
+
+    // Paging: two per page, then the rest from the last row's created_at.
+    let first = get("/v1/admin/organizations?limit=2".into()).await;
+    assert_eq!(first.len(), 2);
+    let before = first[1]["organization"]["created_at"]
+        .as_str()
+        .expect("created_at");
+    let rest = get(format!(
+        "/v1/admin/organizations?limit=2&before={}",
+        before.replace('+', "%2B")
+    ))
+    .await;
+    assert_eq!(names(&rest), ["Mango Traders"]);
+
+    // Users: search and status.
+    let (status, body) = call(
+        &app,
+        Method::GET,
+        "/v1/admin/users?search=three@",
+        Some(&admin),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"][0]["email"], "three@example.com");
+    assert_eq!(body["data"].as_array().expect("list").len(), 1);
+    let (_, body) = call(
+        &app,
+        Method::GET,
+        "/v1/admin/users?status=suspended",
+        Some(&admin),
+        None,
+    )
+    .await;
+    assert_eq!(body["data"], json!([]));
+}

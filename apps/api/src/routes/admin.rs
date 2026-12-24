@@ -26,17 +26,19 @@ use uuid::Uuid;
 use crate::{
     error::{ApiResult, ErrorBody},
     extract::{CurrentUser, Json, Path, Query},
-    routes::{Data, PageQuery},
+    routes::Data,
     state::AppState,
 };
 
+/// Organisations, newest first (including closed ones), with search and
+/// filters. Page with `before` = the last row's `created_at`.
 #[utoipa::path(get, operation_id = "admin_organizations", path = "/v1/admin/organizations", tag = "admin", security(("session" = [])),
-    params(PageQuery),
+    params(kivanta_organizations::OrganizationListFilter),
     responses((status = 200, body = Data<Vec<OrganizationAdminView>>), (status = 404, body = ErrorBody)))]
 pub async fn organizations(
     State(state): State<AppState>,
     current: CurrentUser,
-    Query(page): Query<PageQuery>,
+    Query(filter): Query<kivanta_organizations::OrganizationListFilter>,
 ) -> ApiResult<Json<Data<Vec<OrganizationAdminView>>>> {
     kivanta_access::require_platform_permission(
         &state.db,
@@ -45,17 +47,19 @@ pub async fn organizations(
     )
     .await?;
     Ok(Data::new(
-        kivanta_organizations::admin_list(&state.db, page.limit(), page.offset()).await?,
+        kivanta_organizations::admin_list(&state.db, &filter).await?,
     ))
 }
 
+/// Users, newest first, with search and a status filter. Page with
+/// `before` = the last row's `created_at`.
 #[utoipa::path(get, operation_id = "admin_users", path = "/v1/admin/users", tag = "admin", security(("session" = [])),
-    params(PageQuery),
+    params(kivanta_identity::users::UserListFilter),
     responses((status = 200, body = Data<Vec<User>>), (status = 404, body = ErrorBody)))]
 pub async fn users(
     State(state): State<AppState>,
     current: CurrentUser,
-    Query(page): Query<PageQuery>,
+    Query(filter): Query<kivanta_identity::users::UserListFilter>,
 ) -> ApiResult<Json<Data<Vec<User>>>> {
     kivanta_access::require_platform_permission(
         &state.db,
@@ -64,7 +68,7 @@ pub async fn users(
     )
     .await?;
     Ok(Data::new(
-        kivanta_identity::users::list_all(&state.db, page.limit(), page.offset()).await?,
+        kivanta_identity::users::list_all(&state.db, &filter).await?,
     ))
 }
 

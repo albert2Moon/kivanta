@@ -182,12 +182,40 @@ pub async fn find_by_id(pool: &PgPool, id: Uuid) -> Result<Option<User>> {
 }
 
 /// Platform-wide listing for administrators. Callers must authorise first.
-pub async fn list_all(pool: &PgPool, limit: i64, offset: i64) -> Result<Vec<User>> {
+/// Control's user list: newest first, paged with `before`.
+#[derive(Debug, Clone, Default, serde::Deserialize, utoipa::IntoParams)]
+pub struct UserListFilter {
+    /// Name, email or user id.
+    pub search: Option<String>,
+    pub status: Option<UserStatus>,
+    /// Only users who signed up before this (the last row's `created_at`).
+    pub before: Option<DateTime<Utc>>,
+    /// 1–200, default 50.
+    pub limit: Option<i64>,
+    /// Deprecated: use `before`.
+    pub offset: Option<i64>,
+}
+
+pub async fn list_all(pool: &PgPool, filter: &UserListFilter) -> Result<Vec<User>> {
+    let search = filter
+        .search
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let pattern = search.map(kivanta_core::validation::like_pattern);
     Ok(sqlx::query_as::<_, User>(&format!(
-        "SELECT {USER_COLUMNS} FROM users ORDER BY created_at DESC LIMIT $1 OFFSET $2"
+        "SELECT {USER_COLUMNS} FROM users
+          WHERE ($1::text IS NULL OR email ILIKE $2 OR full_name ILIKE $2 OR id::text = $1)
+            AND ($3::text IS NULL OR status = $3)
+            AND ($4::timestamptz IS NULL OR created_at < $4)
+          ORDER BY created_at DESC LIMIT $5 OFFSET $6"
     ))
-    .bind(limit.clamp(1, 200))
-    .bind(offset.max(0))
+    .bind(search)
+    .bind(pattern)
+    .bind(filter.status)
+    .bind(filter.before)
+    .bind(filter.limit.unwrap_or(50).clamp(1, 200))
+    .bind(filter.offset.unwrap_or(0).max(0))
     .fetch_all(pool)
     .await?)
 }

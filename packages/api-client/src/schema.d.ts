@@ -305,6 +305,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /**
+         * Organisations, newest first (including closed ones), with search and
+         *     filters. Page with `before` = the last row's `created_at`.
+         */
         get: operations["admin_organizations"];
         put?: never;
         post?: never;
@@ -957,6 +961,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /**
+         * Users, newest first, with search and a status filter. Page with
+         *     `before` = the last row's `created_at`.
+         */
         get: operations["admin_users"];
         put?: never;
         post?: never;
@@ -7170,6 +7178,8 @@ export interface components {
         };
         /** @enum {string} */
         OrganizationKind: "developer" | "business";
+        /** @enum {string} */
+        OrganizationListStatus: "active" | "suspended" | "closed";
         /** @description An organization together with the caller's role in it. */
         OrganizationMembership: {
             organization: components["schemas"]["Organization"];
@@ -9198,8 +9208,15 @@ export interface operations {
     admin_organizations: {
         parameters: {
             query?: {
+                /** @description Name, slug, organisation id, or an owner's email. */
+                search?: string | null;
+                status?: null | components["schemas"]["OrganizationListStatus"];
+                kind?: null | components["schemas"]["OrganizationKind"];
+                /** @description Only organisations created before this (the last row's `created_at`). */
+                before?: string | null;
                 /** @description 1–200, default 50. */
                 limit?: number | null;
+                /** @description Deprecated: use `before`. */
                 offset?: number | null;
             };
             header?: never;
@@ -10630,8 +10647,14 @@ export interface operations {
     admin_users: {
         parameters: {
             query?: {
+                /** @description Name, email or user id. */
+                search?: string | null;
+                status?: null | components["schemas"]["UserStatus"];
+                /** @description Only users who signed up before this (the last row's `created_at`). */
+                before?: string | null;
                 /** @description 1–200, default 50. */
                 limit?: number | null;
+                /** @description Deprecated: use `before`. */
                 offset?: number | null;
             };
             header?: never;

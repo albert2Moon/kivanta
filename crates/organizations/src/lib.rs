@@ -215,11 +215,39 @@ pub struct OrganizationAdminView {
     pub closed_at: Option<chrono::DateTime<chrono::Utc>>,
 }
 
+text_enum! {
+    /// Status filter for Control's organisation list.
+    pub enum OrganizationListStatus {
+        Active => "active",
+        Suspended => "suspended",
+        Closed => "closed",
+    }
+}
+
+/// Control's organisation list: newest first, paged with `before`.
+#[derive(Debug, Clone, Default, serde::Deserialize, utoipa::IntoParams)]
+pub struct OrganizationListFilter {
+    /// Name, slug, organisation id, or an owner's email.
+    pub search: Option<String>,
+    pub status: Option<OrganizationListStatus>,
+    pub kind: Option<OrganizationKind>,
+    /// Only organisations created before this (the last row's `created_at`).
+    pub before: Option<chrono::DateTime<chrono::Utc>>,
+    /// 1–200, default 50.
+    pub limit: Option<i64>,
+    /// Deprecated: use `before`.
+    pub offset: Option<i64>,
+}
+
 pub async fn admin_list(
     pool: &PgPool,
-    limit: i64,
-    offset: i64,
+    filter: &OrganizationListFilter,
 ) -> Result<Vec<OrganizationAdminView>> {
+    let search = filter
+        .search
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
     Ok(sqlx::query_as::<_, OrganizationAdminView>(&format!(
         "SELECT {ORG_COLUMNS},
                 (SELECT count(*) FROM organization_members m
@@ -227,11 +255,26 @@ pub async fn admin_list(
                 (SELECT count(*) FROM projects p WHERE p.organization_id = o.id) AS project_count,
                 o.deleted_at AS closed_at
            FROM organizations o
+          WHERE ($1::text IS NULL OR o.name ILIKE $2 OR o.slug ILIKE $2 OR o.id::text = $1
+                 OR EXISTS (SELECT 1 FROM organization_members m JOIN users u ON u.id = m.user_id
+                             WHERE m.organization_id = o.id AND u.email = lower($1)))
+            AND CASE $3::text
+                  WHEN 'closed' THEN o.deleted_at IS NOT NULL
+                  WHEN 'active' THEN o.deleted_at IS NULL AND o.status = 'active'
+                  WHEN 'suspended' THEN o.deleted_at IS NULL AND o.status = 'suspended'
+                  ELSE TRUE END
+            AND ($4::text IS NULL OR o.kind = $4)
+            AND ($5::timestamptz IS NULL OR o.created_at < $5)
           ORDER BY o.created_at DESC
-          LIMIT $1 OFFSET $2"
+          LIMIT $6 OFFSET $7"
     ))
-    .bind(limit.clamp(1, 200))
-    .bind(offset.max(0))
+    .bind(search)
+    .bind(search.map(kivanta_core::validation::like_pattern))
+    .bind(filter.status)
+    .bind(filter.kind)
+    .bind(filter.before)
+    .bind(filter.limit.unwrap_or(50).clamp(1, 200))
+    .bind(filter.offset.unwrap_or(0).max(0))
     .fetch_all(pool)
     .await?)
 }

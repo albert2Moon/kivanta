@@ -3,7 +3,7 @@
 import { ApiRequestError, type Schemas, unwrap } from "@kivanta/api-client";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, ChevronLeft, ChevronRight, Mail, Search } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { toast } from "sonner";
 
 import { OptionSelect } from "@/components/kivanta/option-select";
@@ -32,6 +32,7 @@ import {
 } from "@/components/ui/table";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { browserApi } from "@/lib/api/browser";
+import { useDebounced } from "@/lib/use-debounced";
 import { formatDateTimeEat } from "@/lib/format";
 
 type Message = Schemas["ContactRequest"];
@@ -53,15 +54,6 @@ const topicOptions = [
   { value: "", label: "All topics" },
   ...Object.entries(topicLabels).map(([value, label]) => ({ value, label })),
 ];
-
-function useDebounced<T>(value: T, ms: number): T {
-  const [debounced, setDebounced] = useState(value);
-  useEffect(() => {
-    const t = setTimeout(() => setDebounced(value), ms);
-    return () => clearTimeout(t);
-  }, [value, ms]);
-  return debounced;
-}
 
 export function ContactInbox() {
   const queryClient = useQueryClient();

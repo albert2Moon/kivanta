@@ -247,6 +247,7 @@ use crate::routes;
     components(schemas(
         kivanta_payments::contact::ContactStatus,
         kivanta_payments::casework::CaseView,
+        kivanta_organizations::OrganizationListStatus,
         kivanta_payments::casework::AssigneeFilter,
         kivanta_payments::casework::WorkTarget,
     )),
