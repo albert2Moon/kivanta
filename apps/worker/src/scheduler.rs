@@ -31,6 +31,21 @@ pub async fn run(
                     },
                     Err(err) => tracing::error!(error = ?err, "email token purge failed"),
                 }
+                match kivanta_identity::email_change::purge_expired(&pool).await {
+                    Ok(p) if p == kivanta_identity::email_change::EmailChangePurge::default() => {}
+                    Ok(p) => tracing::info!(expired = p.expired, deleted = p.deleted, "cleaned up email changes"),
+                    Err(err) => tracing::error!(error = ?err, "email change clean-up failed"),
+                }
+                match kivanta_organizations::invitations::clear_stale_tokens(&pool).await {
+                    Ok(0) => {}
+                    Ok(n) => tracing::info!(cleared = n, "cleared stale invitation links"),
+                    Err(err) => tracing::error!(error = ?err, "invitation clean-up failed"),
+                }
+                match kivanta_outbox::purge_processed(&pool).await {
+                    Ok(0) => {}
+                    Ok(n) => tracing::info!(deleted = n, "purged old outbox events"),
+                    Err(err) => tracing::error!(error = ?err, "outbox purge failed"),
+                }
                 match kivanta_payments::plan_limits::purge_request_logs(&pool).await {
                     Ok(0) => {}
                     Ok(n) => tracing::info!(deleted = n, "purged old request logs"),

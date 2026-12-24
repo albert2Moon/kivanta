@@ -88,7 +88,7 @@ pub async fn close(
         "DELETE FROM user_recovery_codes WHERE user_id = $1",
         "DELETE FROM user_notification_preferences WHERE user_id = $1",
         "DELETE FROM data_exports WHERE requested_by = $1 AND scope = 'personal'",
-        "UPDATE email_changes SET status = 'cancelled' WHERE user_id = $1 AND status = 'pending'",
+        "DELETE FROM email_changes WHERE user_id = $1",
     ] {
         sqlx::query(sql).bind(user_id).execute(&mut *tx).await?;
     }

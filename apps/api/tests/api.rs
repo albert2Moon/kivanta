@@ -11743,3 +11743,111 @@ async fn people_export_their_data_and_close_accounts(pool: PgPool) {
     assert_eq!(outbox_count(&pool, "identity.account.closed").await, 1);
     register(&app, "closer@example.com").await;
 }
+
+#[sqlx::test(migrator = "kivanta_database::MIGRATOR")]
+async fn maintenance_cleans_up_expired_links_and_old_events(pool: PgPool) {
+    let app = app(pool.clone());
+    let token = register(&app, "tidy@example.com").await;
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        "/v1/me/email-change",
+        Some(&token),
+        Some(json!({ "new_email": "tidy-new@example.com", "password": "correct horse battery staple" })),
+    )
+    .await;
+    assert!(status.is_success(), "{status} {body}");
+    sqlx::query("UPDATE email_changes SET old_token_hash = '\\x01', new_token_hash = '\\x02'")
+        .execute(&pool)
+        .await
+        .expect("hashes");
+
+    // Still in time: nothing changes.
+    let purge = kivanta_identity::email_change::purge_expired(&pool)
+        .await
+        .expect("purge");
+    assert_eq!(purge, Default::default());
+
+    // Past its 24 hours: cancelled, links dropped.
+    sqlx::query("UPDATE email_changes SET expires_at = now() - interval '1 minute'")
+        .execute(&pool)
+        .await
+        .expect("age");
+    let purge = kivanta_identity::email_change::purge_expired(&pool)
+        .await
+        .expect("purge");
+    assert_eq!(purge.expired, 1);
+    let (status, hashes): (String, bool) = sqlx::query_as(
+        "SELECT status, old_token_hash IS NULL AND new_token_hash IS NULL FROM email_changes",
+    )
+    .fetch_one(&pool)
+    .await
+    .expect("row");
+    assert_eq!((status.as_str(), hashes), ("cancelled", true));
+    let (_, body) = call(&app, Method::GET, "/v1/me/email-change", Some(&token), None).await;
+    assert!(body["data"].is_null(), "{body}");
+
+    // After 90 days the history goes.
+    sqlx::query("UPDATE email_changes SET finished_at = now() - interval '91 days'")
+        .execute(&pool)
+        .await
+        .expect("age");
+    let purge = kivanta_identity::email_change::purge_expired(&pool)
+        .await
+        .expect("purge");
+    assert_eq!(purge.deleted, 1);
+
+    // Delivered outbox events go after 30 days; recent ones stay.
+    let total = |pool: PgPool| async move {
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM outbox_events")
+            .fetch_one(&pool)
+            .await
+            .expect("count")
+    };
+    let before = total(pool.clone()).await;
+    assert!(before > 0);
+    sqlx::query(
+        "UPDATE outbox_events SET status = 'completed', processed_at = now() - interval '31 days'
+          WHERE id = (SELECT id FROM outbox_events ORDER BY created_at LIMIT 1)",
+    )
+    .execute(&pool)
+    .await
+    .expect("age");
+    assert_eq!(
+        kivanta_outbox::purge_processed(&pool).await.expect("purge"),
+        1
+    );
+    assert_eq!(total(pool.clone()).await, before - 1);
+
+    // Expired invitation links are dropped; the invitation row stays.
+    let (owner, org) = business(&app, "inviter@example.com", "Invite Shop").await;
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        &format!("/v1/organizations/{org}/invitations"),
+        Some(&owner),
+        Some(json!({ "email": "guest@example.com", "role": "org_viewer" })),
+    )
+    .await;
+    assert!(status.is_success(), "{status} {body}");
+    sqlx::query("UPDATE organization_invitations SET token_hash = decode(repeat('ab', 32), 'hex')")
+        .execute(&pool)
+        .await
+        .expect("hash");
+    assert_eq!(
+        kivanta_organizations::invitations::clear_stale_tokens(&pool)
+            .await
+            .expect("clear"),
+        0
+    );
+    sqlx::query("UPDATE organization_invitations SET expires_at = now() - interval '2 days'")
+        .execute(&pool)
+        .await
+        .expect("age");
+    assert_eq!(
+        kivanta_organizations::invitations::clear_stale_tokens(&pool)
+            .await
+            .expect("clear"),
+        1
+    );
+}

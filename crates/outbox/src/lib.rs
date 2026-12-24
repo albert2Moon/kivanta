@@ -260,6 +260,19 @@ pub async fn retry(pool: &PgPool, id: Uuid) -> Result<bool> {
     Ok(result.rows_affected() == 1)
 }
 
+/// Worker maintenance: deletes delivered events after 30 days and dead ones
+/// after 90. Payloads can hold email and IP addresses, so they aren't kept.
+pub async fn purge_processed(pool: &sqlx::PgPool) -> Result<u64> {
+    Ok(sqlx::query(
+        "DELETE FROM outbox_events
+          WHERE (status = 'completed' AND COALESCE(processed_at, created_at) < now() - interval '30 days')
+             OR (status = 'dead' AND COALESCE(processed_at, created_at) < now() - interval '90 days')",
+    )
+    .execute(pool)
+    .await?
+    .rows_affected())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

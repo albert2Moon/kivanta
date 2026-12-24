@@ -396,3 +396,21 @@ pub async fn accept(
         organization_kind: kind,
     })
 }
+
+/// Worker maintenance: drops the link hashes of organisation and staff
+/// invitations that expired more than a day ago or were accepted or revoked.
+/// The rows stay, so owners still see them as expired.
+pub async fn clear_stale_tokens(pool: &PgPool) -> Result<u64> {
+    let mut cleared = 0;
+    for table in ["organization_invitations", "staff_invitations"] {
+        cleared += sqlx::query(&format!(
+            "UPDATE {table} SET token_hash = NULL
+              WHERE token_hash IS NOT NULL
+                AND (status <> 'pending' OR expires_at < now() - interval '1 day')"
+        ))
+        .execute(pool)
+        .await?
+        .rows_affected();
+    }
+    Ok(cleared)
+}

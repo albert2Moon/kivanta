@@ -312,3 +312,42 @@ pub async fn cancel_by_token(pool: &PgPool, token: &str, ctx: &RequestContext) -
         Err(link_expired())
     }
 }
+
+/// What [`purge_expired`] cleaned up.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct EmailChangePurge {
+    /// Pending changes past their 24 hours, now cancelled.
+    pub expired: u64,
+    /// Finished changes older than 90 days, deleted (they hold both addresses).
+    pub deleted: u64,
+}
+
+/// Worker maintenance: cancels pending changes that ran out of time and drops
+/// their link hashes, clears the hashes on finished changes, and deletes
+/// finished changes after 90 days.
+pub async fn purge_expired(pool: &PgPool) -> Result<EmailChangePurge> {
+    let mut tx = pool.begin().await?;
+    let expired = sqlx::query(
+        "UPDATE email_changes SET status = 'cancelled', finished_at = now(),
+                old_token_hash = NULL, new_token_hash = NULL
+          WHERE status = 'pending' AND expires_at < now()",
+    )
+    .execute(&mut *tx)
+    .await?
+    .rows_affected();
+    sqlx::query(
+        "UPDATE email_changes SET old_token_hash = NULL, new_token_hash = NULL
+          WHERE status <> 'pending' AND (old_token_hash IS NOT NULL OR new_token_hash IS NOT NULL)",
+    )
+    .execute(&mut *tx)
+    .await?;
+    let deleted = sqlx::query(
+        "DELETE FROM email_changes
+          WHERE status <> 'pending' AND COALESCE(finished_at, expires_at) < now() - interval '90 days'",
+    )
+    .execute(&mut *tx)
+    .await?
+    .rows_affected();
+    tx.commit().await?;
+    Ok(EmailChangePurge { expired, deleted })
+}
