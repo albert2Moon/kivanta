@@ -11721,6 +11721,59 @@ async fn people_export_their_data_and_close_accounts(pool: PgPool) {
     .await;
     assert_ne!(status, StatusCode::OK, "a closed organisation is locked");
 
+    // Control still lists it, marked closed and by whom; it can't be suspended.
+    let admin = staff(
+        &app,
+        &pool,
+        "closure-staff@kivanta.test",
+        "platform_super_admin",
+    )
+    .await;
+    let (_, body) = call(
+        &app,
+        Method::GET,
+        "/v1/admin/organizations",
+        Some(&admin),
+        None,
+    )
+    .await;
+    let row = body["data"]
+        .as_array()
+        .expect("list")
+        .iter()
+        .find(|r| r["organization"]["id"] == org.as_str())
+        .expect("closed organisation listed")
+        .clone();
+    assert!(row["closed_at"].is_string());
+    let (status, body) = call(
+        &app,
+        Method::GET,
+        &format!("/v1/admin/organizations/{org}"),
+        Some(&admin),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["closed_by_name"], "Test User");
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        &format!("/v1/admin/organizations/{org}/suspension"),
+        Some(&admin),
+        Some(json!({ "suspended": true, "reason": "Fraud checks" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    let (_, body) = call(
+        &app,
+        Method::GET,
+        &format!("/v1/admin/projects?organization_id={org}"),
+        Some(&admin),
+        None,
+    )
+    .await;
+    assert!(body["data"].is_array(), "{body}");
+
     // Now the account closes: signed out, anonymised, email free again.
     let (status, body) = call(
         &app,

@@ -18093,6 +18093,20 @@
               "members"
             ],
             "properties": {
+              "closed_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time",
+                "description": "Set when an owner closed the organisation (records are kept)."
+              },
+              "closed_by_name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "created_by_email": {
                 "type": "string"
               },
@@ -21248,6 +21262,14 @@
                 "project_count"
               ],
               "properties": {
+                "closed_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time",
+                  "description": "When an owner closed it; closed organisations are listed too."
+                },
                 "member_count": {
                   "type": "integer",
                   "format": "int64"
@@ -24795,6 +24817,14 @@
           "project_count"
         ],
         "properties": {
+          "closed_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When an owner closed it; closed organisations are listed too."
+          },
           "member_count": {
             "type": "integer",
             "format": "int64"
@@ -24817,6 +24847,20 @@
           "members"
         ],
         "properties": {
+          "closed_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Set when an owner closed the organisation (records are kept)."
+          },
+          "closed_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "created_by_email": {
             "type": "string"
           },
@@ -28254,9 +28298,14 @@
           "organization_name",
           "organization_kind",
           "role",
-          "status"
+          "status",
+          "organization_closed"
         ],
         "properties": {
+          "organization_closed": {
+            "type": "boolean",
+            "description": "The organisation was closed by an owner."
+          },
           "organization_id": {
             "type": "string",
             "format": "uuid"

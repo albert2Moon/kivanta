@@ -211,6 +211,8 @@ pub struct OrganizationAdminView {
     pub organization: Organization,
     pub member_count: i64,
     pub project_count: i64,
+    /// When an owner closed it; closed organisations are listed too.
+    pub closed_at: Option<chrono::DateTime<chrono::Utc>>,
 }
 
 pub async fn admin_list(
@@ -222,9 +224,9 @@ pub async fn admin_list(
         "SELECT {ORG_COLUMNS},
                 (SELECT count(*) FROM organization_members m
                   WHERE m.organization_id = o.id AND m.status = 'active') AS member_count,
-                (SELECT count(*) FROM projects p WHERE p.organization_id = o.id) AS project_count
+                (SELECT count(*) FROM projects p WHERE p.organization_id = o.id) AS project_count,
+                o.deleted_at AS closed_at
            FROM organizations o
-          WHERE o.deleted_at IS NULL
           ORDER BY o.created_at DESC
           LIMIT $1 OFFSET $2"
     ))

@@ -124,7 +124,9 @@ export default async function AdminUserPage({ params }: { params: Promise<{ user
                     </TableCell>
                     <TableCell className="px-4">{roleLabel(m.role)}</TableCell>
                     <TableCell className="px-4">
-                      {m.status === "active" ? (
+                      {m.organization_closed ? (
+                        <StateLabel state="closed" />
+                      ) : m.status === "active" ? (
                         <StateLabel state="active" />
                       ) : (
                         <Badge variant="outline">{roleLabel(m.status)}</Badge>

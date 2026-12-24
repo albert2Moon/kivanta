@@ -25,6 +25,11 @@ export function formatDate(iso: string | null | undefined): string {
 }
 
 /** `org_owner` -> `Owner`, `platform_super_admin` -> `Super admin`. */
+/** An email for display; closed accounts have a placeholder address, shown as a dash. */
+export function displayEmail(email: string): string {
+  return email.endsWith("@closed.kivanta.invalid") ? "—" : email;
+}
+
 export function roleLabel(role: string): string {
   const label = role.replace(/^(org|platform)_/, "").replace(/_/g, " ");
   return label.charAt(0).toUpperCase() + label.slice(1);

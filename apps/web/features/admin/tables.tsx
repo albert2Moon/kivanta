@@ -8,7 +8,7 @@ import Link from "next/link";
 import { DataTable } from "@/components/kivanta/data-table";
 import { StateLabel } from "@/components/kivanta/status-text";
 import { VerificationBadge } from "@/features/organizations/status";
-import { formatDate, formatDateTime } from "@/lib/format";
+import { displayEmail, formatDate, formatDateTime } from "@/lib/format";
 
 type OrgRow = Schemas["OrganizationAdminView"];
 
@@ -28,7 +28,9 @@ const userColumns: ColumnDef<User, unknown>[] = [
   {
     accessorKey: "email",
     header: "Email",
-    cell: ({ row }) => <span className="text-muted-foreground">{row.original.email}</span>,
+    cell: ({ row }) => (
+      <span className="text-muted-foreground">{displayEmail(row.original.email)}</span>
+    ),
   },
   {
     accessorKey: "status",
@@ -84,9 +86,12 @@ const orgColumns: ColumnDef<OrgRow, unknown>[] = [
   { id: "country", accessorFn: (r) => r.organization.country_code, header: "Country" },
   {
     id: "status",
-    accessorFn: (r) => r.organization.status,
+    // Searching "closed" finds organisations their owners closed.
+    accessorFn: (r) => (r.closed_at ? "closed" : r.organization.status),
     header: "Status",
-    cell: ({ row }) => <StateLabel state={row.original.organization.status} />,
+    cell: ({ row }) => (
+      <StateLabel state={row.original.closed_at ? "closed" : row.original.organization.status} />
+    ),
   },
   {
     id: "verification",

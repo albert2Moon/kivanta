@@ -13,7 +13,7 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@/components/ui/empty";
-import { formatDate, formatDateTime, roleLabel, targetLabel } from "@/lib/format";
+import { formatDate, formatDateTime, roleLabel, targetLabel, displayEmail } from "@/lib/format";
 
 const memberColumns: ColumnDef<Member, unknown>[] = [
   {
@@ -24,7 +24,9 @@ const memberColumns: ColumnDef<Member, unknown>[] = [
   {
     accessorKey: "email",
     header: "Email",
-    cell: ({ row }) => <span className="text-muted-foreground">{row.original.email}</span>,
+    cell: ({ row }) => (
+      <span className="text-muted-foreground">{displayEmail(row.original.email)}</span>
+    ),
   },
   { accessorKey: "role", header: "Role", cell: ({ row }) => roleLabel(row.original.role) },
   {

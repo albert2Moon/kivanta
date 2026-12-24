@@ -4964,6 +4964,12 @@ export interface components {
         /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
         Data_OrganizationDetail: {
             data: {
+                /**
+                 * Format: date-time
+                 * @description Set when an owner closed the organisation (records are kept).
+                 */
+                closed_at?: string | null;
+                closed_by_name?: string | null;
                 created_by_email: string;
                 created_by_name: string;
                 /** @description Includes invited and removed members. */
@@ -5991,6 +5997,11 @@ export interface components {
         /** @description Success envelope: every successful JSON response is `{ "data": ... }`. */
         Data_Vec_OrganizationAdminView: {
             data: {
+                /**
+                 * Format: date-time
+                 * @description When an owner closed it; closed organisations are listed too.
+                 */
+                closed_at?: string | null;
                 /** Format: int64 */
                 member_count: number;
                 organization: components["schemas"]["Organization"];
@@ -7124,6 +7135,11 @@ export interface components {
         };
         /** @description Platform-wide listing for administrators. Callers must authorise first. */
         OrganizationAdminView: {
+            /**
+             * Format: date-time
+             * @description When an owner closed it; closed organisations are listed too.
+             */
+            closed_at?: string | null;
             /** Format: int64 */
             member_count: number;
             organization: components["schemas"]["Organization"];
@@ -7131,6 +7147,12 @@ export interface components {
             project_count: number;
         };
         OrganizationDetail: {
+            /**
+             * Format: date-time
+             * @description Set when an owner closed the organisation (records are kept).
+             */
+            closed_at?: string | null;
+            closed_by_name?: string | null;
             created_by_email: string;
             created_by_name: string;
             /** @description Includes invited and removed members. */
@@ -8304,6 +8326,8 @@ export interface components {
             user: components["schemas"]["User"];
         };
         UserMembership: {
+            /** @description The organisation was closed by an owner. */
+            organization_closed: boolean;
             /** Format: uuid */
             organization_id: string;
             organization_kind: components["schemas"]["OrganizationKind"];

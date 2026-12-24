@@ -1,5 +1,5 @@
 import { stepFor, stepForField, schemaFor, steps } from "@/features/onboarding/steps";
-import { formatDate, roleLabel } from "@/lib/format";
+import { displayEmail, formatDate, roleLabel } from "@/lib/format";
 import { safeNextPath } from "@/lib/http";
 import { visibleItems } from "@/lib/navigation";
 import { formatUgPhone } from "@/lib/phone";
@@ -63,5 +63,12 @@ describe("unwrap", () => {
         response: new Response(null, { status: 409 }),
       }),
     ).toThrow(ApiRequestError);
+  });
+});
+
+describe("displayEmail", () => {
+  it("hides the placeholder address of a closed account", () => {
+    expect(displayEmail("ann@example.com")).toBe("ann@example.com");
+    expect(displayEmail("closed-1@closed.kivanta.invalid")).toBe("—");
   });
 });

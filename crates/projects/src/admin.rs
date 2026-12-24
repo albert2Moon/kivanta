@@ -33,7 +33,7 @@ const ADMIN_SELECT: &str = "SELECT p.id, p.name, p.slug, p.status, p.organizatio
         (SELECT count(*) FROM api_credentials c WHERE c.project_id = p.id AND c.revoked_at IS NULL AND c.environment = 'live') AS live_keys,
         p.created_at
    FROM projects p JOIN organizations o ON o.id = p.organization_id
-  WHERE o.deleted_at IS NULL";
+  WHERE (o.deleted_at IS NULL OR $1::uuid IS NOT NULL)";
 
 pub async fn list(pool: &PgPool, organization_id: Option<Uuid>) -> Result<Vec<ProjectAdminView>> {
     Ok(sqlx::query_as::<_, ProjectAdminView>(&format!(
@@ -95,10 +95,12 @@ pub async fn set_live_access(
         .metadata(json!({ "enabled": input.enabled })),
     )
     .await?;
-    let view = sqlx::query_as::<_, ProjectAdminView>(&format!("{ADMIN_SELECT} AND p.id = $1"))
-        .bind(project_id)
-        .fetch_one(&mut *tx)
-        .await?;
+    let view = sqlx::query_as::<_, ProjectAdminView>(&format!(
+        "{ADMIN_SELECT} AND p.id = $1 AND o.deleted_at IS NULL"
+    ))
+    .bind(project_id)
+    .fetch_one(&mut *tx)
+    .await?;
     tx.commit().await?;
     Ok(view)
 }

@@ -24,11 +24,14 @@ pub struct OrganizationDetail {
     /// Latest verification record, if one exists.
     pub verification_id: Option<Uuid>,
     pub verification_review_status: Option<String>,
+    /// Set when an owner closed the organisation (records are kept).
+    pub closed_at: Option<DateTime<Utc>>,
+    pub closed_by_name: Option<String>,
 }
 
 pub async fn organization_detail(pool: &PgPool, id: Uuid) -> Result<OrganizationDetail> {
     let organization = sqlx::query_as::<_, Organization>(&format!(
-        "SELECT {ORG_COLUMNS} FROM organizations o WHERE o.id = $1 AND o.deleted_at IS NULL"
+        "SELECT {ORG_COLUMNS} FROM organizations o WHERE o.id = $1"
     ))
     .bind(id)
     .fetch_optional(pool)
@@ -58,6 +61,13 @@ pub async fn organization_detail(pool: &PgPool, id: Uuid) -> Result<Organization
     .bind(id)
     .fetch_one(pool)
     .await?;
+    let (closed_at, closed_by_name): (Option<DateTime<Utc>>, Option<String>) = sqlx::query_as(
+        "SELECT o.deleted_at, u.full_name FROM organizations o
+           LEFT JOIN users u ON u.id = o.closed_by WHERE o.id = $1",
+    )
+    .bind(id)
+    .fetch_one(pool)
+    .await?;
     let members = sqlx::query_as::<_, Member>(
         "SELECT u.id AS user_id, u.full_name, u.email, r.key AS role, m.status,
                 u.totp_enabled_at IS NOT NULL AS mfa_enabled, m.created_at AS joined_at
@@ -76,6 +86,8 @@ pub async fn organization_detail(pool: &PgPool, id: Uuid) -> Result<Organization
         members,
         verification_id,
         verification_review_status,
+        closed_at,
+        closed_by_name,
     })
 }
 
@@ -130,13 +142,14 @@ pub async fn set_organization_suspension(
     .execute(&mut *tx)
     .await?;
     if updated.rows_affected() == 0 {
-        let exists: bool = sqlx::query_scalar(
-            "SELECT EXISTS (SELECT 1 FROM organizations WHERE id = $1 AND deleted_at IS NULL)",
-        )
-        .bind(id)
-        .fetch_one(&mut *tx)
-        .await?;
-        return Err(if exists {
+        let closed: Option<bool> =
+            sqlx::query_scalar("SELECT deleted_at IS NOT NULL FROM organizations WHERE id = $1")
+                .bind(id)
+                .fetch_optional(&mut *tx)
+                .await?;
+        return Err(if closed == Some(true) {
+            Error::PreconditionFailed("this organisation was closed by its owner".into())
+        } else if closed.is_some() {
             Error::PreconditionFailed(if input.suspended {
                 "this organisation is already suspended".into()
             } else {
@@ -173,6 +186,8 @@ pub struct UserMembership {
     pub organization_kind: OrganizationKind,
     pub role: String,
     pub status: String,
+    /// The organisation was closed by an owner.
+    pub organization_closed: bool,
 }
 
 #[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
@@ -195,9 +210,10 @@ pub async fn user_detail(pool: &PgPool, id: Uuid) -> Result<UserDetail> {
             .fetch_one(pool)
             .await?;
     let memberships = sqlx::query_as::<_, UserMembership>(
-        "SELECT o.id AS organization_id, o.name AS organization_name, o.kind AS organization_kind, r.key AS role, m.status
+        "SELECT o.id AS organization_id, o.name AS organization_name, o.kind AS organization_kind, r.key AS role, m.status,
+                o.deleted_at IS NOT NULL AS organization_closed
            FROM organization_members m JOIN organizations o ON o.id = m.organization_id JOIN roles r ON r.id = m.role_id
-          WHERE m.user_id = $1 AND o.deleted_at IS NULL ORDER BY m.created_at",
+          WHERE m.user_id = $1 ORDER BY m.created_at",
     )
     .bind(id)
     .fetch_all(pool)

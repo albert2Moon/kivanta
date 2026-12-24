@@ -15,7 +15,7 @@ import { VerificationBadge } from "@/features/organizations/status";
 import { MembersTable } from "@/features/organizations/tables";
 import { getSession, serverApi } from "@/lib/api/server";
 import { countries } from "@/lib/countries";
-import { formatDate, formatDateTimeEat } from "@/lib/format";
+import { displayEmail, formatDate, formatDateTimeEat } from "@/lib/format";
 
 const profileLabels: Record<string, string> = {
   use_case: "Use case",
@@ -43,6 +43,9 @@ export default async function AdminOrganizationPage({
   const d = data.data;
   const org = d.organization;
   const suspended = org.status === "suspended";
+  // Closed by an owner: records stay readable here, but nothing can be changed.
+  const closed = Boolean(d.closed_at);
+  const manage = can("platform.organizations.manage") && !closed;
   const profile = Object.entries(org.profile ?? {}).filter(([, v]) => v);
 
   return (
@@ -55,10 +58,10 @@ export default async function AdminOrganizationPage({
       </Link>
       <PageHeader
         title={org.name}
-        label={<StateLabel state={org.status} />}
+        label={<StateLabel state={closed ? "closed" : org.status} />}
         description={`${org.kind === "business" ? "Business" : "Developer"} organisation, created ${formatDate(org.created_at)} by ${d.created_by_name}`}
         actions={
-          can("platform.organizations.manage") ? (
+          manage ? (
             <SuspensionControl
               endpoint={`/v1/admin/organizations/${org.id}/suspension`}
               suspended={suspended}
@@ -68,6 +71,18 @@ export default async function AdminOrganizationPage({
           ) : null
         }
       />
+      {closed ? (
+        <Alert>
+          <AlertTitle>
+            Closed {formatDateTimeEat(d.closed_at)}
+            {d.closed_by_name ? ` by ${d.closed_by_name}` : ""}
+          </AlertTitle>
+          <AlertDescription>
+            Its dashboard, payment links and API keys no longer work. Payments, payouts, invoices
+            and the audit log are kept, so this page is read-only.
+          </AlertDescription>
+        </Alert>
+      ) : null}
       {suspended ? (
         <Alert variant="destructive">
           <AlertTitle>Suspended {formatDateTimeEat(d.suspended_at)}</AlertTitle>
@@ -81,7 +96,14 @@ export default async function AdminOrganizationPage({
           </CardHeader>
           <CardContent>
             <dl className="grid gap-x-8 gap-y-4 sm:grid-cols-2">
-              <Detail label="Owner" value={`${d.created_by_name} (${d.created_by_email})`} />
+              <Detail
+                label="Owner"
+                value={
+                  displayEmail(d.created_by_email) === "—"
+                    ? d.created_by_name
+                    : `${d.created_by_name} (${d.created_by_email})`
+                }
+              />
               <Detail
                 label="Country"
                 value={countries.find((c) => c.code === org.country_code)?.name ?? org.country_code}
@@ -119,13 +141,13 @@ export default async function AdminOrganizationPage({
               )}
             </CardContent>
           </Card>
-          {can("platform.organizations.read") ? (
+          {can("platform.organizations.read") && !closed ? (
             <OrganizationPlanControl
               organizationId={org.id}
               canManage={can("platform.organizations.manage")}
             />
           ) : null}
-          {can("platform.transactions.read") ? (
+          {can("platform.transactions.read") && !closed ? (
             <OrganizationPayoutsPause organizationId={org.id} />
           ) : null}
         </div>
@@ -134,7 +156,7 @@ export default async function AdminOrganizationPage({
         <MembersTable members={d.members} />
       </Section>
       <Section title="Projects">
-        <ProjectsControl organizationId={org.id} canManage={can("platform.organizations.manage")} />
+        <ProjectsControl organizationId={org.id} canManage={manage} />
       </Section>
       <Section title="Cases">
         <CasesControl organizationId={org.id} />

@@ -8,7 +8,7 @@ export default async function AdminOrganizationsPage() {
     <>
       <PageHeader
         title="Organisations"
-        description="The 200 most recent organisations. Verification review and suspension come next."
+        description="The 200 most recent organisations, including ones their owners closed (search “closed” to find them)."
       />
       <AdminOrganizationsTable organizations={organizations} />
     </>
