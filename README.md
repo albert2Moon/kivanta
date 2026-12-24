@@ -77,7 +77,19 @@ cargo run -p kivanta-api -- grant-platform-role you@example.com platform_super_a
 cargo test --workspace      # Rust unit + database integration tests
 pnpm test                   # Vitest component and route tests
 ./scripts/smoke-test.sh     # end-to-end against running services
+pnpm --filter @kivanta/web e2e   # browser workflow tests (Playwright)
 ```
+
+The Playwright workflow tests (`apps/web/e2e/`) drive the real stack in Chrome:
+sign-up and onboarding, sign-in and security alerts, team invitations, email
+preferences, data export, and closing an organisation and an account. They read
+emails from Mailpit. Start everything first (`docker compose up -d`,
+`./scripts/dev-backend.sh`, `pnpm dev`). Each test signs up its own users with
+unique emails, so they can run against your local database. Set `E2E_BASE_URL`,
+`E2E_API_URL` and `E2E_MAILPIT_URL` to point elsewhere, and `E2E_BROWSER=chromium`
+to use Playwright's own browser (`npx playwright install chromium`) instead of an
+installed Chrome. They are not part of `./scripts/check.sh` because they need the
+services running.
 
 ## Deployment architecture
 

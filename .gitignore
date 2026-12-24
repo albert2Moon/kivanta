@@ -29,3 +29,7 @@ apps/web/.env*
 
 # Logs
 *.log
+
+# Playwright end-to-end output
+apps/web/test-results/
+apps/web/playwright-report/

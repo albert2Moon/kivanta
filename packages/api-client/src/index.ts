@@ -74,8 +74,13 @@ export class ApiRequestError extends Error {
 }
 
 /** Unwraps `{ data }` or throws {@link ApiRequestError}. */
+/**
+ * The `data` of a successful response, or throws an `ApiRequestError`. A
+ * success with no body (204 No Content) returns `undefined`.
+ */
 export function unwrap<T>(result: { data?: { data: T }; error?: unknown; response: Response }): T {
   if (result.data !== undefined) return result.data.data;
+  if (result.response.ok && result.error === undefined) return undefined as T;
   throw ApiRequestError.from(result.response.status, result.error);
 }
 export type Payment = Schemas["Payment"];

@@ -51,3 +51,17 @@ describe("helpers", () => {
     ).toBe(false);
   });
 });
+
+describe("unwrap", () => {
+  it("returns the data, treats an empty success (204) as done, and throws on errors", async () => {
+    const { ApiRequestError, unwrap } = await import("@kivanta/api-client");
+    expect(unwrap({ data: { data: 7 }, response: new Response(null, { status: 200 }) })).toBe(7);
+    expect(unwrap({ response: new Response(null, { status: 204 }) })).toBeUndefined();
+    expect(() =>
+      unwrap({
+        error: { error: { code: "conflict", message: "taken" } },
+        response: new Response(null, { status: 409 }),
+      }),
+    ).toThrow(ApiRequestError);
+  });
+});
